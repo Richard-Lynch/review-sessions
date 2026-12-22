@@ -1,0 +1,46 @@
+{
+  "illustrative": true,
+  "session_id": "G1",
+  "owner": "editor",
+  "scope": "Visitor guide copy for editorial handoff only",
+  "excluded": [
+    "Publication",
+    "Verification of live lift availability"
+  ],
+  "revision": "R2",
+  "state": "approved",
+  "read_only": true,
+  "snapshot": {
+    "A1": "Take the lift beside the desk to level two and turn left. A map is available at the desk.",
+    "A2": "Check the entrance board for today's opening hours."
+  },
+  "decisions": {
+    "Q1": "D4",
+    "Q2": "D2"
+  },
+  "independent_review": {
+    "id": "V1",
+    "revision": "R2",
+    "author_family": "A",
+    "reviewer_family": "B",
+    "result": "C1 resolved. The wording makes no claim about current lift availability."
+  },
+  "remaining_limit": "Check the lift before any publication decision.",
+  "approval": {
+    "id": "D5",
+    "actor": "editor",
+    "revision": "R2",
+    "sections": [
+      "A1",
+      "A2"
+    ],
+    "recorded_at": "2026-03-05T16:00:00Z",
+    "source": "Fictional editorial record G1, entry D5",
+    "statement": "I approve A1 and A2 at R2 for editorial handoff only."
+  },
+  "next": {
+    "owner": "copy desk",
+    "action": "Compare both blocks with the R2 snapshot before preparing the handoff.",
+    "stop": "Pause on a mismatch. Do not publish."
+  }
+}

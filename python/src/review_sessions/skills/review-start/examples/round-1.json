@@ -1,0 +1,50 @@
+{
+  "illustrative": true,
+  "session_id": "G1",
+  "owner": "editor",
+  "scope": "Visitor guide copy for editorial handoff only",
+  "excluded": [
+    "Publication",
+    "Verification of live lift availability"
+  ],
+  "revision": "R1",
+  "state": "awaiting_feedback",
+  "evidence": [
+    {
+      "id": "E1",
+      "source": "Guide draft v1, paragraph 1",
+      "claim": "The map does not show the first turn."
+    },
+    {
+      "id": "E2",
+      "source": "Visitor policy v2, hours",
+      "claim": "The entrance board is updated daily."
+    }
+  ],
+  "sections": {
+    "A1": "Take the stairs to level two and turn left. A map is available at the desk.",
+    "A2": "Check the entrance board for today's opening hours."
+  },
+  "questions": [
+    {
+      "id": "Q1",
+      "section": "A1",
+      "evidence": [
+        "E1"
+      ],
+      "question": "How should the guide direct visitors to the gallery?",
+      "recommendation": "Lead with walking directions via the stairs and offer the map as a backup.",
+      "alternative": "Lead with the map and leave visitors to choose a route."
+    },
+    {
+      "id": "Q2",
+      "section": "A2",
+      "evidence": [
+        "E2"
+      ],
+      "question": "Where should visitors check opening hours?",
+      "recommendation": "Refer to the entrance board to avoid outdated times.",
+      "alternative": "Print typical hours with a warning that times vary."
+    }
+  ]
+}

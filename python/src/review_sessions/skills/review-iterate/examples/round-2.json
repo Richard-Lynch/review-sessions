@@ -1,0 +1,87 @@
+{
+  "illustrative": true,
+  "session_id": "G1",
+  "owner": "editor",
+  "scope": "Visitor guide copy for editorial handoff only",
+  "excluded": [
+    "Publication",
+    "Verification of live lift availability"
+  ],
+  "revision": "R2",
+  "previous_revision": "R1",
+  "state": "awaiting_signoff",
+  "changes_from_previous": {
+    "sections": {
+      "A1": "Take the lift beside the desk to level two and turn left. A map is available at the desk."
+    },
+    "questions": {
+      "Q1": {
+        "recommendation": "Lead with directions via the lift and keep the map optional.",
+        "evidence": [
+          "E1",
+          "E3"
+        ]
+      }
+    },
+    "evidence_added": [
+      {
+        "id": "E3",
+        "source": "Visitor floor plan v3, entrance and level two",
+        "claim": "The public lift beside the desk opens left towards the gallery on level two."
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "D1",
+      "revision": "R1",
+      "actor": "editor",
+      "question": "Q1",
+      "response": "change",
+      "comment": {
+        "id": "C1",
+        "section": "A1",
+        "quote": "Take the stairs",
+        "start": 0,
+        "end_exclusive": 15,
+        "unit": "Unicode code points",
+        "text": "Keep the route first but give directions visitors can follow without stairs."
+      }
+    },
+    {
+      "id": "D2",
+      "revision": "R1",
+      "actor": "editor",
+      "question": "Q2",
+      "response": "accept"
+    },
+    {
+      "id": "D3",
+      "revision": "R2",
+      "actor": "authoring agent",
+      "reply_to": "C1",
+      "text": "The lift replaces the stairs in A1. E3 supports the route. We cannot confirm live lift availability. Does this resolve Q1?"
+    },
+    {
+      "id": "D4",
+      "revision": "R2",
+      "actor": "editor",
+      "question": "Q1",
+      "response": "accept",
+      "resolves": "C1"
+    }
+  ],
+  "impact": {
+    "Q1": {
+      "before": "Take the stairs to level two and turn left. A map is available at the desk.",
+      "after": "Take the lift beside the desk to level two and turn left. A map is available at the desk.",
+      "effect": "Visitors can follow the written directions without using stairs.",
+      "decision": "D4"
+    },
+    "Q2": {
+      "effect": "A2, E2 and the hours choices are unchanged.",
+      "decision": "D2",
+      "answered_revision": "R1"
+    }
+  }
+}
