@@ -20,12 +20,27 @@ Run them with `make test`. Everything below uses fictional people and data only.
 
 The service starts only with a list of bearer tokens, each mapped to an actor. Clients never name
 an actor themselves: the server works it out from the token. A plain `make serve` therefore
-refuses to start without `REVIEW_SESSIONS_ACTOR_TOKENS`. Make throwaway tokens for the demo
-people, then start the service with them:
+refuses to start without `REVIEW_SESSIONS_ACTOR_TOKENS`.
+
+You need these on the host:
+
+- Docker with Compose, the devcontainer CLI (or `npx`) and `python3`: every `make` target runs
+  in this checkout's devcontainer through them.
+- `curl` and `jq`: the shell steps below run on the host.
+- A browser, for the web reviewer.
+- An MCP client that speaks streamable HTTP and can send a header (below).
+
+Make throwaway tokens for the demo people, then start the service with them. `make demo` stays in
+the foreground, so give it a terminal of its own (A):
 
 ```sh
 make demo-tokens   # writes logs/demo-tokens.json: fresh random tokens for ada, cleo, dev and an agent
 make demo          # `make serve` with REVIEW_SESSIONS_ACTOR_TOKENS read from that file
+```
+
+Run everything else in a second terminal (B), from the same checkout:
+
+```sh
 make urls          # this checkout's addresses: the app (REST, /docs, MCP) and the web reviewer
 ```
 
@@ -58,9 +73,11 @@ claude mcp add --transport http review-demo-cleo "$APP/mcp" --header "Authorizat
 ```
 
 That stores the token in your client's configuration. Remove the entry
-(`claude mcp remove review-demo-cleo`) when you are done. The tokens stay valid until the server
-restarts (an automatic reload on a code change keeps them too): to retire them, stop `make demo`,
-run `make demo-tokens`, then start `make demo` again if you go on.
+(`claude mcp remove review-demo-cleo`) when you are done. Another client has its own way to add a
+streamable HTTP server with a header and to remove it again: see its documentation. The tokens
+stay valid until you replace the file: a restart, like an automatic reload on a code change,
+starts with the same file. To retire them, stop `make demo`, run `make demo-tokens`, then start
+`make demo` again if you go on.
 
 ### The content
 
@@ -109,20 +126,24 @@ the lift. A test keeps both files identical to what the journey test sends.
    number of events in your own note stream as you read it, and a stale value gets 409.
 5. **Look in the web reviewer.** Open the web address `make urls` gives, paste cleo's token and
    open the session. Q1 shows "change" with the quoted text highlighted in its thread, and Q2
-   shows "accept". The filters ("Unresolved", "Changed", "Answered") combine with each other and
-   with search and the card graph, all narrowing the same list. "Reset filters" clears them. A
+   shows "accept". The status filters ("Unresolved", "Changed", "Answered") are alternatives:
+   choosing a second one widens the list to the cards that match either. Search and the card graph
+   then narrow that list. "Reset filters" clears them all. A
    reader sees the answers but is offered no decision. A decision needs a human owner or reviewer.
 
 ## Restart
 
-Stop `make demo` (Ctrl-C) and start it again. Reload the web reviewer: the answers are still
-there. Storage is Postgres, so a restart loses nothing.
+Stop `make demo` (Ctrl-C in terminal A) and start it again. Reload the web reviewer. It keeps the
+token only until a reload, so paste cleo's token and connect again; the page's link opens the same
+session, and the answers are still there. Storage is Postgres, so a restart loses nothing.
 
 ## A stale write
 
-Resend step 4's Q2 answer with an **old** `version` and a new `retry_key`. Expect `409` and
-`{"detail": "Version conflict…", "recovery": "Reload the session…"}`; nothing changes, and the
-change is kept for you (`GET $API/{id}/recoveries`). Read the session and send the same answer at
+Resend step 4's Q2 answer with an **old** `version` and a new `retry_key`. Over MCP the tool
+call fails with an error that reads "Version conflict: … Next: Reload the session …". The same
+write over REST (`POST $API/$SID/feedback` with cleo's token, the `feedback` object as the body)
+gets `409` and `{"detail": "Version conflict…", "recovery": "Reload the session…"}`. Either way
+nothing changes, and the change is kept for you (`GET $API/{id}/recoveries`). Read the session and send the same answer at
 the version you read under that same `retry_key`: it is applied once and the kept copy is gone.
 A different change takes a new `retry_key`; then `DELETE $API/{id}/recoveries/{recovery_id}`
 drops the old kept copy. In the web
@@ -141,8 +162,10 @@ the form, "Reload the latest version" picks up the new version, and choosing aga
 3. **Re-answer only what changed.** Accept Q1 for revision 2. Q2's revision-1 answer still
    stands.
 4. **Sign off (human reviewer).** `GET $API/{id}/readiness?revision=2` reports `ready: true`. In
-   cleo's Handover tab, "Sign revision 2" calls `POST $API/{id}/sign` (or `sessions_sign_revision`)
-   with `{"version", "retry_key", "revision": 2, "exceptions": []}`. The owner is not offered
+   cleo's Handover tab, "Sign revision 2" calls `POST $API/{id}/sign` with
+   `{"version", "retry_key", "revision": 2, "exceptions": []}`. Over MCP the same sign-off is
+   `sessions_sign_revision {"sid": SID, "signoff": {"version", "retry_key", "revision": 2, "exceptions": []}}`.
+   The owner is not offered
    Sign; only a reviewer signs. Once signed, revision 2's decisions are final, though comments stay
    open.
 5. **Hand over.** `GET $API/{id}/export?format=html&revision=2` returns a read-only page (its
@@ -222,8 +245,10 @@ GUIDE with GUIDE-1, and GUIDE-2 blocked by GUIDE-1). Item commands go through `c
 
 ## Cleanup
 
-Stop `make demo`. `make db-reset` empties this checkout's database. The demo tokens are in
-`logs/`, and nothing else was written. Remove any MCP client entry you added, and run
+Stop `make demo`. `make db-reset` empties this checkout's database. Setup also left files that
+the database reset does not touch: the demo tokens in `logs/`, the `.env` file the make bridge
+writes at the checkout's root, the dependencies installed in this checkout's devcontainer, and
+any export or package you downloaded. Remove any MCP client entry you added, and run
 `make demo-tokens` to retire the tokens: a running server keeps accepting the tokens it started
 with, so retire them only once `make demo` has stopped. To remove this checkout's containers and
 volumes, use the `template-clean` skill (`make clean`); it touches only what this checkout
