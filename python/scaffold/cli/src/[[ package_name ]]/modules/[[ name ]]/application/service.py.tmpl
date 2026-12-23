@@ -1,0 +1,27 @@
+"""Implements the use cases (``ports/inbound.py``). Framework-free: its collaborators are ports."""
+
+import structlog
+
+from [[ package_name ]].modules.common.ports.outbound import (
+    Clock,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    RunReport,
+)
+from [[ package_name ]].modules.[[ name ]].ports.inbound import (
+    [[ Name ]]UseCases,
+)
+
+
+class [[ Name ]]Service([[ Name ]]UseCases):
+    """Implements the module's use-case port (subclassed, so the type checker holds it to it)."""
+
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+
+    async def run(self, *, dry_run: bool) -> RunReport:
+        """Run at the clock's time; a dry run changes nothing and only reports."""
+        report = RunReport(dry_run=dry_run, ran_at=self._clock.now())
+        # A logger per call: cached loggers would ignore later configuration (tests' capture_logs).
+        structlog.get_logger(__name__).info("ran", dry_run=dry_run)
+        return report

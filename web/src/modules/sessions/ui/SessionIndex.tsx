@@ -1,0 +1,260 @@
+// The session index: one page at a time (cursor), stable links, a new draft and an import.
+import { useEffect, useRef, useState } from 'react';
+
+import type { Catalog, ContentInput, Session } from '../domain/schemas.ts';
+import type { SessionsApi } from '../ports/SessionsApi.ts';
+import { link, parsePackage } from './links.ts';
+import type { Writer } from './useWriter.ts';
+import { useDraft } from './drafts.ts';
+
+export function SessionIndex({
+  api,
+  writer,
+  open,
+  choose,
+  ask,
+}: {
+  api: SessionsApi;
+  writer: Writer;
+  /** Show a session this index just made (a create or an import): its input was sent. */
+  open: (session: Session) => void;
+  /** Open an existing session from the list: the page asks first while input is typed. */
+  choose: (id: string) => void;
+  /** The page's leave guard: ask before `go`, or call `stay` if the reader stays. */
+  ask: (go: () => void, stay: () => void) => void;
+}) {
+  // Where the shown list is (its cursor and the cursors of the pages before it), and the page
+  // asked for. The shown position moves only when the asked-for page arrives, so a failed read
+  // leaves the list, Previous and Next as they were.
+  const [shown, setShown] = useState<Position>({ cursor: 0, pages: [] });
+  const [asked, setAsked] = useState<Position & { attempt: number }>({
+    cursor: 0,
+    pages: [],
+    attempt: 0,
+  });
+  const [failed, setFailed] = useState(false);
+  const [list, setList] = useState<Catalog>();
+  const [title, setTitle] = useState('');
+  const [question, setQuestion] = useState('');
+  const [source, setSource] = useState('');
+  useDraft(Boolean(title.trim() || question.trim() || source.trim()));
+  // The forms as typed now, read when a create or an import returns.
+  const typed = useRef({ title, question, source });
+  useEffect(() => {
+    typed.current = { title, question, source };
+  }, [title, question, source]);
+  const [invalid, setInvalid] = useState('');
+  const nextCursor = list?.next_cursor ?? null;
+
+  // A create or an import made `made`. Opening it unmounts the index, so text typed in the other
+  // form is asked about first; staying keeps the index, its list read again to show what was made.
+  function finish(made: Session, other: boolean) {
+    if (!other) {
+      open(made);
+      return;
+    }
+    ask(
+      () => {
+        open(made);
+      },
+      () => {
+        setAsked((now) => ({ ...now, attempt: now.attempt + 1 }));
+      },
+    );
+  }
+
+  useEffect(() => {
+    void writer
+      .read(async () => {
+        const page = await api.list(asked.cursor);
+        setList(page);
+        setShown({ cursor: asked.cursor, pages: asked.pages });
+      })
+      .then((ok) => {
+        setFailed(!ok);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `writer` is a new object each render; read again only for a new page or a retry
+  }, [api, asked]);
+
+  return (
+    <div className="stack">
+      <h2>Sessions</h2>
+      {failed && (
+        <p>
+          <button
+            type="button"
+            disabled={writer.busy}
+            onClick={() => {
+              setAsked((now) => ({ ...now, attempt: now.attempt + 1 }));
+            }}
+          >
+            Load the list again
+          </button>
+        </p>
+      )}
+      {list && !list.sessions.length && <p className="muted">No sessions yet. Start one below.</p>}
+      {list && list.sessions.length > 0 && (
+        <ul className="tiles" aria-label="Sessions">
+          {list.sessions.map((s) => (
+            <li key={s.id}>
+              <article>
+                <p className="tag">
+                  {s.state} · version {String(s.version)}
+                </p>
+                <h3>
+                  <a
+                    href={link(s.id)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      choose(s.id);
+                    }}
+                  >
+                    {s.title}
+                  </a>
+                </h3>
+              </article>
+            </li>
+          ))}
+        </ul>
+      )}
+      <nav aria-label="Session pages" className="actions">
+        <button
+          type="button"
+          disabled={writer.busy || !shown.pages.length}
+          onClick={() => {
+            setAsked((now) => ({
+              cursor: shown.pages.at(-1) ?? 0,
+              pages: shown.pages.slice(0, -1),
+              attempt: now.attempt + 1,
+            }));
+          }}
+        >
+          Previous page
+        </button>
+        <button
+          type="button"
+          disabled={writer.busy || nextCursor === null}
+          onClick={() => {
+            if (nextCursor === null) return;
+            setAsked((now) => ({
+              cursor: nextCursor,
+              pages: [...shown.pages, shown.cursor],
+              attempt: now.attempt + 1,
+            }));
+          }}
+        >
+          Next page
+        </button>
+      </nav>
+      <div className="tiles">
+        <form
+          className="panel stack"
+          aria-label="New session"
+          onSubmit={(e) => {
+            e.preventDefault();
+            let made: Session | undefined;
+            const content: ContentInput = {
+              title,
+              cards: question.trim() ? [{ id: 'Q1', title: question, kind: 'question' }] : [],
+            };
+            void writer
+              .write(
+                'create',
+                { id: '', version: 0 }, // no session yet: only the retry key is sent
+                content,
+                async (w) => {
+                  // The service fills each card's defaults; the client sends only what was typed.
+                  made = await api.create(content, w.retry_key);
+                },
+                'Draft created',
+              )
+              .then((ok) => {
+                if (!ok || !made) return;
+                setTitle((now) => (now === title ? '' : now));
+                setQuestion((now) => (now === question ? '' : now));
+                finish(made, typed.current.source.trim() !== '');
+              });
+          }}
+        >
+          <h3>New session</h3>
+          <label>
+            Title
+            <input
+              required
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+              }}
+            />
+          </label>
+          <label>
+            First question (optional)
+            <input
+              value={question}
+              onChange={(e) => {
+                setQuestion(e.target.value);
+              }}
+            />
+          </label>
+          <button className="primary">Create draft</button>
+        </form>
+        <form
+          className="panel stack"
+          aria-label="Import a package"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const sent = source;
+            const pack = parsePackage(sent);
+            if (typeof pack === 'string') {
+              setInvalid(pack);
+              return;
+            }
+            setInvalid('');
+            let made: Session | undefined;
+            void writer
+              .write(
+                'import',
+                { id: '', version: 0 }, // no session yet: only the retry key is sent
+                pack,
+                async (w) => {
+                  made = await api.importPackage(sent, w.retry_key);
+                },
+                'Package imported',
+              )
+              .then((ok) => {
+                if (!ok || !made) return;
+                setSource((now) => (now === sent ? '' : now));
+                const other = typed.current;
+                finish(made, Boolean(other.title.trim() || other.question.trim()));
+              });
+          }}
+        >
+          <h3>Import a package</h3>
+          <label>
+            Portable package (JSON)
+            <textarea
+              required
+              value={source}
+              aria-invalid={invalid !== ''}
+              aria-describedby={invalid ? 'import-error' : undefined}
+              onChange={(e) => {
+                setSource(e.target.value);
+              }}
+            />
+          </label>
+          {invalid && (
+            <p id="import-error" className="notice">
+              {invalid}
+            </p>
+          )}
+          <button>Import package</button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+interface Position {
+  cursor: number;
+  pages: number[];
+}

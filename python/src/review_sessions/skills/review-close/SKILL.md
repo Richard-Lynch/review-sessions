@@ -18,3 +18,5 @@ Use the current draft, original answers, change history, evidence and authority 
 **F5 · Leave a usable handoff.** Save a dated, read-only snapshot for the intended audience. Link the authoritative version, approval record and open follow-ups. Give the next actor a concrete first check and stop condition. Verify references and access. If blocked, label the handoff pending and keep the session open. Closing a review does not execute its proposal.
 
 Use [the handoff checklist](references/handoff.md) and [the approved example](examples/handoff.json).
+
+**With review tools.** When the client offers the `sessions_*` tools, [the example tool calls](references/tools.md) cover readiness, owned exceptions, signing a specific revision and the portable handover. [The backlog sign-off](examples/backlog-signoff.json) closes the backlog example. A sign-off is a local approval of one revision. Publishing to a tracker, a website or an app is a separate decision with its own authorisation.

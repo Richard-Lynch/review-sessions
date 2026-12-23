@@ -1,0 +1,71 @@
+# managed by template-core: the `cli` module kind (D131), `make module KIND=cli`, for an app with
+# the cli interface. Like scaffold/feature, a copier template with [[ ]] / [% %] delimiters and a
+# .tmpl suffix, so the repo template copies it verbatim; one-shot, no answers file.
+# summary: commands only (admin, ops, backfills; needs the cli interface): `<app> <name> <command>`
+#
+# No REST or MCP adapter: its module.py hands the composition root only `cli`, which the app's
+# cli.py mounts with every other module's. A command that drives another module takes that module's
+# ports (`make deps-sync` then lists it in `depends_on`).
+_min_copier_version: "9.19"
+_templates_suffix: .tmpl
+_envops:
+  block_start_string: "[%"
+  block_end_string: "%]"
+  variable_start_string: "[["
+  variable_end_string: "]]"
+  comment_start_string: "[#"
+  comment_end_string: "#]"
+  keep_trailing_newline: true
+_exclude:
+  - copier.yml
+  - "**/__pycache__"
+
+name:
+  type: str
+  help: Module name (snake_case); also its command group, <app> <name>
+  validator: >-
+    [% if not (name | regex_search('^[a-z][a-z0-9]*(_[a-z0-9]+)*$')) %]snake_case only, e.g. ops
+    [%- elif name in ['and', 'as', 'assert', 'async', 'await', 'break', 'case', 'class',
+    'continue', 'def', 'del', 'elif', 'else', 'except', 'false', 'finally', 'for', 'from',
+    'global', 'if', 'import', 'in', 'is', 'lambda', 'match', 'none', 'nonlocal', 'not', 'or',
+    'pass', 'raise', 'return', 'true', 'try', 'type', 'while', 'with', 'yield', 'modules',
+    'module', 'registry', 'test', 'tests', 'common', 'serve', 'version'] %][[ name ]] is
+    reserved[% endif %]
+# Derived spellings, never asked; before `description`, whose default uses `title`.
+Name:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join ]]"
+  when: false
+title:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join(' ') ]]"
+  when: false
+description:
+  type: str
+  help: One sentence for `<app> --help`, what these commands are for
+  default: "[[ title ]] commands."
+  validator: >-
+    [% if not description or '"' in description or '\\' in description or '\n' in description
+    %]one non-empty line without double quotes or backslashes[% endif %]
+package_name:
+  type: str
+  help: The app's import package (`make module` passes it)
+  validator: >-
+    [% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %]snake_case only[% endif %]
+# Before `interfaces`: a library has none, and this says why first.
+kind:
+  type: str
+  help: The repo's kind (`dk module new` passes its answer); a cli module belongs to an app
+  default: app
+  when: false
+  validator: >-
+    [% if kind != 'app' %]a cli module is part of an app (this repo is a [[ kind ]]): the app's
+    cli.py mounts it[% endif %]
+interfaces:
+  type: yaml
+  help: The app's interfaces (`dk module new` passes its answer); this kind needs cli
+  default: []
+  when: false
+  validator: >-
+    [% if 'cli' not in interfaces %]KIND=cli needs the app's cli interface (interfaces: [[
+    interfaces | join(', ') ]])[% endif %]

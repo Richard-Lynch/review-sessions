@@ -1,0 +1,43 @@
+"""Background jobs: the ``EchoJobs`` queue on procrastinate, and the tasks a worker runs.
+
+``blueprint`` is found by ``worker.py``, which namespaces its tasks with the module's name
+(``archive`` is ``[[ name ]]:archive``). A task stays thin: it builds the real adapters and calls a
+plain function over ports (``archive``), which the tests run with fakes.
+"""
+
+import procrastinate
+
+from [[ package_name ]].modules.common.adapters.db import (
+    sessions,
+)
+from [[ package_name ]].modules.[[ name ]].adapters.db import (
+    SqlEchoLog,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    Echo,
+)
+from [[ package_name ]].modules.[[ name ]].ports.outbound import (
+    EchoLog,
+)
+
+blueprint = procrastinate.Blueprint()
+
+
+async def archive(log: EchoLog, echo: Echo) -> None:
+    """Record ``echo``: the job's logic, over the repository port."""
+    await log.record(echo)
+
+
+@blueprint.task(name="archive", retry=3)
+async def archive_echo(text: str, received_at: str) -> None:
+    """The worker's entry point: an echo, as JSON-safe arguments, into the real repository."""
+    echo = Echo.model_validate({"text": text, "received_at": received_at})
+    await archive(SqlEchoLog(sessions()), echo)
+
+
+class ProcrastinateEchoJobs:
+    """Implements ``EchoJobs`` by deferring ``archive`` (the app opens the queue while serving)."""
+
+    async def archive(self, echo: Echo) -> None:
+        """Defer the job that records ``echo``."""
+        await archive_echo.defer_async(text=echo.text, received_at=echo.received_at.isoformat())

@@ -1,0 +1,24 @@
+"""An in-memory implementation of the port, for tests only: the app never falls back to it."""
+
+from collections.abc import Iterable
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    [[ Name ]]Item,
+)
+from [[ package_name ]].modules.[[ name ]].ports.outbound import (
+    [[ Name ]]NotFoundError,
+    [[ Name ]]Port,
+)
+
+
+class Fake[[ Name ]]([[ Name ]]Port):
+    """The port over a dict; it passes the same contract suite as the real adapter."""
+
+    def __init__(self, items: Iterable[[ '[' ]][[ Name ]]Item] = ()) -> None:
+        self.items = {item.id: item for item in items}
+
+    async def get(self, item_id: str) -> [[ Name ]]Item:
+        try:
+            return self.items[item_id]
+        except KeyError:
+            raise [[ Name ]]NotFoundError(item_id) from None

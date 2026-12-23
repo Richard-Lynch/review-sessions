@@ -1,0 +1,4 @@
+# This project's typos config (seeded by template-core; yours). typos merges it over the template's
+# typos.base.toml. Add accepted project words, e.g.
+# [default.extend-words]
+# duckdb = "duckdb"

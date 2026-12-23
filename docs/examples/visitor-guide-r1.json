@@ -1,0 +1,37 @@
+{
+  "title": "Visitor guide",
+  "cards": [
+    {
+      "id": "Q1",
+      "title": "How should the guide direct visitors to the gallery?",
+      "body": "Take the stairs to level two and turn left. A map is available at the desk.",
+      "recommendation": "Lead with walking directions; offer the map as a backup.",
+      "evidence": [
+        "E1"
+      ]
+    },
+    {
+      "id": "Q2",
+      "title": "Where should visitors check opening hours?",
+      "body": "Check the entrance board for today's opening hours.",
+      "recommendation": "Refer to the entrance board to avoid outdated times.",
+      "evidence": [
+        "E2"
+      ]
+    }
+  ],
+  "references": [
+    {
+      "id": "E1",
+      "title": "Guide draft",
+      "version": "1",
+      "locator": "guide/draft.md"
+    },
+    {
+      "id": "E2",
+      "title": "Visitor policy",
+      "version": "2",
+      "locator": "policy/hours.md"
+    }
+  ]
+}

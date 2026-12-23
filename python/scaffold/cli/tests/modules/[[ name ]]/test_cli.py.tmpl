@@ -1,0 +1,59 @@
+"""The commands, through Typer's CliRunner, mounted as the app's command line mounts them."""
+
+import json
+
+import pytest
+import typer
+from typer.testing import CliRunner, Result
+
+from [[ package_name ]].cli import (
+    logs_to_stderr,
+)
+from [[ package_name ]].modules.[[ name ]].adapters.cli import (
+    build_cli,
+)
+from [[ package_name ]].modules.[[ name ]].application.service import (
+    [[ Name ]]Service,
+)
+from [[ package_name ]].modules.[[ name ]].ports.inbound import (
+    [[ Name ]]UseCases,
+)
+from tests.modules.[[ name ]].fakes import RecordingUseCases
+
+STAMPED = "2026-01-02T03:04:05Z"
+
+
+def invoke(use_cases: [[ Name ]]UseCases, *args: str) -> Result:
+    """``<app> <module> <args>``: the module's commands, mounted as ``cli.py`` mounts them."""
+    app = typer.Typer()
+    app.add_typer(
+        build_cli(use_cases),
+        name="[[ name ]]",
+        callback=logs_to_stderr,
+    )
+    return CliRunner().invoke(app, ["[[ name ]]", *args])
+
+
+@pytest.mark.parametrize(("args", "dry_run"), [((), False), (("--dry-run",), True)])
+def test_run(service: [[ Name ]]Service, args: tuple[str, ...], dry_run: bool) -> None:
+    result = invoke(service, "run", *args)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"dry_run": dry_run, "ran_at": STAMPED}  # | jq works
+    assert "ran" in result.stderr
+
+
+def test_commands_delegate_to_the_use_case_port() -> None:
+    use_cases = RecordingUseCases()
+    result = invoke(use_cases, "run", "--dry-run")
+    assert json.loads(result.stdout) == {"dry_run": True, "ran_at": STAMPED}
+    assert use_cases.dry_runs == [True]
+
+
+def test_an_unknown_option_is_a_usage_error(service: [[ Name ]]Service) -> None:
+    result = invoke(service, "run", "--nope")
+    assert result.exit_code == 2
+    assert "--nope" in result.output
+
+
+def test_no_command_shows_the_modules_commands(service: [[ Name ]]Service) -> None:
+    assert "run" in invoke(service).output

@@ -18,3 +18,5 @@ Start with the exact revision the owner saw, their feedback and the latest draft
 **I5 · Return the smallest useful request.** Lead with one unresolved decision and link its evidence. Distinguish an owner choice from work the team still owes. If the reviewer cannot act yet, state the blocker and the next check. Repeat until the scope is settled, then use `review-close`.
 
 See [change impact and prompts](references/change-impact.md) and [round two](examples/round-2.json).
+
+**With review tools.** When the client offers the `sessions_*` tools, [the example tool calls](references/tools.md) map each step to a call. They cover reading from a cursor, recording a choice with its anchored comment in one write, explaining impact with the server's reasons, and the quality checks before the next request. [Backlog round two](examples/backlog-round-2.json) shows a decision that needs another look beside decisions that still apply.

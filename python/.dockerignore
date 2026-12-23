@@ -1,0 +1,8 @@
+# managed by template-core
+# The prod image (python/Dockerfile, built from python/) copies only what it installs.
+*
+!.python-version
+!pyproject.toml
+!uv.lock
+!README.md
+!src/

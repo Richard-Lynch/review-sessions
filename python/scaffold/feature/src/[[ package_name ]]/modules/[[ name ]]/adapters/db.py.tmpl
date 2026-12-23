@@ -1,0 +1,48 @@
+"""The ``EchoLog`` repository on Postgres: its rows, and their mapping to the domain models."""
+
+from datetime import datetime
+
+from sqlalchemy import String, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Mapped, mapped_column
+
+from [[ package_name ]].modules.common.adapters.db import (
+    Base,
+    transaction,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    Echo,
+)
+
+
+class EchoRow(Base):
+    """One recorded echo. A table per module, named after it: ``<module>_<rows>``."""
+
+    __tablename__ = "[[ name ]]_echoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True, init=False)
+    text: Mapped[str] = mapped_column(String(100))
+    received_at: Mapped[datetime]
+
+
+class SqlEchoLog:
+    """Implements ``EchoLog`` with SQLAlchemy sessions from ``sessions``."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+
+    async def record(self, echo: Echo) -> None:
+        """Insert ``echo`` in its own transaction."""
+        async with transaction(self._sessions) as session:
+            session.add(EchoRow(text=echo.text, received_at=echo.received_at))
+
+    async def recent(self, limit: int) -> list[Echo]:
+        """The latest ``limit`` echoes, newest first.
+
+        Returns:
+            The echoes, as domain models.
+        """
+        newest = select(EchoRow).order_by(EchoRow.received_at.desc(), EchoRow.id.desc())
+        async with self._sessions() as session:
+            rows = await session.scalars(newest.limit(limit))
+            return [Echo.model_validate(row, from_attributes=True) for row in rows]

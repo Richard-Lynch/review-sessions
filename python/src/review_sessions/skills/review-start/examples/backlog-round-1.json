@@ -1,0 +1,142 @@
+{
+  "illustrative": true,
+  "note": "A fictional museum audio-guide backlog, round one of two. The drafting agent opens the session (so it is the owner), grants the humans their roles, adds the items and publishes. The content is the exact value sent to sessions_create_session; each item is then added with a change_session add_item command, children before their epic.",
+  "opened_by": "drafting-agent",
+  "grants": {
+    "cleo.reviewer": "reviewer",
+    "ada.owner": "owner"
+  },
+  "content": {
+    "title": "Gallery audio guide: first season",
+    "cards": [
+      {
+        "id": "Q1",
+        "kind": "question",
+        "title": "Which tour ships first?",
+        "body": "Two tours are drafted. The team can finish one this season.",
+        "recommendation": "Ship the family tour first: the survey asks for shorter stops.",
+        "alternatives": [
+          "Ship the architecture tour first: its script is further along."
+        ],
+        "evidence": [
+          "R1"
+        ]
+      },
+      {
+        "id": "S1",
+        "kind": "section",
+        "title": "Boundary",
+        "body": "Approval agrees the backlog only. Publishing the tour to the visitor app is a separate decision."
+      }
+    ],
+    "references": [
+      {
+        "id": "R1",
+        "title": "Visitor survey summary",
+        "locator": "surveys/visitors-2026.md",
+        "version": "v1",
+        "excerpt": "Families asked for stops of three minutes or less."
+      }
+    ]
+  },
+  "add_items": [
+    {
+      "id": "I1",
+      "kind": "issue",
+      "title": "Record the six stops",
+      "body": "- [ ] Final scripts\n- [ ] Studio session",
+      "size": "M",
+      "repository": "museum/audio-guide",
+      "labels": [
+        "audio-guide"
+      ],
+      "owner": "cleo.reviewer",
+      "milestone": "First season",
+      "status": "Ready",
+      "scope": "Ground-floor galleries only.",
+      "acceptance": [
+        "All six stops recorded and approved by the curator."
+      ],
+      "proof": [
+        "The studio session log."
+      ],
+      "changes": [
+        "Six audio files, one per stop."
+      ],
+      "file_count": 1,
+      "files": [
+        "https://example.org/audio-guide/stops.json"
+      ],
+      "tokens": 30000,
+      "minutes": 120
+    },
+    {
+      "id": "I2",
+      "kind": "issue",
+      "title": "Caption every stop",
+      "blockers": [
+        "I1"
+      ],
+      "size": "S",
+      "repository": "museum/audio-guide",
+      "labels": [
+        "audio-guide"
+      ],
+      "owner": "cleo.reviewer",
+      "milestone": "First season",
+      "status": "Ready",
+      "scope": "Captions for the six recorded stops.",
+      "acceptance": [
+        "Every stop has a caption file that matches its audio."
+      ],
+      "proof": [
+        "A caption check report."
+      ],
+      "changes": [
+        "Six caption files."
+      ],
+      "file_count": 1,
+      "files": [
+        "https://example.org/audio-guide/captions.json"
+      ],
+      "tokens": 10000,
+      "minutes": 45
+    },
+    {
+      "id": "E1",
+      "kind": "epic",
+      "title": "Family audio tour",
+      "scope": "Six stops in the ground-floor galleries. No new hardware.",
+      "acceptance": [
+        "Six stops, each under three minutes."
+      ],
+      "proof": [
+        "A timed playlist export."
+      ],
+      "children": [
+        "I1",
+        "I2"
+      ],
+      "evidence": [
+        "R1"
+      ],
+      "repository": "museum/audio-guide",
+      "labels": [
+        "audio-guide"
+      ],
+      "owner": "cleo.reviewer",
+      "milestone": "First season",
+      "status": "Ready",
+      "changes": [
+        "The family tour as one playlist."
+      ],
+      "file_count": 1,
+      "files": [
+        "https://example.org/audio-guide/playlist.json"
+      ],
+      "size": "L",
+      "tokens": 40000,
+      "minutes": 180
+    }
+  ]
+}

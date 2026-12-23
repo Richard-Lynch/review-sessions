@@ -1,0 +1,87 @@
+# managed by template-core, 3-way merged on `make update`: [project] (its dependencies and scripts)
+# and [tool.deptry] are this project's to edit; the dev/docs groups, [build-system] and [tool.uv]
+# are the template's. Tool settings live in their own files: ruff.base.toml + ruff.toml,
+# pyrefly.base.toml + pyrefly.toml, pytest.toml (+ tests/conftest.py), .coveragerc.toml.
+[project]
+name = "review-sessions"
+version = "0.1.0"
+description = "Reusable review sessions for people and agents over REST, MCP and web"
+readme = "README.md"
+requires-python = "==3.14.*"
+dependencies = [
+  "alembic>=1.20",
+  "fastapi>=0.165",
+  "fastmcp>=4.2",
+  "httpx2>=2.16",
+  "logfire>=6.0",
+  "mcp-types>=2.3.0",
+  "psycopg[binary]>=3.3",
+  "pydantic-settings>=2.16",
+  "pydantic>=2.14",
+  "sqlalchemy[asyncio]>=2.1",
+  "starlette>=1.10",
+  "structlog>=26.1",
+  "uvicorn>=0.54",
+]
+
+[dependency-groups]
+dev = [
+  "ast-grep-cli>=0.51",
+  "deptry>=0.25",
+  "dirty-equals>=0.11",
+  "hypothesis>=6.170",
+  "import-linter>=2.17",
+  "inline-snapshot>=0.37",
+  "pyrefly>=1.5",
+  "pytest>=9.2",
+  "pytest-cov>=7.1",
+  "pytest-randomly>=5.1",
+  "pytest-xdist>=3.8",
+  "ruff>=0.17",
+  "time-machine>=3.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13"
+exclude-newer = "7 days" # cooldown; equals renovate minimumReleaseAge (D2)
+preview-features = ["audit-command"] # `make audit`: uv marks `uv audit` experimental
+
+[tool.uv.build-backend]
+module-name = "review_sessions"
+
+[tool.alembic]
+# Alembic's config (no alembic.ini; S2). Migrations live in the package; the project's revisions are
+# on the branch named after it (`make db-revision`), the template's example on its own.
+script_location = "%(here)s/src/review_sessions/migrations"
+version_locations = [
+  "%(here)s/src/review_sessions/migrations/versions",
+]
+path_separator = "os"
+
+# A generated revision passes the gate as written.
+[[tool.alembic.post_write_hooks]]
+name = "ruff_format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_check"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
+
+[tool.inline-snapshot]
+# `--inline-snapshot=fix|create` writes code Ruff already accepts.
+format-command = "ruff format --stdin-filename {filename}"
+
+# Yours (seeded content): what deptry may treat as first-party or ignore.
+[tool.deptry]
+known_first_party = ["review_sessions"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["psycopg", "uvicorn"] # used at runtime, never imported: SQLAlchemy loads psycopg, uvicorn runs the app, DuckDB loads pyarrow

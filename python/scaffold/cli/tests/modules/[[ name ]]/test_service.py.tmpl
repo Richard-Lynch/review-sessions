@@ -1,0 +1,42 @@
+"""Service and schemas: examples, properties (hypothesis) and log events (structlog)."""
+
+from datetime import UTC, datetime
+
+import anyio
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from pydantic import ValidationError
+from structlog.testing import capture_logs
+
+from [[ package_name ]].modules.[[ name ]].application.service import (
+    [[ Name ]]Service,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    RunReport,
+)
+from tests.conftest import NOW, FixedClock
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("dry_run", [True, False])
+async def test_runs_at_the_clocks_time(service: [[ Name ]]Service, dry_run: bool) -> None:
+    assert await service.run(dry_run=dry_run) == RunReport(dry_run=dry_run, ran_at=NOW)
+
+
+@given(at=st.datetimes(timezones=st.just(UTC)))
+def test_any_aware_time_is_reported(at: datetime) -> None:
+    service = [[ Name ]]Service(clock=FixedClock(at))
+    assert anyio.run(lambda: service.run(dry_run=False)).ran_at == at
+
+
+def test_naive_timestamps_are_rejected() -> None:
+    with pytest.raises(ValidationError, match="timezone"):
+        RunReport(dry_run=False, ran_at=datetime(2026, 1, 1))  # ruff: ignore[call-datetime-without-tzinfo] naive on purpose
+
+
+@pytest.mark.anyio
+async def test_each_run_is_logged(service: [[ Name ]]Service) -> None:
+    with capture_logs() as logs:
+        await service.run(dry_run=True)
+    assert logs == [{"event": "ran", "dry_run": True, "log_level": "info"}]

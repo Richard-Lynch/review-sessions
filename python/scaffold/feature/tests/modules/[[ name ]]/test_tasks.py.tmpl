@@ -1,0 +1,49 @@
+"""Background jobs: the job's logic over fakes, and the queue adapter deferring it."""
+
+import pytest
+from procrastinate.testing import InMemoryConnector
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from [[ package_name ]].modules.[[ name ]].adapters import tasks
+from [[ package_name ]].modules.[[ name ]].adapters.db import (
+    SqlEchoLog,
+)
+from [[ package_name ]].modules.[[ name ]].adapters.tasks import (
+    ProcrastinateEchoJobs,
+    archive,
+    archive_echo,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    Echo,
+)
+from tests.conftest import NOW
+from tests.modules.[[ name ]].fakes import InMemoryEchoLog
+
+pytestmark = pytest.mark.anyio
+
+ECHO = Echo(text="Ada", received_at=NOW)
+
+
+async def test_archive_records_the_echo() -> None:
+    log = InMemoryEchoLog()
+    await archive(log, ECHO)
+    assert await log.recent(10) == [ECHO]
+
+
+async def test_the_queue_defers_one_archive_job(jobs: InMemoryConnector) -> None:
+    await ProcrastinateEchoJobs().archive(ECHO)
+
+    (job,) = jobs.jobs.values()
+    assert job["task_name"] == "[[ name ]]:archive"
+    assert job["args"] == {"text": "Ada", "received_at": NOW.isoformat()}
+
+
+@pytest.mark.integration
+async def test_the_task_records_into_postgres(
+    db_sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tasks, "sessions", lambda: db_sessions)
+
+    await archive_echo(text="Ada", received_at=NOW.isoformat())
+
+    assert await SqlEchoLog(db_sessions).recent(10) == [ECHO]

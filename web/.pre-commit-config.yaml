@@ -1,0 +1,30 @@
+# managed by template-core: the web stack's hooks. prek (workspace mode) runs them from web/, on the
+# files under it; the tools come from web/node_modules (pnpm-lock.yaml) through `pnpm exec`.
+repos:
+  - repo: local
+    hooks:
+      - id: pnpm-lock
+        name: pnpm-lock.yaml matches package.json
+        entry: pnpm install --frozen-lockfile --lockfile-only
+        language: system
+        files: ^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$
+        pass_filenames: false
+      - id: prettier
+        name: prettier
+        entry: pnpm exec prettier --check --ignore-unknown
+        language: system
+        types: [text]
+      - id: eslint
+        name: eslint (incl. the module layers)
+        entry: pnpm exec eslint --max-warnings 0 --no-warn-ignored
+        language: system
+        files: \.(js|jsx|ts|tsx)$
+        # One process: each builds the typed TypeScript program (~450 MB), so prek's one-per-CPU
+        # batches run out of memory on a busy machine.
+        require_serial: true
+      - id: tsc
+        name: tsc
+        entry: pnpm exec tsc
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

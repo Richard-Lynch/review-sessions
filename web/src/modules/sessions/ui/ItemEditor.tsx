@@ -1,0 +1,210 @@
+// The dedicated editor for one backlog item: typed fields, Markdown source with a safe preview,
+// and list fields. Only the fields edited here are sent, measured against the item as it was when
+// editing began. When someone else saved the same field meanwhile (a conflict, then a reload), the
+// form names it and keeps both values in view, and only a second save replaces theirs. Their changes
+// to fields not edited here are kept. On a failed save the form keeps everything typed, except
+// for a rejected token, which returns to Connect and discards it
+// (https://github.com/Richard-Lynch/review-sessions/issues/21). While a save is in flight the
+// fields and Cancel are locked, so nothing typed meanwhile is lost when it closes, and a save's
+// answer only ever closes the editor that sent it.
+import { useEffect, useRef, useState } from 'react';
+
+import { itemName } from '../domain/review.ts';
+import type { Item } from '../domain/schemas.ts';
+import { Blocks } from './Blocks.tsx';
+import { CHOICES, changedFields, FIELDS, LINES, LISTS, NUMBERS, shown, TEXTS } from './itemForm.ts';
+import { useDraft } from './drafts.ts';
+
+export function ItemEditor({
+  item,
+  frozen,
+  save,
+  close,
+}: {
+  item: Item | undefined;
+  /** Why it can no longer be saved (the session left draft elsewhere): read-only, kept in view. */
+  frozen?: string | undefined;
+  save: (data: Record<string, unknown>) => Promise<boolean>;
+  close: () => void;
+}) {
+  // Every field starts from, and is measured against, the item as it was when editing began.
+  const [baseline] = useState(item);
+  const [source, setSource] = useState(item?.body ?? '');
+  const [preview, setPreview] = useState(false);
+  const [clashes, setClashes] = useState<string[]>([]);
+  const [pending, setPending] = useState(false);
+  // Typed input: any field that differs from where editing began (checked on every change).
+  const [changed, setChanged] = useState(false);
+  useDraft(changed || source !== (baseline?.body ?? ''));
+  // False once this editor is gone: a late answer then neither updates nor closes anything (the
+  // editor open by then is another one).
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const heading = item ? `Edit ${itemName(item)}` : 'New item';
+  return (
+    <form
+      className="panel stack"
+      aria-label={heading}
+      onChange={(e) => {
+        // The body is compared as `source` itself, below: here it would still be the last value.
+        const fields = changedFields(new FormData(e.currentTarget), baseline, baseline?.body ?? '');
+        setChanged(Object.keys(fields).length > 0);
+      }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (frozen) return;
+        const data = changedFields(new FormData(e.currentTarget), baseline, source);
+        if (!Object.keys(data).length) {
+          close();
+          return;
+        }
+        const theirs = Object.keys(data).filter(
+          (k) => JSON.stringify(item?.[k]) !== JSON.stringify(baseline?.[k]),
+        );
+        if (theirs.some((k) => !clashes.includes(k))) {
+          setClashes(theirs);
+          return;
+        }
+        setPending(true);
+        void save(data).then((ok) => {
+          if (!alive.current) return;
+          setPending(false);
+          if (ok) close();
+        });
+      }}
+    >
+      <h3>{heading}</h3>
+      {frozen && (
+        <p className="notice" role="status">
+          {frozen}
+        </p>
+      )}
+      {clashes.length > 0 && (
+        <div className="notice" role="alert">
+          <p>
+            Someone else changed {clashes.join(', ')} since you started editing. Save again to
+            replace their values with yours, or cancel to keep theirs.
+          </p>
+          <ul>
+            {clashes.map((k) => (
+              <li key={k}>
+                {k} is now: {JSON.stringify(item?.[k])}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <fieldset className="bare" disabled={pending} aria-busy={pending}>
+        <div className="tiles">
+          {FIELDS.map(([k, label]) => {
+            if (k === 'kind' || k === 'size') {
+              const now = baseline?.[k] ?? (k === 'kind' ? 'issue' : '');
+              // A stored value outside the set (from an import) stays selectable, never lost.
+              const set: readonly string[] = CHOICES[k];
+              const options = set.includes(now) ? set : [...set, now];
+              return (
+                <label key={k}>
+                  {label}
+                  <select name={k} defaultValue={now} disabled={Boolean(frozen)}>
+                    {options.map((o) => (
+                      <option key={o} value={o}>
+                        {o || '—'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            }
+            return (
+              <label key={k}>
+                {label}
+                <input
+                  name={k}
+                  required={k === 'title'}
+                  defaultValue={baseline?.[k] ?? ''}
+                  readOnly={Boolean(frozen)}
+                />
+              </label>
+            );
+          })}
+          {NUMBERS.map(([k, label]) => (
+            <label key={k}>
+              {label}
+              <input
+                name={k}
+                type="number"
+                min="0"
+                defaultValue={baseline?.[k] ?? ''}
+                readOnly={Boolean(frozen)}
+              />
+            </label>
+          ))}
+        </div>
+        <fieldset>
+          <legend>Description</legend>
+          <button
+            type="button"
+            aria-pressed={preview}
+            onClick={() => {
+              setPreview(!preview);
+            }}
+          >
+            {preview ? 'Edit source' : 'Preview'}
+          </button>
+          {preview ? (
+            <div className="preview" aria-label="Preview">
+              <Blocks source={source} />
+            </div>
+          ) : (
+            <label>
+              Markdown source
+              <textarea
+                className="source"
+                readOnly={Boolean(frozen)}
+                value={source}
+                onChange={(e) => {
+                  setSource(e.target.value);
+                }}
+              />
+            </label>
+          )}
+        </fieldset>
+        <div className="tiles">
+          {TEXTS.map(([k, label]) => (
+            <label key={k}>
+              {label}
+              <textarea name={k} defaultValue={baseline?.[k] ?? ''} readOnly={Boolean(frozen)} />
+            </label>
+          ))}
+          {LINES.map(([k, label]) => (
+            <label key={k}>
+              {label} (one per line)
+              <textarea name={k} defaultValue={shown(baseline, k)} readOnly={Boolean(frozen)} />
+            </label>
+          ))}
+          {LISTS.map(([k, label]) => (
+            <label key={k}>
+              {label} (comma separated)
+              <input name={k} defaultValue={shown(baseline, k)} readOnly={Boolean(frozen)} />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="actions">
+        {!frozen && (
+          <button className="primary" disabled={pending}>
+            {pending ? 'Saving…' : 'Save item'}
+          </button>
+        )}
+        <button type="button" onClick={close} disabled={pending}>
+          {frozen ? 'Dismiss' : 'Cancel'}
+        </button>
+      </div>
+    </form>
+  );
+}

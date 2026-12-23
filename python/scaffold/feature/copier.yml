@@ -1,0 +1,107 @@
+# managed by template-core: the `feature` module kind, the one `make module` renders by default
+# (D64, D120). A copier
+# template like the one this repo came from, with [[ ]] / [% %] delimiters and a .tmpl suffix so the
+# repo template copies it verbatim. One-shot: no answers file, the module is this repo's code after.
+# The repo template's `_exclude` patterns are anchored, so this copier.yml ships (tested).
+# Imports naming [[ package_name ]] are parenthesized with a trailing comma: the seeded hello module
+# is this template rendered (D64) and must stay formatted for any package name.
+# summary: a use case served over the app's interfaces (REST, MCP, CLI), with tests; DB=1 adds a repository
+_min_copier_version: "9.19"
+_templates_suffix: .tmpl
+_envops:
+  block_start_string: "[%"
+  block_end_string: "%]"
+  variable_start_string: "[["
+  variable_end_string: "]]"
+  comment_start_string: "[#"
+  comment_end_string: "#]"
+  keep_trailing_newline: true
+# A module serves the app's interfaces: `dk module new` passes the app's `interfaces` answer, and
+# rest, mcp and cli have module adapters. hello's files in the repo template follow the same rules
+# (copier.yml at template-core's root).
+_exclude:
+  - copier.yml
+  - "**/__pycache__"
+  - "[% if 'rest' not in interfaces %]src/*/modules/*/adapters/rest.py[% endif %]"
+  - "[% if 'rest' not in interfaces %]tests/modules/*/test_rest.py[% endif %]"
+  - "[% if 'mcp' not in interfaces %]src/*/modules/*/adapters/mcp.py[% endif %]"
+  - "[% if 'mcp' not in interfaces %]tests/modules/*/test_mcp.py[% endif %]"
+  - "[% if 'cli' not in interfaces %]src/*/modules/*/adapters/cli.py[% endif %]"
+  - "[% if 'cli' not in interfaces %]tests/modules/*/test_cli.py[% endif %]"
+  # A repository (`dk module new --db`, which `make module` passes with the db stack on).
+  - "[% if not db %]src/*/modules/*/adapters/db.py[% endif %]"
+  - "[% if not db %]tests/modules/*/test_db.py[% endif %]"
+  # Background jobs (`dk module new --worker`, `make module WORKER=1`; the app's worker interface).
+  - "[% if not worker %]src/*/modules/*/adapters/tasks.py[% endif %]"
+  - "[% if not worker %]tests/modules/*/test_tasks.py[% endif %]"
+
+name:
+  type: str
+  help: Module name (snake_case); also /api/<name>, MCP prefix <name>_ and command <app> <name>
+  validator: >-
+    [% if not (name | regex_search('^[a-z][a-z0-9]*(_[a-z0-9]+)*$')) %]snake_case only, e.g. notes
+    [%- elif name in ['and', 'as', 'assert', 'async', 'await', 'break', 'case', 'class',
+    'continue', 'def', 'del', 'elif', 'else', 'except', 'false', 'finally', 'for', 'from',
+    'global', 'if', 'import', 'in', 'is', 'lambda', 'match', 'none', 'nonlocal', 'not', 'or',
+    'pass', 'raise', 'return', 'true', 'try', 'type', 'while', 'with', 'yield', 'modules',
+    'module', 'registry', 'test', 'tests', 'serve', 'version'] %][[ name ]] is reserved[%
+    endif %]
+# Derived spellings, never asked; before `description`, whose default uses `title`.
+Name:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join ]]"
+  when: false
+title:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join(' ') ]]"
+  when: false
+description:
+  type: str
+  help: One sentence for MCP clients, what this module's tools are for
+  default: "[[ title ]] tools."
+  validator: >-
+    [% if not description or '"' in description or '\\' in description or '\n' in description
+    %]one non-empty line without double quotes or backslashes[% endif %]
+package_name:
+  type: str
+  help: The app's import package (`make module` passes it)
+  validator: >-
+    [% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %]snake_case only[% endif %]
+interfaces:
+  type: yaml
+  help: The app's interfaces (`dk module new` passes its answer); the module serves rest, mcp and cli
+  default: [rest, mcp]
+  when: false
+  validator: >-
+    [% if 'rest' not in interfaces and 'mcp' not in interfaces %]an app serves rest, mcp or
+    both[% endif %]
+stacks:
+  type: yaml
+  help: The repo's stacks (`dk module new` passes its answer)
+  default: []
+  when: false
+db:
+  type: bool
+  help: With a repository on the db stack's Postgres (`make module DB=1`)
+  default: false
+  validator: >-
+    [% if db and 'db' not in stacks %]DB=1 needs the db stack: make add-stack STACK=db[% endif %]
+worker:
+  type: bool
+  help: With background tasks (`make module WORKER=1`, the worker interface; they write through the
+    module's repository)
+  default: false
+  validator: >-
+    [% if worker and not db %]WORKER=1 needs DB=1: its job keeps echoes in the repository
+    [%- elif worker and 'worker' not in interfaces %]WORKER=1 needs the app's worker interface
+    (it needs the db stack)[% endif %]
+owner:
+  type: str
+  help: MODULE.md owner (template only for the template's own example)
+  choices: [project, template]
+  default: project
+status:
+  type: str
+  help: MODULE.md status
+  choices: [active, example, deprecated]
+  default: active

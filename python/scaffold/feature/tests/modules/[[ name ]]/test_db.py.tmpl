@@ -1,0 +1,37 @@
+"""The ``EchoLog`` repository against Postgres (this worker's test database, rolled back)."""
+
+from datetime import timedelta
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from [[ package_name ]].modules.[[ name ]].adapters.db import (
+    SqlEchoLog,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    Echo,
+)
+from [[ package_name ]].modules.[[ name ]].ports.outbound import (
+    EchoLog,
+)
+from tests.conftest import NOW
+
+pytestmark = [pytest.mark.anyio, pytest.mark.integration]
+
+
+async def test_records_round_trip_newest_first(
+    db_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    log: EchoLog = SqlEchoLog(db_sessions)
+    first = Echo(text="Ada", received_at=NOW)
+    second = Echo(text="Grace", received_at=NOW + timedelta(seconds=1))
+
+    await log.record(first)
+    await log.record(second)
+
+    assert await log.recent(10) == [second, first]
+    assert await log.recent(1) == [second]
+
+
+async def test_nothing_recorded_is_empty(db_sessions: async_sessionmaker[AsyncSession]) -> None:
+    assert await SqlEchoLog(db_sessions).recent(10) == []

@@ -1,0 +1,15 @@
+// A fake [[ Name ]]Api for the tests (never the app): it echoes, or fails with the error it is given.
+import type { [[ Name ]]Api } from '../ports/[[ Name ]]Api.ts';
+
+export function fake[[ Name ]]Api(failure?: Error): [[ Name ]]Api & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    echo: (text) => {
+      calls.push(text);
+      return failure
+        ? Promise.reject(failure)
+        : Promise.resolve({ text, received_at: '2026-01-01T00:00:00Z' });
+    },
+  };
+}

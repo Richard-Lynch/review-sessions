@@ -1,0 +1,36 @@
+"""The HTTP adapter against the real system: ``make test-live``, with its credential set.
+
+``make test`` deselects them (the ``live`` marker). Without the credential they skip, saying which
+variable to set. Keep them read-only and few: they need the network and a real account.
+"""
+
+import pytest
+from pydantic import SecretStr
+
+from [[ package_name ]].modules.[[ name ]].adapters.http import (
+    [[ Name ]]Http,
+)
+from [[ package_name ]].modules.[[ name ]].ports.outbound import (
+    [[ Name ]]NotFoundError,
+    [[ Name ]]Port,
+)
+from [[ package_name ]].modules.[[ name ]].settings import (
+    [[ Name ]]Settings,
+)
+from tests.live import require_env
+
+pytestmark = [pytest.mark.live, pytest.mark.anyio]
+# The settings' credential, as the environment names it.
+API_KEY = "[[ env_prefix ]]API_KEY"
+
+
+@pytest.fixture
+def port() -> [[ Name ]]Port:
+    api_key = SecretStr(require_env(API_KEY)[API_KEY])
+    return [[ Name ]]Http([[ Name ]]Settings(api_key=api_key))
+
+
+async def test_the_credential_is_accepted(port: [[ Name ]]Port) -> None:
+    """An unknown item is not found, so the request got past authentication."""
+    with pytest.raises([[ Name ]]NotFoundError):
+        await port.get("template-core-live-probe")

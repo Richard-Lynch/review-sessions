@@ -1,0 +1,13 @@
+"""The module on a fixed clock."""
+
+import pytest
+
+from [[ package_name ]].modules.[[ name ]].application.service import (
+    [[ Name ]]Service,
+)
+from tests.conftest import FixedClock
+
+
+@pytest.fixture
+def service() -> [[ Name ]]Service:
+    return [[ Name ]]Service(clock=FixedClock())

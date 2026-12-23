@@ -1,0 +1,33 @@
+"""What every implementation of the port must do, whatever is behind it: the fake, each adapter.
+
+``test_contract.py`` runs it against each of them, so a feature tested with the fake can trust the
+real adapter to behave the same. Add a test here for each promise the port makes.
+"""
+
+import pytest
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    [[ Name ]]Item,
+)
+from [[ package_name ]].modules.[[ name ]].ports.outbound import (
+    [[ Name ]]NotFoundError,
+    [[ Name ]]Port,
+)
+from tests.outbound import ContractSuite
+
+KNOWN = [[ Name ]]Item(id="item-1", name="An item")
+
+
+class [[ Name ]]Contract(ContractSuite):
+    """The suite; each implementation's ``port`` fixture holds exactly ``KNOWN``."""
+
+    async def test_gets_an_item_it_has(self, port: [[ Name ]]Port) -> None:
+        assert await port.get(KNOWN.id) == KNOWN
+
+    async def test_an_item_it_lacks_is_not_found(self, port: [[ Name ]]Port) -> None:
+        with pytest.raises([[ Name ]]NotFoundError):
+            await port.get("no-such-item")
+
+    async def test_an_id_is_only_ever_an_id(self, port: [[ Name ]]Port) -> None:
+        with pytest.raises([[ Name ]]NotFoundError):
+            await port.get(f"../{KNOWN.id}?x=1")  # escaped: never another path or a query

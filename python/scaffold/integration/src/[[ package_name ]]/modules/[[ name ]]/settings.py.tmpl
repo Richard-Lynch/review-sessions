@@ -1,0 +1,22 @@
+"""Where the other system is and the credential to use, read from the environment.
+
+Each field is the variable named by the prefix in ``model_config`` and the field, upper case. Read
+once, at startup, where ``registry.py`` wires the adapter: a missing credential fails there, and
+nothing falls back to a fake.
+"""
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class [[ Name ]]Settings(BaseSettings):
+    """This integration's configuration: the only place it is read from the environment."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="[[ env_prefix ]]",
+        frozen=True,
+        extra="ignore",
+    )
+
+    base_url: str = "https://api.example.com"
+    api_key: SecretStr

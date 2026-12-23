@@ -1,0 +1,28 @@
+"""MCP interface: ``main.py`` mounts it under the module's name, so ``echo`` is ``<name>_echo``."""
+
+from fastmcp import FastMCP
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    DEFAULT_TEXT,
+    Echo,
+    EchoRequest,
+    Text,
+)
+from [[ package_name ]].modules.[[ name ]].ports.inbound import (
+    [[ Name ]]UseCases,
+)
+
+# MCP tool annotations (the spec's camelCase keys): a read-only, repeatable, closed-world tool.
+_READ_ONLY = {"readOnlyHint": True, "idempotentHint": True, "openWorldHint": False}
+
+
+def build_mcp_server(use_cases: [[ Name ]]UseCases) -> FastMCP:
+    """Create the tools, delegating every call to ``use_cases``."""
+    server = FastMCP(name="[[ name ]]")
+
+    @server.tool(annotations=_READ_ONLY)
+    async def echo(text: Text = DEFAULT_TEXT) -> Echo:
+        """Echo the text back, stamped with when it was received."""
+        return await use_cases.echo(EchoRequest(text=text))
+
+    return server

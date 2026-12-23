@@ -1,0 +1,63 @@
+# managed by template-core: web's `feature` module kind, the web half of `make module` (D120). A
+# copier template with [[ ]] / [% %] delimiters and a .tmpl suffix, so the repo template copies it
+# verbatim. One-shot: no answers file, the module is this repo's code after. The hello example in
+# web/src/modules/ is this template rendered (`make dogfood`).
+# Layers: domain (zod schemas) < ports < adapters, and ui on the ports; module.tsx wires them.
+# eslint.base.js enforces the order. Fakes live in test/, imported by tests only.
+# summary: a UI module over the python half's REST route: domain, ports, http adapter, ui, with tests
+_min_copier_version: "9.19"
+_templates_suffix: .tmpl
+_envops:
+  block_start_string: "[%"
+  block_end_string: "%]"
+  variable_start_string: "[["
+  variable_end_string: "]]"
+  comment_start_string: "[#"
+  comment_end_string: "#]"
+  keep_trailing_newline: true
+_exclude:
+  - copier.yml
+
+name:
+  type: str
+  help: Module name (snake_case); its python half serves /api/<name>
+  validator: >-
+    [% if not (name | regex_search('^[a-z][a-z0-9]*(_[a-z0-9]+)*$')) %]snake_case only, e.g. notes
+    [%- elif name in ['common', 'module', 'modules', 'test', 'tests'] %][[ name ]] is reserved[%
+    endif %]
+# Derived spellings, never asked.
+Name:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join ]]"
+  when: false
+title:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join(' ') ]]"
+  when: false
+description:
+  type: str
+  help: One sentence on what the module is for
+  default: "[[ title ]]."
+  validator: >-
+    [% if not description or '\n' in description %]one non-empty line[% endif %]
+# What `dk module new` passes every kind; the web half reads none of them.
+package_name:
+  type: str
+  default: ""
+  when: false
+interfaces:
+  type: yaml
+  default: []
+  when: false
+stacks:
+  type: yaml
+  default: []
+  when: false
+db:
+  type: bool
+  default: false
+  when: false
+worker:
+  type: bool
+  default: false
+  when: false

@@ -1,0 +1,25 @@
+"""Wires the module: its service, the ports it drives, and its commands over it."""
+
+from [[ package_name ]].module import Module
+from [[ package_name ]].modules.common.adapters.clock import (
+    SystemClock,
+)
+from [[ package_name ]].modules.[[ name ]].adapters.cli import (
+    build_cli,
+)
+from [[ package_name ]].modules.[[ name ]].application.service import (
+    [[ Name ]]Service,
+)
+
+NAME = "[[ name ]]"
+DESCRIPTION = "[[ description ]]"
+
+
+def build_module() -> Module:
+    """Build the module with its real adapters (``registry.py`` calls this); commands only."""
+    service = [[ Name ]]Service(clock=SystemClock())
+    return Module(
+        name=NAME,
+        description=DESCRIPTION,
+        cli=build_cli(service),
+    )

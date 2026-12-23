@@ -1,0 +1,24 @@
+# managed by template-core: the web stack's services, included by the root compose.yaml.
+# `web` is the Vite dev server, up whenever the devcontainer is: it runs on the dev image's node stage
+# (.devcontainer/Dockerfile, the one node pin) from the checkout, with the dependencies `make setup`
+# installs in the dev container, and waits for them on a fresh checkout. `make urls` prints its address.
+services:
+  web:
+    build:
+      context: ../.devcontainer
+      target: node
+    user: node
+    working_dir: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/web
+    command:
+      - sh
+      - -c
+      # The runner config loader writes nothing next to vite.config.ts: the checkout is read-only here.
+      - until [ -x node_modules/.bin/vite ]; do sleep 2; done; exec node_modules/.bin/vite --configLoader runner
+    restart: unless-stopped
+    environment:
+      WEB_API_URL: http://dev:8000 # the dev service's port 8000: the python app's `make serve`
+    volumes:
+      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}:ro
+    # Loopback only, the host side assigned by Docker: parallel checkouts never collide.
+    ports:
+      - "127.0.0.1::5173"

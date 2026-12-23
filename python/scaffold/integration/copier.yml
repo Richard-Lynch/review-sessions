@@ -1,0 +1,67 @@
+# managed by template-core: the `integration` module kind (D116), `make module KIND=integration`.
+# Like scaffold/feature, a copier template with [[ ]] / [% %] delimiters and a .tmpl suffix, so the
+# repo template copies it verbatim; one-shot, no answers file.
+# summary: a port to another system: httpx2 adapter, fake, contract suite, live test
+#
+# It renders no module.py: an integration serves no interface. Features use its port through
+# `depends_on` (D78), and the composition root (registry.py) wires its adapter in. The machinery
+# every integration shares is owned (src/<package>/outbound/, tests/outbound.py), so it improves
+# with `make update`; this renders only what is specific to one integration.
+_min_copier_version: "9.19"
+_templates_suffix: .tmpl
+_envops:
+  block_start_string: "[%"
+  block_end_string: "%]"
+  variable_start_string: "[["
+  variable_end_string: "]]"
+  comment_start_string: "[#"
+  comment_end_string: "#]"
+  keep_trailing_newline: true
+_exclude:
+  - copier.yml
+  - "**/__pycache__"
+
+name:
+  type: str
+  help: Integration name (snake_case), after the system it talks to, e.g. weather
+  validator: >-
+    [% if not (name | regex_search('^[a-z][a-z0-9]*(_[a-z0-9]+)*$')) %]snake_case only, e.g. weather
+    [%- elif name in ['and', 'as', 'assert', 'async', 'await', 'break', 'case', 'class',
+    'continue', 'def', 'del', 'elif', 'else', 'except', 'false', 'finally', 'for', 'from',
+    'global', 'if', 'import', 'in', 'is', 'lambda', 'match', 'none', 'nonlocal', 'not', 'or',
+    'pass', 'raise', 'return', 'true', 'try', 'type', 'while', 'with', 'yield', 'modules',
+    'module', 'registry', 'test', 'tests', 'common', 'outbound'] %][[ name ]] is reserved[% endif %]
+# Derived spellings, never asked; before `description`, whose default uses `title`.
+Name:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join ]]"
+  when: false
+title:
+  type: str
+  default: "[[ name.split('_') | map('capitalize') | join(' ') ]]"
+  when: false
+description:
+  type: str
+  help: One sentence for MODULE.md, what this integration gives the app
+  default: "[[ title ]]: the port to the [[ title ]] system and its HTTP adapter."
+  validator: >-
+    [% if not description or '"' in description or '\\' in description or '\n' in description
+    %]one non-empty line without double quotes or backslashes[% endif %]
+package_name:
+  type: str
+  help: The app's import package (`make module` passes it)
+  validator: >-
+    [% if not (package_name | regex_search('^[a-z][a-z0-9_]+$')) %]snake_case only[% endif %]
+kind:
+  type: str
+  help: The repo's kind (`dk module new` passes its answer); an integration belongs to an app
+  default: app
+  when: false
+  validator: >-
+    [% if kind != 'app' %]an integration is part of an app (this repo is a [[ kind ]]): its
+    adapter is wired in registry.py[% endif %]
+# The settings' environment prefix: <PACKAGE>_<NAME>_ (e.g. DEMO_WEATHER_API_KEY).
+env_prefix:
+  type: str
+  default: "[[ package_name | upper ]]_[[ name | upper ]]_"
+  when: false

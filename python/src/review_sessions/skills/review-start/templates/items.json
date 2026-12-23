@@ -1,0 +1,71 @@
+{
+  "illustrative": true,
+  "note": "The data of a change_session add_item command. Add children before the epic that lists them.",
+  "items": [
+    {
+      "id": "T1",
+      "kind": "task",
+      "title": "Replace with the first concrete task",
+      "body": "- [ ] First step\n- [ ] Second step",
+      "size": "S",
+      "repository": "museum/audio-guide",
+      "labels": [
+        "audio-guide"
+      ],
+      "owner": "cleo.reviewer",
+      "milestone": "First season",
+      "status": "Ready",
+      "scope": "Ground-floor galleries only.",
+      "acceptance": [
+        "Done when the check below passes."
+      ],
+      "proof": [
+        "A link to the finished work."
+      ],
+      "changes": [
+        "Describe each change in one line."
+      ],
+      "file_count": 1,
+      "files": [
+        "https://example.org/audio-guide/playlist.json"
+      ],
+      "tokens": 20000,
+      "minutes": 60
+    },
+    {
+      "id": "E1",
+      "kind": "epic",
+      "title": "Replace with the outcome the epic delivers",
+      "scope": "In scope, and what is explicitly out.",
+      "acceptance": [
+        "A check a reviewer can verify."
+      ],
+      "proof": [
+        "How the check will be shown."
+      ],
+      "children": [
+        "T1"
+      ],
+      "evidence": [
+        "R1"
+      ],
+      "repository": "museum/audio-guide",
+      "labels": [
+        "audio-guide"
+      ],
+      "owner": "cleo.reviewer",
+      "milestone": "First season",
+      "status": "Ready",
+      "changes": [
+        "Describe each change in one line."
+      ],
+      "file_count": 1,
+      "files": [
+        "https://example.org/audio-guide/playlist.json"
+      ],
+      "size": "M",
+      "tokens": 20000,
+      "minutes": 60
+    }
+  ]
+}

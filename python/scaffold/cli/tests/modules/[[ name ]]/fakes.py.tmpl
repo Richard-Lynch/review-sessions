@@ -1,0 +1,17 @@
+"""Test doubles for the module's ports."""
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    RunReport,
+)
+from tests.conftest import NOW
+
+
+class RecordingUseCases:
+    """A use-case port double that records what a command asked for."""
+
+    def __init__(self) -> None:
+        self.dry_runs: list[bool] = []
+
+    async def run(self, *, dry_run: bool) -> RunReport:
+        self.dry_runs.append(dry_run)
+        return RunReport(dry_run=dry_run, ran_at=NOW)

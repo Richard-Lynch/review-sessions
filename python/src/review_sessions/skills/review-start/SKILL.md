@@ -18,3 +18,5 @@ Produce a review the owner can answer in one sitting. Work in a private document
 **S5 · Freeze round one.** Save the content and its evidence references under a unique revision. Verify that every ID resolves, decisions have owners and the owner can inspect the same version. Invite the owner to answer the first open question. Record any delivery failure. Keep the session open until feedback arrives.
 
 Read [the preparation guide](references/preparation.md) for a brief, prompts and a quality check. [Round one](examples/round-1.json) shows a fictional museum guide awaiting review.
+
+**With review tools.** When the client offers the `sessions_*` tools, run the same steps through them. Draft with [the field reference](references/fields.md) and the [session](templates/session.json) and [item](templates/items.json) templates, follow [the example tool calls](references/tools.md), and compare with [backlog round one](examples/backlog-round-1.json). Your identity comes from your token, never from the arguments. The one-question path above is unchanged: the tools only record it.

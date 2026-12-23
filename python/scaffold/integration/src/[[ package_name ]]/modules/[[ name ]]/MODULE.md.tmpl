@@ -1,0 +1,47 @@
+---
+# Validated frontmatter (a flat YAML subset). Never edit `depends_on` by hand: `make deps-sync`
+# writes it from the code's imports, so a new dependency shows up as a reviewed diff here.
+name: [[ name ]]
+summary: "[[ description ]]"
+owner: project
+status: active
+depends_on: []
+interfaces: []
+---
+
+# [[ title ]]
+
+[[ description ]]
+
+An integration: the port to one other system and its adapters. It serves no interface (no
+`module.py`): a feature imports `ports/outbound.py` (`make deps-sync` then lists this module in its
+`depends_on`) and takes the port as an argument, and `registry.py` wires the real adapter in.
+
+## Shape
+
+- `domain/`: `models.py`, the types the port speaks: this app's view, never the other system's
+  wire format. Framework-free.
+- `ports/outbound.py`: the async port, and how it fails: `[[ Name ]]Error` and one subclass per kind
+  (not found, unavailable, rejected), from the shared taxonomy in `[[ package_name ]].outbound`.
+- `adapters/http.py`: the port over HTTP with httpx2, through `[[ package_name ]].outbound.http`
+  (a client with a timeout; httpx2's failures translated into the port's errors).
+- `settings.py`: where the system is and the credential, read from `[[ env_prefix ]]*`.
+
+## Wiring and configuration
+
+`registry.py` builds the adapter once, at startup: `[[ Name ]]Http([[ Name ]]Settings())`, and
+passes it to the features that need it. A missing `[[ env_prefix ]]API_KEY` fails startup there.
+There is no fallback: the fake (`tests/modules/[[ name ]]/fakes.py`) is for tests only.
+
+## Tests
+
+- `contract.py`: what every `[[ Name ]]Port` must do. `test_contract.py` runs it against the fake
+  and each adapter (`implementation` names the class; add one for every new adapter).
+- `test_http.py`: the adapter against httpx2's MockTransport: requests, errors, timeouts.
+- `test_live.py`: against the real system, `make test-live` with `[[ env_prefix ]]API_KEY` set;
+  skipped, saying what to set, without it.
+
+## Rules
+
+`make lint` enforces them: domain < ports < adapters inside the module; no framework in `domain`;
+other modules use it only through `ports`, as declared in their `depends_on`.
