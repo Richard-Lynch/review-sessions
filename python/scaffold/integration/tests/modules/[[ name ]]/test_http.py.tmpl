@@ -1,0 +1,83 @@
+"""The HTTP adapter against httpx2's MockTransport (D50): its requests, and failures as errors."""
+
+import httpx2
+import pytest
+from pydantic import SecretStr
+
+from [[ package_name ]].modules.[[ name ]].adapters.http import (
+    [[ Name ]]Http,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    [[ Name ]]Item,
+)
+from [[ package_name ]].modules.[[ name ]].ports.outbound import (
+    [[ Name ]]Error,
+    [[ Name ]]NotFoundError,
+    [[ Name ]]RejectedError,
+    [[ Name ]]UnavailableError,
+)
+from [[ package_name ]].modules.[[ name ]].settings import (
+    [[ Name ]]Settings,
+)
+
+pytestmark = pytest.mark.anyio
+
+SETTINGS = [[ Name ]]Settings(
+    base_url="https://[[ name ]].example",
+    api_key=SecretStr("secret"),
+)
+
+
+def adapter(handler: httpx2.MockTransport) -> [[ Name ]]Http:
+    return [[ Name ]]Http(SETTINGS, transport=handler)
+
+
+async def test_get_sends_the_credential_to_the_items_path() -> None:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json={"id": "a b", "name": "A"})
+
+    item = await adapter(httpx2.MockTransport(handler)).get("a b")
+
+    assert item == [[ Name ]]Item(id="a b", name="A")
+    (request,) = seen
+    assert request.url.raw_path == b"/items/a%20b"
+    assert request.headers["Authorization"] == "Bearer secret"
+
+
+@pytest.mark.parametrize(
+    ("status", "raised"),
+    [
+        (404, [[ Name ]]NotFoundError),
+        (401, [[ Name ]]RejectedError),
+        (403, [[ Name ]]RejectedError),
+        (429, [[ Name ]]UnavailableError),
+        (503, [[ Name ]]UnavailableError),
+    ],
+)
+async def test_an_error_status_is_the_ports_error(
+    status: int,
+    raised: type[[ '[' ]][[ Name ]]Error],
+) -> None:
+    port = adapter(httpx2.MockTransport(lambda _: httpx2.Response(status)))
+    with pytest.raises(raised):
+        await port.get("item-1")
+
+
+async def test_a_timeout_is_unavailable() -> None:
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        msg = "no answer in time"
+        raise httpx2.ReadTimeout(msg)
+
+    with pytest.raises([[ Name ]]UnavailableError):
+        await adapter(httpx2.MockTransport(handler)).get("item-1")
+
+
+async def test_an_answer_it_cant_read_is_the_ports_base_error() -> None:
+    unexpected = httpx2.Response(200, json={"unexpected": 1})
+    port = adapter(httpx2.MockTransport(lambda _: unexpected))
+    with pytest.raises([[ Name ]]Error) as caught:
+        await port.get("item-1")
+    assert type(caught.value) is [[ Name ]]Error

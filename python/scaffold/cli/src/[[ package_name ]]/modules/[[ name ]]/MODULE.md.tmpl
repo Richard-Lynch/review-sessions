@@ -1,0 +1,35 @@
+---
+# Validated frontmatter (a flat YAML subset). Never edit `depends_on` by hand: `make deps-sync`
+# writes it from the code's imports, so a new dependency shows up as a reviewed diff here.
+name: [[ name ]]
+summary: "[[ description ]]"
+owner: project
+status: active
+depends_on: []
+interfaces: [cli]
+---
+
+# [[ title ]]
+
+[[ description ]]
+
+Commands only (`make module KIND=cli`): no REST routes or MCP tools. The app's command line mounts
+them as `<app> [[ name ]] <command>`.
+
+## Shape
+
+- `domain/`: `models.py`, the pydantic schemas the use cases return and the commands print.
+- `ports/`: `inbound.py`, the async use-case port the commands call. To drive another module, take
+  its `ports` (`make deps-sync` then lists it in `depends_on`); add an `outbound.py` only for a
+  driven port no module has.
+- `application/`: `service.py`, the use cases: implements `ports/inbound.py` over the ports it
+  drives. Framework-free.
+- `adapters/`: `cli.py`, a Typer sub-app (`Annotated` options, keyword-only flags) over the
+  use-case port (never the service).
+- `module.py`: wires the service to its commands; `registry.py` lists it.
+
+## Rules
+
+`make lint` enforces them: domain < ports < application < adapters inside the module; no framework
+in `domain` or `application`; other modules only through their `ports` and only as declared in
+`depends_on`; `common` freely.

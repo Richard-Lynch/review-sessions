@@ -1,0 +1,15 @@
+"""Driving port: the use cases the commands call. Async, so an implementation can await I/O."""
+
+from typing import Protocol
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    RunReport,
+)
+
+
+class [[ Name ]]UseCases(Protocol):
+    """What the command line can ask of this module."""
+
+    async def run(self, *, dry_run: bool) -> RunReport:
+        """Do the job, or with ``dry_run`` only say what it would do."""
+        ...

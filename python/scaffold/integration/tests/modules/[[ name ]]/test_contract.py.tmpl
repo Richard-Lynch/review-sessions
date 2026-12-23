@@ -1,0 +1,61 @@
+"""The contract suite against every implementation of the port.
+
+The fake, and the HTTP adapter over httpx2's MockTransport playing the other system (D50).
+"""
+
+import httpx2
+import pytest
+from pydantic import SecretStr
+
+from [[ package_name ]].modules.[[ name ]].adapters.http import (
+    [[ Name ]]Http,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    [[ Name ]]Item,
+)
+from [[ package_name ]].modules.[[ name ]].ports.outbound import (
+    [[ Name ]]Port,
+)
+from [[ package_name ]].modules.[[ name ]].settings import (
+    [[ Name ]]Settings,
+)
+from tests.modules.[[ name ]].contract import (
+    KNOWN,
+    [[ Name ]]Contract,
+)
+from tests.modules.[[ name ]].fakes import (
+    Fake[[ Name ]],
+)
+
+
+def vendor(*items: [[ Name ]]Item) -> httpx2.MockTransport:
+    """The other system as MockTransport plays it: ``items`` by id, 404 for anything else."""
+    by_id = {item.id: item for item in items}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        item = by_id.get(request.url.path.removeprefix("/items/"))
+        if item is None:
+            return httpx2.Response(404, json={"error": "not found"})
+        return httpx2.Response(200, json=item.model_dump())
+
+    return httpx2.MockTransport(handler)
+
+
+class TestFake[[ Name ]]([[ Name ]]Contract):
+    implementation = Fake[[ Name ]]
+
+    @pytest.fixture
+    def port(self) -> [[ Name ]]Port:
+        return Fake[[ Name ]]([KNOWN])
+
+
+class Test[[ Name ]]Http([[ Name ]]Contract):
+    implementation = [[ Name ]]Http
+
+    @pytest.fixture
+    def port(self) -> [[ Name ]]Port:
+        settings = [[ Name ]]Settings(
+            base_url="https://[[ name ]].example",
+            api_key=SecretStr("k"),
+        )
+        return [[ Name ]]Http(settings, transport=vendor(KNOWN))

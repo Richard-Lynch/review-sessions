@@ -1,0 +1,25 @@
+"""CLI interface: the app's command line mounts it as ``<app> <module name> <command>`` (D18)."""
+
+from typing import Annotated
+
+import typer
+
+from [[ package_name ]].module import run_command
+from [[ package_name ]].modules.[[ name ]].ports.inbound import (
+    [[ Name ]]UseCases,
+)
+
+
+def build_cli(use_cases: [[ Name ]]UseCases) -> typer.Typer:
+    """Create the commands, delegating every call to ``use_cases``."""
+    cli = typer.Typer(no_args_is_help=True)
+
+    @cli.command()
+    def run(
+        *,
+        dry_run: Annotated[bool, typer.Option(help="Only say what it would do.")] = False,
+    ) -> None:
+        """Run the job, and print what it did (JSON)."""
+        typer.echo(run_command(use_cases.run(dry_run=dry_run)).model_dump_json())
+
+    return cli

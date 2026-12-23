@@ -1,0 +1,3266 @@
+{
+  "format": "review-sessions/workspace",
+  "schema_version": 3,
+  "id": "museum",
+  "version": 16,
+  "state": "published",
+  "content": {
+    "title": "Spring opening backlog",
+    "cards": [
+      {
+        "id": "q-sunday",
+        "title": "Open on Sundays from March?",
+        "kind": "question",
+        "body": "Staff rota allows it from March.",
+        "recommendation": "Yes, from the first Sunday in March.",
+        "alternatives": [
+          "Wait until summer"
+        ],
+        "evidence": [
+          "ref-rota"
+        ],
+        "depends_on": []
+      }
+    ],
+    "references": [
+      {
+        "id": "ref-rota",
+        "title": "Staff rota 2027",
+        "locator": "https://example.org/rota",
+        "version": "v3",
+        "excerpt": "Two guides are free on Sundays."
+      },
+      {
+        "id": "ref-plan",
+        "title": "Floor plan",
+        "locator": "https://example.org/plan",
+        "version": "sha256:9a8b",
+        "excerpt": ""
+      }
+    ],
+    "items": [
+      {
+        "id": "epic-guide",
+        "key": "GUIDE",
+        "kind": "epic",
+        "custom_kind": "",
+        "title": "East wing audio guide",
+        "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+        "author": "ada.owner",
+        "owner": "ada.owner",
+        "assignees": [],
+        "created_at": "2026-01-02T03:04:09Z",
+        "updated_at": "2026-01-02T03:04:12Z",
+        "repository": "museum/visitor-apps",
+        "state": "open",
+        "reason": "",
+        "labels": [
+          "epic",
+          "audio"
+        ],
+        "milestone": "Spring opening",
+        "projects": [
+          {
+            "name": "Visitor experience",
+            "fields": {
+              "status": "Todo",
+              "points": 8
+            }
+          }
+        ],
+        "status": "",
+        "review_status": "",
+        "children": [
+          "task-record",
+          "task-kiosk"
+        ],
+        "blockers": [],
+        "related": [],
+        "evidence": [
+          "ref-plan"
+        ],
+        "external": [],
+        "attachments": [
+          {
+            "name": "floor-plan.pdf",
+            "media_type": "application/pdf",
+            "locator": "attachments/floor-plan.pdf",
+            "digest": "sha256:1f2e"
+          }
+        ],
+        "form": {
+          "id": "epic-form",
+          "version": "2",
+          "definitions": {
+            "audience": {
+              "type": "dropdown",
+              "options": [
+                "all",
+                "kids"
+              ]
+            }
+          },
+          "answers": {
+            "audience": "all"
+          }
+        },
+        "custom": {
+          "sponsor": "Friends of the museum",
+          "budget": null
+        },
+        "cleared": [],
+        "provided": [
+          "accounting",
+          "attachments",
+          "body",
+          "children",
+          "custom",
+          "evidence",
+          "form",
+          "key",
+          "kind",
+          "labels",
+          "milestone",
+          "owner",
+          "projects",
+          "repository",
+          "title"
+        ],
+        "archived": false,
+        "discussion": [],
+        "scope": "",
+        "acceptance": [],
+        "proof": [],
+        "changes": [],
+        "file_count": null,
+        "files": [],
+        "size": "",
+        "tokens": null,
+        "minutes": null,
+        "accounting": "rollup",
+        "exceptions": []
+      },
+      {
+        "id": "task-record",
+        "key": "GUIDE-1",
+        "kind": "task",
+        "custom_kind": "",
+        "title": "Record narration",
+        "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+        "author": "ada.owner",
+        "owner": "ben.editor",
+        "assignees": [],
+        "created_at": "2026-01-02T03:04:10Z",
+        "updated_at": "2026-01-02T03:04:10Z",
+        "repository": "museum/visitor-apps",
+        "state": "open",
+        "reason": "",
+        "labels": [
+          "audio"
+        ],
+        "milestone": "Spring opening",
+        "projects": [],
+        "status": "Todo",
+        "review_status": "",
+        "children": [],
+        "blockers": [],
+        "related": [],
+        "evidence": [],
+        "external": [],
+        "attachments": [],
+        "form": null,
+        "custom": {},
+        "cleared": [],
+        "provided": [
+          "acceptance",
+          "body",
+          "changes",
+          "file_count",
+          "files",
+          "key",
+          "kind",
+          "labels",
+          "milestone",
+          "minutes",
+          "owner",
+          "proof",
+          "repository",
+          "scope",
+          "size",
+          "status",
+          "title",
+          "tokens"
+        ],
+        "archived": false,
+        "discussion": [],
+        "scope": "Narration for rooms 1 to 5.",
+        "acceptance": [
+          "Each room has a clip under five minutes"
+        ],
+        "proof": [
+          "Clips listed in the release notes"
+        ],
+        "changes": [
+          "Add clips"
+        ],
+        "file_count": 1,
+        "files": [
+          "https://example.org/museum/visitor-apps/blob/main/clips.json"
+        ],
+        "size": "M",
+        "tokens": 12000,
+        "minutes": 90,
+        "accounting": "direct",
+        "exceptions": []
+      },
+      {
+        "id": "task-kiosk",
+        "key": "GUIDE-2",
+        "kind": "task",
+        "custom_kind": "",
+        "title": "Kiosk tour picker",
+        "body": "",
+        "author": "ada.owner",
+        "owner": "ben.editor",
+        "assignees": [],
+        "created_at": "2026-01-02T03:04:11Z",
+        "updated_at": "2026-01-02T03:04:14Z",
+        "repository": "",
+        "state": "open",
+        "reason": "",
+        "labels": [],
+        "milestone": "Spring opening",
+        "projects": [],
+        "status": "",
+        "review_status": "",
+        "children": [],
+        "blockers": [
+          "task-record"
+        ],
+        "related": [],
+        "evidence": [],
+        "external": [
+          "https://example.org/vendor/kiosk/issues/7",
+          "vendor-ticket-unknown"
+        ],
+        "attachments": [],
+        "form": null,
+        "custom": {},
+        "cleared": [],
+        "provided": [
+          "blockers",
+          "external",
+          "key",
+          "kind",
+          "milestone",
+          "minutes",
+          "owner",
+          "title",
+          "tokens"
+        ],
+        "archived": false,
+        "discussion": [
+          {
+            "actor": {
+              "id": "ada.owner",
+              "kind": "human"
+            },
+            "at": "2026-01-02T03:04:14Z",
+            "text": "Vendor confirmed the kiosk.",
+            "imported": false,
+            "revision": 1
+          }
+        ],
+        "scope": "",
+        "acceptance": [],
+        "proof": [],
+        "changes": [],
+        "file_count": null,
+        "files": [],
+        "size": "",
+        "tokens": 8000,
+        "minutes": 60,
+        "accounting": "direct",
+        "exceptions": []
+      }
+    ]
+  },
+  "revisions": [
+    {
+      "number": 1,
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:12Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [
+              "task-record",
+              "task-kiosk"
+            ],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "children",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          },
+          {
+            "id": "task-kiosk",
+            "key": "GUIDE-2",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Kiosk tour picker",
+            "body": "",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:11Z",
+            "updated_at": "2026-01-02T03:04:11Z",
+            "repository": "",
+            "state": "open",
+            "reason": "",
+            "labels": [],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [
+              "task-record"
+            ],
+            "related": [],
+            "evidence": [],
+            "external": [
+              "https://example.org/vendor/kiosk/issues/7",
+              "vendor-ticket-unknown"
+            ],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "blockers",
+              "external",
+              "key",
+              "kind",
+              "milestone",
+              "minutes",
+              "owner",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": 8000,
+            "minutes": 60,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      },
+      "at": "2026-01-02T03:04:13Z",
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "imported": false
+    },
+    {
+      "number": 2,
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:12Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [
+              "task-record",
+              "task-kiosk"
+            ],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "children",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          },
+          {
+            "id": "task-kiosk",
+            "key": "GUIDE-2",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Kiosk tour picker",
+            "body": "",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:11Z",
+            "updated_at": "2026-01-02T03:04:14Z",
+            "repository": "",
+            "state": "open",
+            "reason": "",
+            "labels": [],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [
+              "task-record"
+            ],
+            "related": [],
+            "evidence": [],
+            "external": [
+              "https://example.org/vendor/kiosk/issues/7",
+              "vendor-ticket-unknown"
+            ],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "blockers",
+              "external",
+              "key",
+              "kind",
+              "milestone",
+              "minutes",
+              "owner",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [
+              {
+                "actor": {
+                  "id": "ada.owner",
+                  "kind": "human"
+                },
+                "at": "2026-01-02T03:04:14Z",
+                "text": "Vendor confirmed the kiosk.",
+                "imported": false,
+                "revision": 1
+              }
+            ],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": 8000,
+            "minutes": 60,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      },
+      "at": "2026-01-02T03:04:17Z",
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "imported": false
+    }
+  ],
+  "history": [
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:06Z",
+      "action": "create",
+      "version": 1,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:07Z",
+      "action": "member",
+      "version": 2,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:08Z",
+      "action": "replace",
+      "version": 3,
+      "changed": {
+        "ref-plan": [
+          "added"
+        ]
+      },
+      "session_changed": {
+        "title": [
+          "Spring opening backlog"
+        ]
+      },
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:09Z",
+      "action": "add_item",
+      "version": 4,
+      "changed": {
+        "epic-guide": [
+          "added"
+        ]
+      },
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:10Z",
+      "action": "add_item",
+      "version": 5,
+      "changed": {
+        "task-record": [
+          "added"
+        ]
+      },
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:11Z",
+      "action": "add_item",
+      "version": 6,
+      "changed": {
+        "task-kiosk": [
+          "added"
+        ]
+      },
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:12Z",
+      "action": "patch_item",
+      "version": 7,
+      "changed": {
+        "epic-guide": [
+          "children",
+          "updated_at"
+        ],
+        "task-kiosk": [
+          "parent"
+        ],
+        "task-record": [
+          "parent"
+        ]
+      },
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:13Z",
+      "action": "publish",
+      "version": 8,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:14Z",
+      "action": "discuss",
+      "version": 9,
+      "changed": {
+        "task-kiosk": [
+          "discussion",
+          "updated_at"
+        ]
+      },
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:15Z",
+      "action": "revise",
+      "version": 10,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:16Z",
+      "action": "member",
+      "version": 11,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "ada.owner",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:17Z",
+      "action": "publish",
+      "version": 12,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "cleo.reviewer",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:18Z",
+      "action": "feedback",
+      "version": 13,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "cleo.reviewer",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:19Z",
+      "action": "feedback",
+      "version": 14,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "cleo.reviewer",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:20Z",
+      "action": "feedback",
+      "version": 15,
+      "changed": {},
+      "imported": false
+    },
+    {
+      "actor": {
+        "id": "cleo.reviewer",
+        "kind": "human"
+      },
+      "at": "2026-01-02T03:04:22Z",
+      "action": "feedback",
+      "version": 16,
+      "changed": {},
+      "imported": false
+    }
+  ],
+  "past": [
+    {
+      "version": 1,
+      "state": "draft",
+      "content": {
+        "title": "Open the east wing on Sundays?",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          }
+        ],
+        "items": []
+      }
+    },
+    {
+      "version": 3,
+      "state": "draft",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": []
+      }
+    },
+    {
+      "version": 4,
+      "state": "draft",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:09Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          }
+        ]
+      }
+    },
+    {
+      "version": 5,
+      "state": "draft",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:09Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      }
+    },
+    {
+      "version": 6,
+      "state": "draft",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:09Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          },
+          {
+            "id": "task-kiosk",
+            "key": "GUIDE-2",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Kiosk tour picker",
+            "body": "",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:11Z",
+            "updated_at": "2026-01-02T03:04:11Z",
+            "repository": "",
+            "state": "open",
+            "reason": "",
+            "labels": [],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [
+              "task-record"
+            ],
+            "related": [],
+            "evidence": [],
+            "external": [
+              "https://example.org/vendor/kiosk/issues/7",
+              "vendor-ticket-unknown"
+            ],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "blockers",
+              "external",
+              "key",
+              "kind",
+              "milestone",
+              "minutes",
+              "owner",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": 8000,
+            "minutes": 60,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      }
+    },
+    {
+      "version": 7,
+      "state": "draft",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:12Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [
+              "task-record",
+              "task-kiosk"
+            ],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "children",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          },
+          {
+            "id": "task-kiosk",
+            "key": "GUIDE-2",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Kiosk tour picker",
+            "body": "",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:11Z",
+            "updated_at": "2026-01-02T03:04:11Z",
+            "repository": "",
+            "state": "open",
+            "reason": "",
+            "labels": [],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [
+              "task-record"
+            ],
+            "related": [],
+            "evidence": [],
+            "external": [
+              "https://example.org/vendor/kiosk/issues/7",
+              "vendor-ticket-unknown"
+            ],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "blockers",
+              "external",
+              "key",
+              "kind",
+              "milestone",
+              "minutes",
+              "owner",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": 8000,
+            "minutes": 60,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      }
+    },
+    {
+      "version": 8,
+      "state": "published",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:12Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [
+              "task-record",
+              "task-kiosk"
+            ],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "children",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          },
+          {
+            "id": "task-kiosk",
+            "key": "GUIDE-2",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Kiosk tour picker",
+            "body": "",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:11Z",
+            "updated_at": "2026-01-02T03:04:11Z",
+            "repository": "",
+            "state": "open",
+            "reason": "",
+            "labels": [],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [
+              "task-record"
+            ],
+            "related": [],
+            "evidence": [],
+            "external": [
+              "https://example.org/vendor/kiosk/issues/7",
+              "vendor-ticket-unknown"
+            ],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "blockers",
+              "external",
+              "key",
+              "kind",
+              "milestone",
+              "minutes",
+              "owner",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": 8000,
+            "minutes": 60,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      }
+    },
+    {
+      "version": 9,
+      "state": "published",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:12Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [
+              "task-record",
+              "task-kiosk"
+            ],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "children",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          },
+          {
+            "id": "task-kiosk",
+            "key": "GUIDE-2",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Kiosk tour picker",
+            "body": "",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:11Z",
+            "updated_at": "2026-01-02T03:04:14Z",
+            "repository": "",
+            "state": "open",
+            "reason": "",
+            "labels": [],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [
+              "task-record"
+            ],
+            "related": [],
+            "evidence": [],
+            "external": [
+              "https://example.org/vendor/kiosk/issues/7",
+              "vendor-ticket-unknown"
+            ],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "blockers",
+              "external",
+              "key",
+              "kind",
+              "milestone",
+              "minutes",
+              "owner",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [
+              {
+                "actor": {
+                  "id": "ada.owner",
+                  "kind": "human"
+                },
+                "at": "2026-01-02T03:04:14Z",
+                "text": "Vendor confirmed the kiosk.",
+                "imported": false,
+                "revision": 1
+              }
+            ],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": 8000,
+            "minutes": 60,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      }
+    },
+    {
+      "version": 10,
+      "state": "draft",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:12Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [
+              "task-record",
+              "task-kiosk"
+            ],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "children",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          },
+          {
+            "id": "task-kiosk",
+            "key": "GUIDE-2",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Kiosk tour picker",
+            "body": "",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:11Z",
+            "updated_at": "2026-01-02T03:04:14Z",
+            "repository": "",
+            "state": "open",
+            "reason": "",
+            "labels": [],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [
+              "task-record"
+            ],
+            "related": [],
+            "evidence": [],
+            "external": [
+              "https://example.org/vendor/kiosk/issues/7",
+              "vendor-ticket-unknown"
+            ],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "blockers",
+              "external",
+              "key",
+              "kind",
+              "milestone",
+              "minutes",
+              "owner",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [
+              {
+                "actor": {
+                  "id": "ada.owner",
+                  "kind": "human"
+                },
+                "at": "2026-01-02T03:04:14Z",
+                "text": "Vendor confirmed the kiosk.",
+                "imported": false,
+                "revision": 1
+              }
+            ],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": 8000,
+            "minutes": 60,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      }
+    },
+    {
+      "version": 12,
+      "state": "published",
+      "content": {
+        "title": "Spring opening backlog",
+        "cards": [
+          {
+            "id": "q-sunday",
+            "title": "Open on Sundays from March?",
+            "kind": "question",
+            "body": "Staff rota allows it from March.",
+            "recommendation": "Yes, from the first Sunday in March.",
+            "alternatives": [
+              "Wait until summer"
+            ],
+            "evidence": [
+              "ref-rota"
+            ],
+            "depends_on": []
+          }
+        ],
+        "references": [
+          {
+            "id": "ref-rota",
+            "title": "Staff rota 2027",
+            "locator": "https://example.org/rota",
+            "version": "v3",
+            "excerpt": "Two guides are free on Sundays."
+          },
+          {
+            "id": "ref-plan",
+            "title": "Floor plan",
+            "locator": "https://example.org/plan",
+            "version": "sha256:9a8b",
+            "excerpt": ""
+          }
+        ],
+        "items": [
+          {
+            "id": "epic-guide",
+            "key": "GUIDE",
+            "kind": "epic",
+            "custom_kind": "",
+            "title": "East wing audio guide",
+            "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. \u00dcn\u00efc\u00f6d\u00e9 stays intact: \u7f8e\u8853\u9928 \ud83c\udfa7.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+            "author": "ada.owner",
+            "owner": "ada.owner",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:09Z",
+            "updated_at": "2026-01-02T03:04:12Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "epic",
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [
+              {
+                "name": "Visitor experience",
+                "fields": {
+                  "status": "Todo",
+                  "points": 8
+                }
+              }
+            ],
+            "status": "",
+            "review_status": "",
+            "children": [
+              "task-record",
+              "task-kiosk"
+            ],
+            "blockers": [],
+            "related": [],
+            "evidence": [
+              "ref-plan"
+            ],
+            "external": [],
+            "attachments": [
+              {
+                "name": "floor-plan.pdf",
+                "media_type": "application/pdf",
+                "locator": "attachments/floor-plan.pdf",
+                "digest": "sha256:1f2e"
+              }
+            ],
+            "form": {
+              "id": "epic-form",
+              "version": "2",
+              "definitions": {
+                "audience": {
+                  "type": "dropdown",
+                  "options": [
+                    "all",
+                    "kids"
+                  ]
+                }
+              },
+              "answers": {
+                "audience": "all"
+              }
+            },
+            "custom": {
+              "sponsor": "Friends of the museum",
+              "budget": null
+            },
+            "cleared": [],
+            "provided": [
+              "accounting",
+              "attachments",
+              "body",
+              "children",
+              "custom",
+              "evidence",
+              "form",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "owner",
+              "projects",
+              "repository",
+              "title"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": null,
+            "minutes": null,
+            "accounting": "rollup",
+            "exceptions": []
+          },
+          {
+            "id": "task-record",
+            "key": "GUIDE-1",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Record narration",
+            "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:10Z",
+            "updated_at": "2026-01-02T03:04:10Z",
+            "repository": "museum/visitor-apps",
+            "state": "open",
+            "reason": "",
+            "labels": [
+              "audio"
+            ],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "Todo",
+            "review_status": "",
+            "children": [],
+            "blockers": [],
+            "related": [],
+            "evidence": [],
+            "external": [],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "acceptance",
+              "body",
+              "changes",
+              "file_count",
+              "files",
+              "key",
+              "kind",
+              "labels",
+              "milestone",
+              "minutes",
+              "owner",
+              "proof",
+              "repository",
+              "scope",
+              "size",
+              "status",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [],
+            "scope": "Narration for rooms 1 to 5.",
+            "acceptance": [
+              "Each room has a clip under five minutes"
+            ],
+            "proof": [
+              "Clips listed in the release notes"
+            ],
+            "changes": [
+              "Add clips"
+            ],
+            "file_count": 1,
+            "files": [
+              "https://example.org/museum/visitor-apps/blob/main/clips.json"
+            ],
+            "size": "M",
+            "tokens": 12000,
+            "minutes": 90,
+            "accounting": "direct",
+            "exceptions": []
+          },
+          {
+            "id": "task-kiosk",
+            "key": "GUIDE-2",
+            "kind": "task",
+            "custom_kind": "",
+            "title": "Kiosk tour picker",
+            "body": "",
+            "author": "ada.owner",
+            "owner": "ben.editor",
+            "assignees": [],
+            "created_at": "2026-01-02T03:04:11Z",
+            "updated_at": "2026-01-02T03:04:14Z",
+            "repository": "",
+            "state": "open",
+            "reason": "",
+            "labels": [],
+            "milestone": "Spring opening",
+            "projects": [],
+            "status": "",
+            "review_status": "",
+            "children": [],
+            "blockers": [
+              "task-record"
+            ],
+            "related": [],
+            "evidence": [],
+            "external": [
+              "https://example.org/vendor/kiosk/issues/7",
+              "vendor-ticket-unknown"
+            ],
+            "attachments": [],
+            "form": null,
+            "custom": {},
+            "cleared": [],
+            "provided": [
+              "blockers",
+              "external",
+              "key",
+              "kind",
+              "milestone",
+              "minutes",
+              "owner",
+              "title",
+              "tokens"
+            ],
+            "archived": false,
+            "discussion": [
+              {
+                "actor": {
+                  "id": "ada.owner",
+                  "kind": "human"
+                },
+                "at": "2026-01-02T03:04:14Z",
+                "text": "Vendor confirmed the kiosk.",
+                "imported": false,
+                "revision": 1
+              }
+            ],
+            "scope": "",
+            "acceptance": [],
+            "proof": [],
+            "changes": [],
+            "file_count": null,
+            "files": [],
+            "size": "",
+            "tokens": 8000,
+            "minutes": 60,
+            "accounting": "direct",
+            "exceptions": []
+          }
+        ]
+      }
+    }
+  ],
+  "feedback": {
+    "events": [
+      {
+        "id": "event-1",
+        "seq": 1,
+        "at": "2026-01-02T03:04:18Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "q-sunday",
+        "revision": 2,
+        "action": "add",
+        "choice": null,
+        "comment": "Which Sundays?",
+        "comment_id": "event-1",
+        "anchor": {
+          "field": "title",
+          "start": 8,
+          "end": 15,
+          "quote": "Sundays"
+        },
+        "anchor_status": null,
+        "private": false,
+        "imported": false
+      },
+      {
+        "id": "event-2",
+        "seq": 2,
+        "at": "2026-01-02T03:04:19Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "q-sunday",
+        "revision": 2,
+        "action": "edit",
+        "choice": null,
+        "comment": "Which Sundays exactly?",
+        "comment_id": "event-1",
+        "anchor": {
+          "field": "title",
+          "start": 8,
+          "end": 15,
+          "quote": "Sundays"
+        },
+        "anchor_status": null,
+        "private": false,
+        "imported": false
+      },
+      {
+        "id": "event-3",
+        "seq": 3,
+        "at": "2026-01-02T03:04:20Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "q-sunday",
+        "revision": 2,
+        "action": "add",
+        "choice": "accept",
+        "comment": null,
+        "comment_id": null,
+        "anchor": null,
+        "anchor_status": null,
+        "private": false,
+        "imported": false
+      },
+      {
+        "id": "event-4",
+        "seq": 4,
+        "at": "2026-01-02T03:04:22Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "q-sunday",
+        "revision": 2,
+        "action": "archive",
+        "choice": null,
+        "comment": null,
+        "comment_id": "event-1",
+        "anchor": {
+          "field": "title",
+          "start": 8,
+          "end": 15,
+          "quote": "Sundays"
+        },
+        "anchor_status": null,
+        "private": false,
+        "imported": false
+      }
+    ]
+  }
+}

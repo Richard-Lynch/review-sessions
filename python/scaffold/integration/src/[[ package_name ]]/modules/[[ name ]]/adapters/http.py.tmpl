@@ -1,0 +1,49 @@
+"""The port over HTTP, against the other system's API (replace the paths with its own).
+
+Every request goes through the template's ``outbound.http``: its client has a timeout, and
+``translate`` turns httpx2's failures into this port's errors.
+"""
+
+from urllib.parse import quote
+
+import httpx2
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    [[ Name ]]Item,
+)
+from [[ package_name ]].modules.[[ name ]].ports.outbound import (
+    ERRORS,
+    [[ Name ]]Port,
+)
+from [[ package_name ]].modules.[[ name ]].settings import (
+    [[ Name ]]Settings,
+)
+from [[ package_name ]].outbound.http import make_client, translate
+
+
+class [[ Name ]]Http([[ Name ]]Port):
+    """The port over the other system's REST API, with a bearer credential."""
+
+    def __init__(
+        self,
+        settings: [[ Name ]]Settings,
+        *,
+        transport: httpx2.AsyncBaseTransport | None = None,
+    ) -> None:
+        """Talk to ``settings.base_url``; ``transport`` replaces the network in tests."""
+        self._settings = settings
+        self._transport = transport
+
+    def _client(self) -> httpx2.AsyncClient:
+        token = self._settings.api_key.get_secret_value()
+        return make_client(
+            self._settings.base_url,
+            headers={"Authorization": f"Bearer {token}"},
+            transport=self._transport,
+        )
+
+    async def get(self, item_id: str) -> [[ Name ]]Item:
+        async with self._client() as client, translate(ERRORS):
+            response = await client.get(f"/items/{quote(item_id, safe='')}")
+            response.raise_for_status()
+            return [[ Name ]]Item.model_validate(response.json())

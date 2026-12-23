@@ -1,0 +1,20 @@
+# managed by template-core: the db stack's services, included by the root compose.yaml (which gives
+# `dev` its depends_on and DATABASE_URL). Development only: the password is not a secret. The data
+# lives in this checkout's `pgdata` volume, so worktrees never share a database; `make clean` removes
+# it. The image is pinned by digest within its major (Renovate bumps the digest).
+services:
+  db:
+    image: postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username", "app", "--dbname", "app"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql
+volumes:
+  pgdata: # this checkout's; `make clean` removes it

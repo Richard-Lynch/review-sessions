@@ -1,0 +1,50 @@
+"""The port: what features ask of the other system, and how it fails.
+
+Features import this file only. Every implementation, the tests' fake included, passes the contract
+suite in ``tests/modules/[[ name ]]/contract.py``.
+"""
+
+from typing import Protocol
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    [[ Name ]]Item,
+)
+from [[ package_name ]].outbound.errors import (
+    Errors,
+    NotFoundError,
+    OutboundError,
+    RejectedError,
+    UnavailableError,
+)
+
+
+class [[ Name ]]Error(OutboundError):
+    """The other system failed; raised as such for an answer the adapter can't read."""
+
+
+class [[ Name ]]NotFoundError([[ Name ]]Error, NotFoundError):
+    """The other system has no such thing."""
+
+
+class [[ Name ]]UnavailableError([[ Name ]]Error, UnavailableError):
+    """The other system didn't answer in time or is down: retry later."""
+
+
+class [[ Name ]]RejectedError([[ Name ]]Error, RejectedError):
+    """The other system refused the request (the credential, say): retrying won't help."""
+
+
+ERRORS = Errors(
+    base=[[ Name ]]Error,
+    not_found=[[ Name ]]NotFoundError,
+    unavailable=[[ Name ]]UnavailableError,
+    rejected=[[ Name ]]RejectedError,
+)
+
+
+class [[ Name ]]Port(Protocol):
+    """What this app can ask of the other system; each method raises only this port's errors."""
+
+    async def get(self, item_id: str) -> [[ Name ]]Item:
+        """The item ``item_id``; the port's not-found error when there is none."""
+        ...

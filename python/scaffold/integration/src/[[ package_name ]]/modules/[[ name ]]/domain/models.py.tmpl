@@ -1,0 +1,12 @@
+"""What the port speaks: this app's types, never the other system's wire format."""
+
+from pydantic import BaseModel, ConfigDict
+
+
+class [[ Name ]]Item(BaseModel):
+    """One thing the other system has (replace it with what this app needs from it)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    name: str

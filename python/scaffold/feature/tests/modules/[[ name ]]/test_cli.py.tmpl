@@ -1,0 +1,63 @@
+"""CLI interface, through Typer's CliRunner, mounted as the app's command line mounts it."""
+
+import json
+
+import pytest
+import typer
+from typer.testing import CliRunner, Result
+
+from [[ package_name ]].cli import (
+    logs_to_stderr,
+)
+from [[ package_name ]].modules.[[ name ]].adapters.cli import (
+    build_cli,
+)
+from [[ package_name ]].modules.[[ name ]].application.service import (
+    [[ Name ]]Service,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    EchoRequest,
+)
+from [[ package_name ]].modules.[[ name ]].ports.inbound import (
+    [[ Name ]]UseCases,
+)
+from tests.modules.[[ name ]].fakes import RecordingUseCases
+
+STAMPED = "2026-01-02T03:04:05Z"
+
+
+def invoke(use_cases: [[ Name ]]UseCases, *args: str) -> Result:
+    """``<app> <module> <args>``: the module's commands, mounted as ``cli.py`` mounts them."""
+    app = typer.Typer()
+    app.add_typer(
+        build_cli(use_cases),
+        name="[[ name ]]",
+        callback=logs_to_stderr,
+    )
+    return CliRunner().invoke(app, ["[[ name ]]", *args])
+
+
+@pytest.mark.parametrize(("args", "text"), [((), "hello"), (("--text", "Ada"), "Ada")])
+def test_echo(service: [[ Name ]]Service, args: tuple[str, ...], text: str) -> None:
+    result = invoke(service, "echo", *args)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"text": text, "received_at": STAMPED}  # | jq works
+    assert "echoed" in result.stderr
+
+
+@pytest.mark.parametrize("text", ["", "x" * 101])
+def test_invalid_text_is_a_usage_error(service: [[ Name ]]Service, text: str) -> None:
+    result = invoke(service, "echo", "--text", text)
+    assert result.exit_code == 2
+    assert "--text" in result.output
+
+
+def test_commands_delegate_to_the_use_case_port() -> None:
+    use_cases = RecordingUseCases()
+    result = invoke(use_cases, "echo", "--text", "Ada")
+    assert json.loads(result.stdout)["text"] == "recorded"
+    assert use_cases.requests == [EchoRequest(text="Ada")]
+
+
+def test_no_command_shows_the_modules_commands(service: [[ Name ]]Service) -> None:
+    assert "echo" in invoke(service).output

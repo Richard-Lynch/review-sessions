@@ -1,0 +1,33 @@
+{
+  "title": "Replace with the outcome under review",
+  "cards": [
+    {
+      "id": "Q1",
+      "kind": "question",
+      "title": "Replace with the most consequential open choice",
+      "body": "Current behaviour, proposed behaviour and one example.",
+      "recommendation": "Your recommended answer and why.",
+      "alternatives": [
+        "The strongest credible alternative and its trade-off."
+      ],
+      "evidence": [
+        "R1"
+      ]
+    },
+    {
+      "id": "S1",
+      "kind": "section",
+      "title": "Boundary",
+      "body": "What approval allows, what it excludes, and who owns the next step."
+    }
+  ],
+  "references": [
+    {
+      "id": "R1",
+      "title": "Replace with the source name",
+      "locator": "path/or/link/to/the/source",
+      "version": "v1",
+      "excerpt": "The exact passage the question relies on."
+    }
+  ]
+}

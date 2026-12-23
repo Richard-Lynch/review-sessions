@@ -1,0 +1,111 @@
+"""REST interface, served by the app: dirty-equals for shapes, inline-snapshot for the contract."""
+
+import pytest
+from dirty_equals import IsPartialDict, IsStr
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from inline_snapshot import snapshot
+
+from [[ package_name ]].modules.[[ name ]].adapters.rest import (
+    build_router,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    EchoRequest,
+)
+from tests.modules.[[ name ]].fakes import RecordingUseCases
+
+ECHO = "/api/[[ name ]]/echo"
+
+
+@pytest.mark.parametrize(("params", "text"), [({}, "hello"), ({"text": "Ada"}, "Ada")])
+def test_echo(client: TestClient, params: dict[str, str], text: str) -> None:
+    r = client.get(ECHO, params=params)
+    assert (r.status_code, r.json()) == (200, {"text": text, "received_at": "2026-01-02T03:04:05Z"})
+
+
+@pytest.mark.parametrize(
+    ("params", "loc"),
+    [
+        ({"text": ""}, ["query", "text"]),
+        ({"text": "x" * 101}, ["query", "text"]),
+        ({"nope": "1"}, ["query", "nope"]),
+    ],
+)
+def test_invalid_query_is_422(client: TestClient, params: dict[str, str], loc: list[str]) -> None:
+    r = client.get(ECHO, params=params)
+    assert r.status_code == 422
+    assert r.json() == {"detail": [IsPartialDict(loc=loc, msg=IsStr(), type=IsStr())]}
+
+
+def test_routes_delegate_to_the_use_case_port() -> None:
+    use_cases = RecordingUseCases()
+    app = FastAPI()
+    app.include_router(build_router(use_cases))
+
+    reply = TestClient(app).get("/echo", params={"text": "Ada"}).json()
+
+    assert reply["text"] == "recorded"
+    assert use_cases.requests == [EchoRequest(text="Ada")]
+
+
+def test_openapi_contract(client: TestClient) -> None:
+    """The published contract.
+
+    After a deliberate change: `make test ARGS="--inline-snapshot=fix -n0"`.
+    """
+    spec = client.get("/openapi.json").json()
+    assert spec["paths"][ECHO] == snapshot(
+        {
+            "get": {
+                "tags": ["[[ name ]]"],
+                "summary": "Echo",
+                "description": "Echo the text back, stamped with when it was received.",
+                "operationId": "echo_api_[[ name ]]_echo_get",
+                "parameters": [
+                    {
+                        "name": "text",
+                        "in": "query",
+                        "required": False,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "description": "What to echo back.",
+                            "default": "hello",
+                            "title": "Text",
+                        },
+                        "description": "What to echo back.",
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {"schema": {"$ref": "#/components/schemas/Echo"}}
+                        },
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+                            }
+                        },
+                    },
+                },
+            }
+        }
+    )
+    assert spec["components"]["schemas"]["Echo"] == snapshot(
+        {
+            "properties": {
+                "text": {"type": "string", "title": "Text"},
+                "received_at": {"type": "string", "format": "date-time", "title": "Received At"},
+            },
+            "additionalProperties": False,
+            "type": "object",
+            "required": ["text", "received_at"],
+            "title": "Echo",
+            "description": "The text, stamped with when it was received (UTC).",
+        }
+    )

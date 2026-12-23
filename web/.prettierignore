@@ -1,0 +1,8 @@
+# managed by template-core: what Prettier leaves alone (it also skips .gitignore's paths). It formats
+# the code and its JSON; Markdown and YAML follow the repo's own conventions.
+pnpm-lock.yaml
+*.md
+*.yaml
+*.yml
+# the module kinds: copier templates, formatted as their output is
+scaffold/

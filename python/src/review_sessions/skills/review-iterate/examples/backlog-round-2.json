@@ -1,0 +1,94 @@
+{
+  "illustrative": true,
+  "note": "Round two of the fictional audio-guide backlog that starts in review-start/examples/backlog-round-1.json. Each answer is the feedback argument of sessions_record_feedback, without its version and retry_key.",
+  "answers_on_revision_1": [
+    {
+      "actor": "cleo.reviewer",
+      "feedback": {
+        "revision": 1,
+        "item_id": "Q1",
+        "choice": "accept",
+        "comment": "Agreed: families first."
+      }
+    },
+    {
+      "actor": "cleo.reviewer",
+      "feedback": {
+        "revision": 1,
+        "item_id": "E1",
+        "choice": "change",
+        "comment": "Keep each stop under two minutes, not three.",
+        "anchor": {
+          "field": "scope",
+          "start": 0,
+          "end": 9,
+          "quote": "Six stops"
+        }
+      }
+    },
+    {
+      "actor": "cleo.reviewer",
+      "feedback": {
+        "revision": 1,
+        "item_id": "I1",
+        "choice": "accept"
+      }
+    },
+    {
+      "actor": "cleo.reviewer",
+      "feedback": {
+        "revision": 1,
+        "item_id": "I2",
+        "choice": "defer",
+        "comment": "Captions wait for the accessibility review."
+      }
+    }
+  ],
+  "change_for_revision_2": {
+    "action": "patch_item",
+    "data": {
+      "id": "E1",
+      "acceptance": [
+        "Six stops, each under two minutes."
+      ]
+    }
+  },
+  "impacts_on_revision_2": {
+    "items": [
+      {
+        "item_id": "Q1",
+        "status": "current"
+      },
+      {
+        "item_id": "I1",
+        "status": "current"
+      },
+      {
+        "item_id": "I2",
+        "status": "current"
+      },
+      {
+        "item_id": "E1",
+        "status": "needs_review"
+      }
+    ]
+  },
+  "explanation": "E1's acceptance changed from three minutes to two, so the earlier change request is shown as history and E1 is asked again. Q1, I1 and I2 cite nothing that changed, so their answers still apply.",
+  "answers_on_revision_2": [
+    {
+      "actor": "cleo.reviewer",
+      "feedback": {
+        "revision": 2,
+        "item_id": "E1",
+        "choice": "accept",
+        "comment": "Two minutes works."
+      }
+    }
+  ],
+  "still_blocking": [
+    {
+      "item_id": "I2",
+      "kind": "deferred"
+    }
+  ]
+}

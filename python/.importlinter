@@ -1,0 +1,14 @@
+# This project's import contracts (seeded by template-core; yours). import-linter checks them along
+# with the template's importlinter.base.ini (the module rules); add your own below.
+[importlinter]
+root_package = review_sessions
+
+[importlinter:contract:composition-root]
+name = modules never import the composition root
+type = forbidden
+source_modules =
+    review_sessions.modules
+forbidden_modules =
+    review_sessions.main
+    review_sessions.registry
+broken_contract_guidance = A module is wired by main.py and registry.py, never the reverse: take what you need as a constructor argument.

@@ -1,0 +1,172 @@
+{
+  "illustrative": true,
+  "note": "The close of the fictional audio-guide backlog from review-iterate/examples/backlog-round-2.json. The signoff is the argument of sessions_sign_revision, without its version and retry_key.",
+  "revision": 2,
+  "readiness_before": {
+    "ready": false,
+    "blockers": [
+      {
+        "item_id": "I2",
+        "kind": "deferred"
+      }
+    ]
+  },
+  "signer": "cleo.reviewer",
+  "signoff": {
+    "revision": 2,
+    "exceptions": [
+      {
+        "item_id": "I2",
+        "owner": "ada.owner",
+        "reason": "Captions wait for the accessibility review.",
+        "date": "2026-04-30",
+        "scope": "Captions only; the tour ships without them."
+      }
+    ]
+  },
+  "handover": {
+    "format": "review-handover/1",
+    "read_only": true,
+    "revision": 2,
+    "omissions": [
+      "Private notes and everything about them are excluded.",
+      "Unpublished draft changes are excluded.",
+      "Feedback and discussion written after the latest sign-off are excluded; they are in the live session.",
+      "Signing records approval only; it grants no permission to publish anywhere."
+    ]
+  },
+  "handover_note": "The handover block shows keys of the real sessions_export_handover JSON (format json), each with its real value; the export has more keys. agent_next is the agent's own next step, written beside the export, never part of it.",
+  "agent_next": {
+    "owner": "ada.owner",
+    "action": "Prepare local issue drafts for E1, I1 and I2 from the signed manifest, for the owner to review.",
+    "stop": "Stop before creating anything outside this session: opening tracker issues and publishing the tour to the visitor app each need their own approval, which sign-off does not give."
+  },
+  "reopened": {
+    "note": "After sign-off the owner revises: I1, which I2 depends on, changes, and I2 loses its proof. Each command is the command argument of sessions_change_session.",
+    "changes": [
+      {
+        "action": "revise",
+        "data": {}
+      },
+      {
+        "action": "patch_item",
+        "data": {
+          "id": "I1",
+          "acceptance": [
+            "All six stops recorded, approved by the curator and by the access lead."
+          ]
+        }
+      },
+      {
+        "action": "patch_item",
+        "data": {
+          "id": "I2",
+          "proof": null
+        }
+      },
+      {
+        "action": "publish",
+        "data": {}
+      }
+    ],
+    "impacts_on_revision_3": {
+      "items": [
+        {
+          "item_id": "Q1",
+          "status": "current"
+        },
+        {
+          "item_id": "I1",
+          "status": "needs_review"
+        },
+        {
+          "item_id": "I2",
+          "status": "needs_review"
+        },
+        {
+          "item_id": "E1",
+          "status": "needs_review"
+        }
+      ]
+    },
+    "blocking_on_revision_3": [
+      {
+        "item_id": "I1",
+        "kind": "decision"
+      },
+      {
+        "item_id": "I2",
+        "kind": "decision"
+      },
+      {
+        "item_id": "E1",
+        "kind": "decision"
+      },
+      {
+        "item_id": "I2",
+        "kind": "quality"
+      }
+    ],
+    "explanation": "I1's acceptance changed, so I1 is asked again, and so are the decisions that rely on it: E1 lists I1 as a child and I2 is blocked by I1 (a changed dependency). Clearing I2's proof leaves a gap in its quality score, which blocks sign-off until it is filled or excepted. Q1 cites nothing that changed. The signed revision 2 is unchanged: revision 3 needs its own sign-off."
+  },
+  "fixed": {
+    "note": "The owner fills the score gap: I2's proof is restored, so the quality blocker clears. The reviewer answers the decisions asked again, and signs revision 4 with no exception. Each command is the command argument of sessions_change_session; each answer is the feedback argument of sessions_record_feedback, without its version and retry_key.",
+    "changes": [
+      {
+        "action": "revise",
+        "data": {}
+      },
+      {
+        "action": "patch_item",
+        "data": {
+          "id": "I2",
+          "proof": [
+            "A caption check report."
+          ]
+        }
+      },
+      {
+        "action": "publish",
+        "data": {}
+      }
+    ],
+    "quality_blockers_on_revision_4": [],
+    "answers_on_revision_4": [
+      {
+        "actor": "cleo.reviewer",
+        "feedback": {
+          "item_id": "I1",
+          "revision": 4,
+          "choice": "accept",
+          "comment": "Checked against the new acceptance."
+        }
+      },
+      {
+        "actor": "cleo.reviewer",
+        "feedback": {
+          "item_id": "I2",
+          "revision": 4,
+          "choice": "accept",
+          "comment": "Checked against the new acceptance."
+        }
+      },
+      {
+        "actor": "cleo.reviewer",
+        "feedback": {
+          "item_id": "E1",
+          "revision": 4,
+          "choice": "accept",
+          "comment": "Checked against the new acceptance."
+        }
+      }
+    ],
+    "readiness_on_revision_4": {
+      "ready": true,
+      "blockers": []
+    },
+    "signoff": {
+      "revision": 4,
+      "exceptions": []
+    }
+  }
+}

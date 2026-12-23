@@ -1,0 +1,45 @@
+"""Test doubles for the module's ports."""
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    Echo,
+    EchoRequest,
+)
+from tests.conftest import NOW
+
+
+class RecordingUseCases:
+    """A use-case port double that records what an interface asked for."""
+
+    def __init__(self) -> None:
+        self.requests: list[EchoRequest] = []
+
+    async def echo(self, request: EchoRequest) -> Echo:
+        self.requests.append(request)
+        return Echo(text="recorded", received_at=NOW)
+[%- if db %]
+
+
+class InMemoryEchoLog:
+    """An ``EchoLog`` double: a list, newest last."""
+
+    def __init__(self) -> None:
+        self.echoes: list[Echo] = []
+
+    async def record(self, echo: Echo) -> None:
+        self.echoes.append(echo)
+
+    async def recent(self, limit: int) -> list[Echo]:
+        return self.echoes[::-1][:limit]
+[%- endif %]
+[%- if worker %]
+
+
+class RecordingEchoJobs:
+    """An ``EchoJobs`` double: what was handed to the queue."""
+
+    def __init__(self) -> None:
+        self.archived: list[Echo] = []
+
+    async def archive(self, echo: Echo) -> None:
+        self.archived.append(echo)
+[%- endif %]

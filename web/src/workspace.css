@@ -1,0 +1,375 @@
+:root {
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  color: #192e2a;
+  background: #f5f6f2;
+  --ink: #203d35;
+  --green: #19634e;
+  --line: #d3ded7;
+  --muted: #50665d;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 1280px;
+  margin: auto;
+  padding: 0 clamp(16px, 4vw, 48px) 5rem;
+}
+.brand,
+.line,
+nav,
+.tabs,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.brand {
+  border-bottom: 1px solid var(--line);
+  padding: 20px 0;
+  margin-bottom: 2rem;
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0 0 0.65rem;
+}
+h1 {
+  font-size: 1.15rem;
+  margin: 0;
+  letter-spacing: -0.035em;
+}
+h2 {
+  font-size: clamp(1.7rem, 3.2vw, 2.45rem);
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+}
+h3 {
+  font-size: 1.16rem;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+a {
+  color: var(--green);
+  text-underline-offset: 0.17em;
+}
+section,
+article,
+aside,
+details,
+form,
+div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+section + section,
+details,
+form,
+.stack > * + * {
+  margin-top: 1rem;
+}
+summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 630;
+}
+summary[aria-disabled='true'] {
+  pointer-events: none;
+}
+summary + * {
+  margin-top: 1rem;
+}
+p,
+pre,
+blockquote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre {
+  font-size: 0.88rem;
+  background: #f2f5f1;
+  padding: 0.8rem;
+  border-radius: 6px;
+}
+small,
+.muted,
+time {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+blockquote {
+  border-left: 3px solid #6b947f;
+  margin: 0.6rem 0;
+  padding: 0.5rem 0.85rem;
+  background: #eff6ef;
+}
+label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  max-width: 100%;
+  padding: 0.58rem 0.8rem;
+  border: 1px solid #aebfb4;
+  border-radius: 0.55rem;
+  background: white;
+  color: var(--ink);
+}
+input:not([type='checkbox']),
+select,
+textarea {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  margin-top: 0.25rem;
+  font-weight: 420;
+}
+input[type='checkbox'] {
+  accent-color: var(--green);
+  width: 1rem;
+  height: 1rem;
+  vertical-align: middle;
+}
+textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+button {
+  cursor: pointer;
+  font-weight: 620;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+button:hover {
+  background: #e1eee6;
+}
+button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+button.primary,
+button[aria-pressed='true'],
+button[aria-current='page'],
+[role='tab'][aria-selected='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: white;
+}
+button.primary:hover {
+  background: var(--green);
+}
+:focus-visible {
+  outline: 3px solid #265cb6;
+  outline-offset: 3px;
+}
+nav {
+  margin: 1.25rem 0;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.9rem;
+}
+nav button {
+  background: none;
+  border-color: transparent;
+}
+.line {
+  justify-content: space-between;
+}
+.panel,
+article,
+aside {
+  border: 1px solid var(--line);
+  background: white;
+  padding: clamp(0.9rem, 2.4vw, 1.5rem);
+  border-radius: 0.85rem;
+}
+aside {
+  background: #eef2ec;
+  align-self: start;
+}
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+  gap: 0.8rem;
+  margin-top: 1rem;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 0.9rem;
+}
+.counter {
+  color: var(--green);
+  background: #e2efe6;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.82rem;
+  font-weight: 640;
+  border-radius: 5px;
+}
+.tag {
+  font:
+    0.82rem/1.5 ui-monospace,
+    monospace;
+  color: #31614f;
+}
+.notice,
+[role='alert'] {
+  background: #fff3dc;
+  color: #704308;
+  padding: 0.9rem;
+  border-radius: 0.6rem;
+  margin: 0.8rem 0;
+}
+[role='alert'] {
+  background: #fff0ee;
+  color: #862820;
+}
+[role='status'] {
+  color: var(--green);
+}
+.actions {
+  margin: 0.7rem 0;
+}
+.actions button {
+  flex: auto;
+}
+textarea.source {
+  font:
+    0.9rem/1.6 ui-monospace,
+    monospace;
+  min-height: 12rem;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.92rem;
+}
+th,
+td {
+  padding: 0.7rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+th {
+  color: var(--muted);
+}
+tr:focus-within {
+  background: #eff6ed;
+}
+.changed {
+  border-left: 4px solid #ac6819;
+}
+del,
+ins {
+  display: block;
+  padding: 0.6rem;
+  text-decoration: none;
+  background: #fff1ed;
+}
+ins {
+  background: #ebf6f0;
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1rem 0;
+}
+@media (max-width: 760px) {
+  .group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+  }
+  .brand {
+    margin-bottom: 1.2rem;
+  }
+  .actions button {
+    min-height: 44px;
+  }
+  input:not([type='checkbox']),
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}
+
+/* The graph picture (aria-hidden; the node and relationship lists beside it are the accessible view):
+   light node fills with dark text, visible edges, and a selection that changes both. */
+.graph svg {
+  display: block;
+  background: #fff;
+}
+.graph .edge {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.graph .edge.on {
+  stroke: var(--green);
+  stroke-width: 3;
+}
+.graph .node {
+  cursor: pointer;
+}
+.graph .node rect {
+  fill: #eef4f0;
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.graph .node text {
+  fill: var(--ink);
+  font-size: 13px;
+}
+.graph .node.on rect {
+  fill: var(--green);
+  stroke: var(--green);
+}
+.graph .node.on text {
+  fill: #fff;
+  font-weight: 600;
+}
+.graph .relations button[aria-pressed='true'] {
+  outline: 2px solid var(--green);
+}
+
+/* A stale-quote note is its own line under the quote, never laid over it. */
+blockquote .notice {
+  display: block;
+  margin: 0.5rem 0 0;
+  padding: 0.4rem 0.6rem;
+}
+
+/* A fieldset that only groups (to disable a form's fields at once), with no frame of its own. */
+fieldset.bare {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+/* Headings inside supplied Markdown sit below the card's own heading. */
+h4,
+h5,
+h6 {
+  margin: 0.8rem 0 0.3rem;
+  font-size: 1rem;
+}
+
+/* Supplied text whose line breaks matter (scope, criteria). */
+.prewrap {
+  white-space: pre-wrap;
+}

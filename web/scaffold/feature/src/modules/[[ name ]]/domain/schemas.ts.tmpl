@@ -1,0 +1,10 @@
+// The [[ name ]] module's data (domain): zod schemas, the one source of each type. Framework-free:
+// it imports zod and nothing else (eslint.base.js).
+import { z } from 'zod';
+
+/** GET /api/[[ name ]]/echo's answer: the python half's `Echo`. */
+export const Echo = z.object({
+  text: z.string(),
+  received_at: z.iso.datetime({ offset: true }),
+});
+export type Echo = z.infer<typeof Echo>;

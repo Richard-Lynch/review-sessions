@@ -1,0 +1,14 @@
+// The [[ name ]] module (App.tsx finds it): the page, given the port over the app's REST routes.
+// [[ description ]]
+import { createHttpClient } from '../../common/http.ts';
+import type { WebModule } from '../../common/module.ts';
+import { http[[ Name ]]Api } from './adapters/http[[ Name ]]Api.ts';
+import { [[ Name ]]Page } from './ui/[[ Name ]]Page.tsx';
+
+const api = http[[ Name ]]Api(createHttpClient());
+
+const module: WebModule = {
+  title: '[[ title ]]',
+  Component: () => <[[ Name ]]Page api={api} />,
+};
+export default module;

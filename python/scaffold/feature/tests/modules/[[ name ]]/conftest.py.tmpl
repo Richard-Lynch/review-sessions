@@ -1,0 +1,94 @@
+"""The module on a fixed clock, alone and as the app serves it."""
+
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from [[ package_name ]].main import create_app
+from [[ package_name ]].module import Module
+[%- if 'cli' in interfaces %]
+from [[ package_name ]].modules.[[ name ]].adapters.cli import (
+    build_cli,
+)
+[%- endif %]
+[%- if 'mcp' in interfaces %]
+from [[ package_name ]].modules.[[ name ]].adapters.mcp import (
+    build_mcp_server,
+)
+[%- endif %]
+[%- if 'rest' in interfaces %]
+from [[ package_name ]].modules.[[ name ]].adapters.rest import (
+    build_router,
+)
+[%- endif %]
+from [[ package_name ]].modules.[[ name ]].application.service import (
+    [[ Name ]]Service,
+)
+from [[ package_name ]].modules.[[ name ]].module import (
+    DESCRIPTION,
+    NAME,
+)
+from [[ package_name ]].settings import Settings
+from tests.conftest import FixedClock
+[%- if worker %]
+from tests.modules.[[ name ]].fakes import RecordingEchoJobs
+[%- elif db %]
+from tests.modules.[[ name ]].fakes import InMemoryEchoLog
+[%- endif %]
+
+
+[%- if worker %]
+
+
+@pytest.fixture
+def queued() -> RecordingEchoJobs:
+    return RecordingEchoJobs()
+
+
+@pytest.fixture
+def service(queued: RecordingEchoJobs) -> [[ Name ]]Service:
+    return [[ Name ]]Service(clock=FixedClock(), jobs=queued)
+[%- elif db %]
+
+
+@pytest.fixture
+def log() -> InMemoryEchoLog:
+    return InMemoryEchoLog()
+
+
+@pytest.fixture
+def service(log: InMemoryEchoLog) -> [[ Name ]]Service:
+    return [[ Name ]]Service(clock=FixedClock(), log=log)
+[%- else %]
+
+
+@pytest.fixture
+def service() -> [[ Name ]]Service:
+    return [[ Name ]]Service(clock=FixedClock())
+[%- endif %]
+
+
+@pytest.fixture
+def module(service: [[ Name ]]Service) -> Module:
+    """This module with the fixed-clock service, wired as ``module.py`` wires the real one."""
+    return Module(
+        name=NAME,
+        description=DESCRIPTION,
+[%- if 'rest' in interfaces %]
+        router=build_router(service),
+[%- endif %]
+[%- if 'mcp' in interfaces %]
+        mcp=build_mcp_server(service),
+[%- endif %]
+[%- if 'cli' in interfaces %]
+        cli=build_cli(service),
+[%- endif %]
+    )
+
+
+@pytest.fixture
+def client(module: Module) -> Iterator[TestClient]:
+    """HTTP client against the app serving only this module, with its lifespan running."""
+    with TestClient(create_app(Settings(cors_origins=()), modules=(module,))) as test_client:
+        yield test_client

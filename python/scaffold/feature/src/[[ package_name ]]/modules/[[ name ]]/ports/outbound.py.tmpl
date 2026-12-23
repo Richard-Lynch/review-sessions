@@ -1,0 +1,49 @@
+"""Driven ports: what this module needs from the outside world, implemented in ``adapters/``.
+[%- if db %]
+[%- if worker %]
+
+``EchoLog`` is the module's repository: its background job records through it, ``adapters/db.py``
+implements it on Postgres and the tests on a list. ``EchoJobs`` is its queue: the service hands it
+each echo, ``adapters/tasks.py`` defers a job for it. Add a client for another system here the
+same way, as an async ``Protocol``.
+[%- else %]
+
+``EchoLog`` is the module's repository: the service records through it, ``adapters/db.py``
+implements it on Postgres and the tests on a list. Add a queue or a client for another system here
+the same way, as an async ``Protocol``.
+[%- endif %]
+"""
+
+from typing import Protocol
+
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    Echo,
+)
+
+
+class EchoLog(Protocol):
+    """Where echoes are kept."""
+
+    async def record(self, echo: Echo) -> None:
+        """Keep ``echo``."""
+        ...
+
+    async def recent(self, limit: int) -> list[Echo]:
+        """The latest ``limit`` echoes, newest first."""
+        ...
+[%- if worker %]
+
+
+class EchoJobs(Protocol):
+    """Work done later, by the worker."""
+
+    async def archive(self, echo: Echo) -> None:
+        """Have ``echo`` recorded in the background."""
+        ...
+[%- endif %]
+[%- else %]
+
+None of its own yet: the service (``application/``) needs only the time, ``common``'s ``Clock``.
+Add a repository, a queue or a client for another system here as an async ``Protocol``.
+"""
+[%- endif %]

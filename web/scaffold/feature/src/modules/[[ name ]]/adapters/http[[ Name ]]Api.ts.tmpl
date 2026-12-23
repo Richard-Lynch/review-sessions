@@ -1,0 +1,11 @@
+// The [[ name ]] port over the app's REST routes (/api/[[ name ]]/...), through common/http.ts: its
+// errors are common/errors.ts's.
+import type { HttpClient } from '../../../common/http.ts';
+import { Echo } from '../domain/schemas.ts';
+import type { [[ Name ]]Api } from '../ports/[[ Name ]]Api.ts';
+
+export function http[[ Name ]]Api(http: HttpClient): [[ Name ]]Api {
+  return {
+    echo: (text) => http.get('/api/[[ name ]]/echo', Echo, { text }),
+  };
+}

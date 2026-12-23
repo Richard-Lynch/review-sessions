@@ -1,0 +1,411 @@
+// The sessions module's page: connect with a token (kept in memory only), then the index or one
+// session's workspace, with a stable #session=<id> link that a reload restores.
+import type { KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import type { Session } from '../domain/schemas.ts';
+import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
+import { Backlog } from './Backlog.tsx';
+import { DraftsContext, useDrafts } from './drafts.ts';
+import { HandoverPanel } from './Handover.tsx';
+import { History } from './History.tsx';
+import { Review } from './Review.tsx';
+import { link, linked } from './links.ts';
+import { SessionIndex } from './SessionIndex.tsx';
+import type { Outcome, Writer } from './useWriter.ts';
+import { useLatest } from './useLatest.ts';
+import { useWriter } from './useWriter.ts';
+
+const TABS = ['Review', 'Backlog', 'History', 'Handover'] as const;
+type Tab = (typeof TABS)[number];
+
+function Status({ outcome, reload }: { outcome: Outcome; reload: (() => void) | undefined }) {
+  return (
+    <div className="status">
+      <p role="status" aria-live="polite">
+        {outcome.kind === 'working'
+          ? (outcome.refused ?? 'Working…')
+          : outcome.kind === 'saved'
+            ? outcome.message
+            : ''}
+      </p>
+      {(outcome.kind === 'conflict' || outcome.kind === 'failed') && (
+        <div role="alert" className="notice">
+          <p>{outcome.message}</p>
+          <p>{outcome.recovery}</p>
+          {outcome.kind === 'conflict' && reload && (
+            <button type="button" onClick={reload}>
+              Reload the latest version
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Tabs({ tab, choose }: { tab: Tab; choose: (t: Tab) => void }) {
+  const refs = useRef(new Map<Tab, HTMLButtonElement>());
+  function key(e: KeyboardEvent, i: number) {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    const next =
+      e.key === 'Home'
+        ? TABS[0]
+        : e.key === 'End'
+          ? TABS.at(-1)
+          : step
+            ? TABS.at((i + step) % TABS.length)
+            : undefined;
+    if (!next) return;
+    e.preventDefault();
+    choose(next);
+    refs.current.get(next)?.focus();
+  }
+  return (
+    <div role="tablist" aria-label="Workspace" className="tabs">
+      {TABS.map((t, i) => (
+        <button
+          key={t}
+          ref={(node) => {
+            if (node) refs.current.set(t, node);
+          }}
+          role="tab"
+          type="button"
+          id={`tab-${t}`}
+          aria-selected={tab === t}
+          aria-controls={`panel-${t}`}
+          tabIndex={tab === t ? 0 : -1}
+          onClick={() => {
+            choose(t);
+          }}
+          onKeyDown={(e) => {
+            key(e, i);
+          }}
+        >
+          {t}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SessionView({
+  api,
+  writer,
+  session,
+  update,
+  loaded,
+}: {
+  api: SessionsApi;
+  writer: Writer;
+  session: Session;
+  update: (s: Session) => void;
+  loaded: number;
+}) {
+  const [tab, setTab] = useState<Tab>('Review');
+  // Handover mounts on its first visit and then stays, so a signer's unsaved exception drafts and
+  // approvals survive a tab change.
+  const [visited, setVisited] = useState<Tab[]>(['Review']);
+  const choose = (next: Tab) => {
+    setTab(next);
+    setVisited((all) => (all.includes(next) ? all : [...all, next]));
+  };
+  const ws = { api, session, writer, update, loaded };
+  return (
+    <div>
+      <p className="tag">
+        {session.state} · revision {String(session.revision)} · version {String(session.version)} ·{' '}
+        {session.role}
+      </p>
+      <h2>{session.title}</h2>
+      <Tabs tab={tab} choose={choose} />
+      {TABS.map((t) => (
+        <div
+          key={t}
+          role="tabpanel"
+          id={`panel-${t}`}
+          aria-labelledby={`tab-${t}`}
+          hidden={tab !== t}
+        >
+          {/* Review, Backlog and a visited Handover stay mounted: their unsaved drafts survive a
+              tab change. History is read afresh on each visit. */}
+          {t === 'Review' && <Review ws={ws} />}
+          {t === 'Backlog' && <Backlog ws={ws} />}
+          {t === 'History' && tab === t && <History ws={ws} />}
+          {/* Per revision: drafts and approvals belong to the revision they were made for; typed text from a revision left behind stays in view (HandoverPanel). */}
+          {t === 'Handover' && visited.includes(t) && <HandoverPanel ws={ws} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Connected({
+  api,
+  disconnect,
+}: {
+  api: SessionsApi;
+  /** Back to the Connect form; `why` is shown there (a token the server did not accept). */
+  disconnect: (why?: string) => void;
+}) {
+  const writer = useWriter();
+  // A token the server does not accept (401) is asked for again, whatever was being done.
+  const unauthorized = writer.outcome.kind === 'failed' && writer.outcome.status === 401;
+  useEffect(() => {
+    if (unauthorized) {
+      // leave-guard: not asked. The server refused the token, so nothing typed could be sent; the
+      // typed text is lost here: https://github.com/Richard-Lynch/review-sessions/issues/21.
+      disconnect('The server did not accept that token. Check it and connect again.');
+    }
+  }, [unauthorized, disconnect]);
+  // Bumped by "All sessions", so the index loads again even when it is already shown. Each index
+  // opens a session only while it is still the current one: an answer that returns after the
+  // reader chose All sessions again is ignored.
+  const [listing, setListing] = useState(0);
+  const listed = useRef(0);
+  const [wanted, setWanted] = useState(() => linked(window.location.hash));
+  // The session the reader is on. An answer for any other (a read or write that returns after the
+  // reader went to the index or opened another session) is ignored, never shown.
+  const showing = useRef(wanted);
+  const onIt = useCallback((id: string) => id === showing.current, []);
+  const latest = useLatest(api, onIt);
+  const { current, show: setSession } = latest;
+  const session = current?.session;
+
+  useEffect(() => {
+    if (!wanted) return;
+    showing.current = wanted;
+    void writer.read(async () => {
+      setSession(await api.read(wanted));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `writer` is a new object each render; open each link once
+  }, [api, wanted]);
+
+  // Leaving discards every unsaved draft in view, so while any is typed the reader is asked
+  // first: stay, or discard and leave. The guard never saves or sends anything.
+  const drafts = useDrafts();
+  const [leaving, setLeaving] = useState<{
+    go: () => void;
+    back: Element | null;
+    stay?: () => void;
+  }>();
+  const stay = useRef<HTMLButtonElement>(null);
+  function leave(go: () => void, onStay?: () => void) {
+    if (!drafts.any()) {
+      go();
+      return;
+    }
+    setLeaving({ go, back: document.activeElement, ...(onStay ? { stay: onStay } : {}) });
+  }
+  useEffect(() => {
+    if (leaving) stay.current?.focus();
+  }, [leaving]);
+  function stayHere() {
+    leaving?.stay?.();
+    if (leaving?.back instanceof HTMLElement) leaving.back.focus();
+    setLeaving(undefined);
+  }
+  function discardAndLeave() {
+    const go = leaving?.go;
+    setLeaving(undefined);
+    go?.();
+  }
+  // The browser's own leave (closing or reloading the tab, another address): its standard prompt,
+  // only while a draft is typed.
+  useEffect(() => {
+    const ask = (e: BeforeUnloadEvent) => {
+      if (drafts.any()) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => {
+      window.removeEventListener('beforeunload', ask);
+    };
+  }, [drafts]);
+  // A link to another session (the address's #session=<id> changed): opened like the index
+  // opens one, after asking. Staying puts the address back to the session in view.
+  const shownId = session?.id;
+  useEffect(() => {
+    const follow = () => {
+      const next = linked(window.location.hash);
+      if (!next || next === showing.current) return;
+      const here = shownId;
+      leave(
+        () => {
+          writer.clear();
+          latest.forget();
+          setWanted(next);
+        },
+        () => {
+          window.history.replaceState(null, '', here ? link(here) : '#sessions');
+        },
+      );
+    };
+    window.addEventListener('hashchange', follow);
+    return () => {
+      window.removeEventListener('hashchange', follow);
+    };
+  });
+
+  function open(next: Session) {
+    window.history.replaceState(null, '', link(next.id));
+    setWanted(undefined);
+    showing.current = next.id;
+    setSession(next);
+  }
+  function index() {
+    listed.current += 1;
+    setListing(listed.current);
+    window.history.replaceState(null, '', '#sessions');
+    writer.clear();
+    setWanted(undefined);
+    showing.current = undefined;
+    latest.forget();
+  }
+  const reload = session
+    ? () =>
+        void writer.read(async () => {
+          setSession(await api.read(session.id));
+        })
+    : undefined;
+
+  return (
+    <DraftsContext value={drafts}>
+      <div aria-busy={writer.busy}>
+        <div className="line">
+          <button
+            type="button"
+            onClick={() => {
+              leave(index);
+            }}
+          >
+            All sessions
+          </button>
+          <div className="actions">
+            {session && (
+              <button type="button" onClick={reload} disabled={writer.busy}>
+                Reload
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                leave(() => {
+                  disconnect();
+                });
+              }}
+            >
+              Disconnect
+            </button>
+          </div>
+        </div>
+        {leaving && (
+          <div
+            role="alertdialog"
+            aria-labelledby="leave-title"
+            aria-describedby="leave-why"
+            className="notice"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') stayHere();
+            }}
+          >
+            <p id="leave-title">
+              <strong>Leave with unsaved input?</strong>
+            </p>
+            <p id="leave-why">
+              Something typed here has not been saved. Leaving discards it; nothing is sent.
+            </p>
+            <div className="actions">
+              <button type="button" ref={stay} onClick={stayHere}>
+                Stay
+              </button>
+              <button type="button" onClick={discardAndLeave}>
+                Discard and leave
+              </button>
+            </div>
+          </div>
+        )}
+        <Status outcome={writer.outcome} reload={reload} />
+        {session ? (
+          <SessionView
+            key={session.id}
+            api={api}
+            writer={writer}
+            session={session}
+            update={setSession}
+            loaded={current.loaded}
+          />
+        ) : wanted && writer.outcome.kind === 'failed' ? (
+          // The link did not open: the failure stays in view above, with a way on.
+          <p>
+            {/* leave-guard: not asked. The linked session never opened: nothing typed is in view. */}
+            <button type="button" onClick={index}>
+              Open the session list
+            </button>
+          </p>
+        ) : wanted ? (
+          <p className="muted">Opening the linked session…</p>
+        ) : (
+          <SessionIndex
+            key={listing}
+            api={api}
+            writer={writer}
+            open={(next) => {
+              // leave-guard: asked by the index first when its other form holds text (`ask`).
+              if (listing === listed.current) open(next);
+            }}
+            ask={leave}
+            choose={(id) => {
+              // Leaving the index discards both of its forms' input: ask first.
+              leave(() => {
+                void writer.read(async () => {
+                  const next = await api.read(id);
+                  if (listing === listed.current) open(next);
+                });
+              });
+            }}
+          />
+        )}
+      </div>
+    </DraftsContext>
+  );
+}
+
+export function SessionsPage({ connect }: { connect: Connect }) {
+  const [api, setApi] = useState<SessionsApi>();
+  const [why, setWhy] = useState('');
+  const disconnect = useCallback((reason?: string) => {
+    setApi(undefined);
+    setWhy(reason ?? '');
+  }, []);
+  if (api) {
+    return <Connected api={api} disconnect={disconnect} />;
+  }
+  return (
+    <div className="tiles">
+      <div>
+        <h2>Review a proposal</h2>
+        <p>Discuss specific passages, see what changed and sign the exact revision you reviewed.</p>
+      </div>
+      <form
+        className="panel stack"
+        aria-label="Connect"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const token = new FormData(e.currentTarget).get('token');
+          if (typeof token === 'string' && token.trim()) {
+            setWhy('');
+            setApi(connect(token.trim()));
+          }
+        }}
+      >
+        {why && <p role="alert">{why}</p>}
+        <label>
+          Access token
+          <input type="password" autoComplete="off" name="token" required />
+        </label>
+        <small>The token stays in this page’s memory until you disconnect or reload.</small>
+        <button className="primary">Connect</button>
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,26 @@
+# managed by template-core: pnpm's settings for the web stack (pnpm reads them from here).
+# A version is installable only once it is cooldown_days old: the same rule as python's
+# exclude-newer and Renovate's minimumReleaseAge (D2).
+minimumReleaseAge: 10080 # minutes
+# `make web-add` saves the exact version; Renovate bumps it.
+saveExact: true
+# Dependencies may run install scripts only if listed here (none need to).
+strictDepBuilds: true
+onlyBuiltDependencies: []
+# `make web-audit` audits every locked dependency. An advisory listed here is accepted until its
+# revisit date: each names why, and when to drop it.
+auditConfig:
+  ignoreGhsas:
+    # cross-spawn <7.1.0 (eslint's): command injection on Windows only; the dev image is Linux. The
+    # fix (7.1.0, 2026-11-28) is inside the cooldown. Revisit 2026-12-08: drop once it resolves.
+    - GHSA-ghv9-86vm-4v8m
+    # cross-spawn >=7.0.4 <7.1.0: argument injection on Windows only (first failed CI 2026-12-04),
+    # fixed by the same 7.1.0. Revisit 2026-12-08 with the one above.
+    - GHSA-m6qr-m48x-3xhh
+    # cross-spawn >=7.0.0 <7.1.1: command injection on Windows only (published 2026-12-04). The fix
+    # (7.1.1, 2026-11-28) clears the cooldown on 2026-12-05. Revisit 2026-12-08 with the two above.
+    - GHSA-w3gc-668g-rf8f
+    # minimatch 11.0.6-11.0.9 (eslint's): a proto key skews the shared matcher cache's weighting;
+    # low, and lint only. The fix (11.0.10, 2026-11-30) clears the cooldown on 2026-12-07. Revisit
+    # 2026-12-08.
+    - GHSA-3924-r96c-gp9w

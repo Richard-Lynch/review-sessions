@@ -1,0 +1,5 @@
+# managed by template-core: the web stack's dependencies, build and tool output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo

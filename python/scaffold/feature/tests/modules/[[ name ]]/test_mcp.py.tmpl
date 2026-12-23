@@ -1,0 +1,108 @@
+"""MCP interface, through a real in-memory FastMCP client and through the app's /mcp."""
+
+from collections.abc import AsyncIterator
+
+import pytest
+from fastapi.testclient import TestClient
+from fastmcp import Client
+from fastmcp.client.transports import FastMCPTransport
+from fastmcp.exceptions import ToolError
+
+from [[ package_name ]].modules.[[ name ]].adapters.mcp import (
+    build_mcp_server,
+)
+from [[ package_name ]].modules.[[ name ]].application.service import (
+    [[ Name ]]Service,
+)
+from [[ package_name ]].modules.[[ name ]].domain.models import (
+    Echo,
+    EchoRequest,
+)
+from tests.modules.[[ name ]].fakes import RecordingUseCases
+
+type McpClient = Client[FastMCPTransport]
+
+STAMPED = "2026-01-02T03:04:05Z"
+
+
+@pytest.fixture
+async def mcp(service: [[ Name ]]Service) -> AsyncIterator[McpClient]:
+    async with Client(build_mcp_server(service)) as client:
+        yield client
+
+
+@pytest.mark.anyio
+async def test_exposes_exactly_the_contract_tools(mcp: McpClient) -> None:
+    tools = {tool.name: tool for tool in await mcp.list_tools()}
+    assert set(tools) == {"echo"}
+    assert tools["echo"].description
+    assert tools["echo"].annotations is not None
+    assert tools["echo"].annotations.read_only_hint is True
+
+
+@pytest.mark.anyio
+async def test_echo_schema(mcp: McpClient) -> None:
+    (tool,) = await mcp.list_tools()
+    text = tool.input_schema["properties"]["text"]
+    assert (text["minLength"], text["maxLength"], text["default"]) == (1, 100, "hello")
+    assert tool.output_schema is not None
+    assert set(tool.output_schema["properties"]) == set(Echo.model_fields)
+
+
+@pytest.mark.anyio
+async def test_echo(mcp: McpClient) -> None:
+    result = await mcp.call_tool("echo", {"text": "Ada"})
+    assert result.structured_content == {"text": "Ada", "received_at": STAMPED}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("arguments", [{"text": ""}, {"text": "x" * 101}])
+async def test_invalid_arguments_are_tool_errors(
+    mcp: McpClient, arguments: dict[str, object]
+) -> None:
+    with pytest.raises(ToolError, match="text"):
+        await mcp.call_tool("echo", arguments)
+
+
+@pytest.mark.anyio
+async def test_tools_delegate_to_the_use_case_port() -> None:
+    use_cases = RecordingUseCases()
+    async with Client(build_mcp_server(use_cases)) as client:
+        result = await client.call_tool("echo", {"text": "Ada"})
+
+    assert result.structured_content == {"text": "recorded", "received_at": STAMPED}
+    assert use_cases.requests == [EchoRequest(text="Ada")]
+
+[%- if 'rest' in interfaces %]
+
+
+def test_the_app_serves_echo_over_mcp_in_agreement_with_rest(client: TestClient) -> None:
+    call = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "[[ name ]]_echo", "arguments": {"text": "Ada"}},
+        },
+        headers={"Accept": "application/json, text/event-stream"},
+    ).json()
+    assert call["result"]["isError"] is False
+    rest = client.get("/api/[[ name ]]/echo", params={"text": "Ada"}).json()
+    assert call["result"]["structuredContent"] == rest
+[%- else %]
+
+
+def test_the_app_serves_echo_over_mcp(client: TestClient) -> None:
+    call = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "[[ name ]]_echo", "arguments": {"text": "Ada"}},
+        },
+        headers={"Accept": "application/json, text/event-stream"},
+    ).json()
+    assert call["result"]["structuredContent"] == {"text": "Ada", "received_at": STAMPED}
+[%- endif %]

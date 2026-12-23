@@ -1,0 +1,979 @@
+{
+  "$defs": {
+    "Action": {
+      "enum": [
+        "add",
+        "edit",
+        "archive",
+        "share"
+      ],
+      "type": "string"
+    },
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who acts: resolved by an adapter from a trusted credential, never from a request body.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "kind": {
+          "enum": [
+            "human",
+            "agent"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "title": "Actor",
+      "type": "object"
+    },
+    "Anchor": {
+      "additionalProperties": false,
+      "description": "A quoted range of one text field: code points, end-exclusive.",
+      "properties": {
+        "field": {
+          "default": "body",
+          "enum": [
+            "title",
+            "body",
+            "recommendation",
+            "excerpt",
+            "scope"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "start": {
+          "maximum": 1000000000000,
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "maximum": 1000000000000,
+          "minimum": 1,
+          "title": "End",
+          "type": "integer"
+        },
+        "quote": {
+          "maxLength": 10000,
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "quote"
+      ],
+      "title": "Anchor",
+      "type": "object"
+    },
+    "Attachment": {
+      "additionalProperties": false,
+      "description": "A descriptor only: nothing is uploaded or hosted.",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "media_type": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "locator": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__2"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "media_type",
+        "locator"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    },
+    "Card": {
+      "additionalProperties": false,
+      "description": "One ordered block of a review: a question, a section or a checklist.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "title": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "kind": {
+          "default": "question",
+          "enum": [
+            "question",
+            "section",
+            "checklist"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "body": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1",
+          "default": ""
+        },
+        "recommendation": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1",
+          "default": ""
+        },
+        "alternatives": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1"
+          },
+          "title": "Alternatives",
+          "type": "array"
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "depends_on": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "title": "Depends On",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "title": "Card",
+      "type": "object"
+    },
+    "Choice": {
+      "enum": [
+        "accept",
+        "change",
+        "discuss",
+        "defer"
+      ],
+      "type": "string"
+    },
+    "Content": {
+      "additionalProperties": false,
+      "description": "What a revision freezes. Every structured block is optional.",
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "cards": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Card"
+          },
+          "title": "Cards",
+          "type": "array"
+        },
+        "references": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Reference"
+          },
+          "title": "References",
+          "type": "array"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "Content",
+      "type": "object"
+    },
+    "Data": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "type": "object"
+    },
+    "Entry": {
+      "additionalProperties": false,
+      "description": "One message of an item's revisioned discussion thread (not private feedback).\n\n``revision``: the published revision live when it was posted, ``None`` when it was posted on a\ndraft (or before entries carried a stamp), so a handover finds the thread posted on a revision\nwherever the item has since gone. Left out of the dump when ``None``: content written before\nthe stamp existed serialises byte for byte as it did, so a digest over it (a signed manifest's\n``content_digest``) is unchanged.",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "text": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__2"
+        },
+        "imported": {
+          "default": false,
+          "title": "Imported",
+          "type": "boolean"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Version"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "actor",
+        "at",
+        "text"
+      ],
+      "title": "Entry",
+      "type": "object"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "description": "One committed change: who, when, what changed and the version it produced.\n\n``imported`` marks an event copied from a package: provenance only, never this server's record.\n``changed`` names each record and its changed fields; ``session_changed`` what changed on the\nsession itself: ``members`` (``\"<id>: <role>\"``, or ``\"<id>: removed\"``), ``title`` (the new\ntitle) and ``order`` (the lists reordered: ``cards``, ``references``, ``items``). It is left\nout when empty, so an event without one dumps as it did before it existed.",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "changed": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "title": "Changed",
+          "type": "object"
+        },
+        "session_changed": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Session Changed",
+          "type": "object"
+        },
+        "imported": {
+          "default": false,
+          "title": "Imported",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "actor",
+        "at",
+        "action",
+        "version"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "Form": {
+      "additionalProperties": false,
+      "description": "A structured issue template: its identity, field definitions and answers, verbatim.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "version": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "definitions": {
+          "$ref": "#/$defs/Data",
+          "default": {}
+        },
+        "answers": {
+          "$ref": "#/$defs/Data",
+          "default": {}
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "title": "Form",
+      "type": "object"
+    },
+    "Identifier": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00-\\x1f\\x7f/?#%\\\\]+$",
+      "type": "string"
+    },
+    "Item": {
+      "additionalProperties": false,
+      "description": "A drafted epic, issue or task. ``id`` is local and immutable; ``key`` is an editable label.\n\n``provided`` names the fields a caller supplied (on add or patch) and ``cleared`` those a patch\nexplicitly cleared (sent as null). A field in neither is missing; a provided field holding its\nempty value is empty. Both lists are stored and travel in packages, so the distinction\nsurvives storage and round trips (``backlog.presence``).",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "key": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "kind": {
+          "default": "issue",
+          "enum": [
+            "epic",
+            "issue",
+            "task",
+            "custom"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "custom_kind": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "title": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "body": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1",
+          "default": ""
+        },
+        "author": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "owner": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "assignees": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2"
+          },
+          "title": "Assignees",
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        },
+        "repository": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "state": {
+          "default": "open",
+          "enum": [
+            "open",
+            "closed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "labels": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "milestone": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "projects": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Project"
+          },
+          "title": "Projects",
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "review_status": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "children": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "title": "Children",
+          "type": "array"
+        },
+        "blockers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "title": "Blockers",
+          "type": "array"
+        },
+        "related": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "title": "Related",
+          "type": "array"
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "external": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1"
+          },
+          "title": "External",
+          "type": "array"
+        },
+        "attachments": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "title": "Attachments",
+          "type": "array"
+        },
+        "form": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Form"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "custom": {
+          "$ref": "#/$defs/Data",
+          "default": {}
+        },
+        "cleared": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2"
+          },
+          "title": "Cleared",
+          "type": "array"
+        },
+        "provided": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2"
+          },
+          "title": "Provided",
+          "type": "array"
+        },
+        "archived": {
+          "default": false,
+          "title": "Archived",
+          "type": "boolean"
+        },
+        "discussion": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Entry"
+          },
+          "title": "Discussion",
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1",
+          "default": ""
+        },
+        "acceptance": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1"
+          },
+          "title": "Acceptance",
+          "type": "array"
+        },
+        "proof": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1"
+          },
+          "title": "Proof",
+          "type": "array"
+        },
+        "changes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "file_count": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Count"
+        },
+        "files": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "size": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__2",
+          "default": ""
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens"
+        },
+        "minutes": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minutes"
+        },
+        "accounting": {
+          "default": "direct",
+          "enum": [
+            "direct",
+            "rollup",
+            "excluded"
+          ],
+          "title": "Accounting",
+          "type": "string"
+        },
+        "exceptions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        }
+      },
+      "title": "Item",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "PackagedFeedback": {
+      "additionalProperties": false,
+      "description": "What a workspace package carries: the shared stream only.\n\nNo private notes or anything about them, and no sign-offs: a signed handover is its own\nexport, never part of the draft workspace package.",
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/Response"
+          },
+          "title": "Events",
+          "type": "array"
+        }
+      },
+      "title": "PackagedFeedback",
+      "type": "object"
+    },
+    "Past": {
+      "additionalProperties": false,
+      "description": "The state and content at one public history position, where either changed.",
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "content": {
+          "$ref": "#/$defs/Content"
+        }
+      },
+      "required": [
+        "version",
+        "state",
+        "content"
+      ],
+      "title": "Past",
+      "type": "object"
+    },
+    "Project": {
+      "additionalProperties": false,
+      "description": "Membership of a project board, with its typed fields (``status`` among them).",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "fields": {
+          "$ref": "#/$defs/Data",
+          "default": {}
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Project",
+      "type": "object"
+    },
+    "Reference": {
+      "additionalProperties": false,
+      "description": "A cited document, recorded as given: the service never fetches ``locator``.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "title": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "locator": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__2"
+        },
+        "version": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Short__1"
+        },
+        "excerpt": {
+          "$ref": "#/$defs/review_sessions__modules__sessions__domain__models__Text__1",
+          "default": ""
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "locator",
+        "version"
+      ],
+      "title": "Reference",
+      "type": "object"
+    },
+    "Response": {
+      "additionalProperties": false,
+      "description": "One feedback event, as stored and as read.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "item_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "action": {
+          "$ref": "#/$defs/Action",
+          "default": "add"
+        },
+        "choice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Choice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment"
+        },
+        "comment_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "anchor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Anchor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "anchor_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "exact",
+                "stale"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Anchor Status"
+        },
+        "private": {
+          "default": false,
+          "title": "Private",
+          "type": "boolean"
+        },
+        "imported": {
+          "default": false,
+          "title": "Imported",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seq",
+        "at",
+        "actor",
+        "item_id",
+        "revision"
+      ],
+      "title": "Response",
+      "type": "object"
+    },
+    "Revision": {
+      "additionalProperties": false,
+      "description": "A published, immutable copy of the content. ``imported``: inert provenance from a package.",
+      "properties": {
+        "number": {
+          "$ref": "#/$defs/Version"
+        },
+        "content": {
+          "$ref": "#/$defs/Content"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "imported": {
+          "default": false,
+          "title": "Imported",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "number",
+        "content",
+        "at",
+        "actor"
+      ],
+      "title": "Revision",
+      "type": "object"
+    },
+    "State": {
+      "enum": [
+        "draft",
+        "published",
+        "archived"
+      ],
+      "type": "string"
+    },
+    "Version": {
+      "maximum": 1000000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "review_sessions__modules__sessions__domain__models__Short__1": {
+      "maxLength": 500,
+      "minLength": 1,
+      "type": "string"
+    },
+    "review_sessions__modules__sessions__domain__models__Short__2": {
+      "maxLength": 500,
+      "type": "string"
+    },
+    "review_sessions__modules__sessions__domain__models__Text__1": {
+      "maxLength": 200000,
+      "type": "string"
+    },
+    "review_sessions__modules__sessions__domain__models__Text__2": {
+      "maxLength": 200000,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The portable workspace package of one session (not the signed handover).\n\nIt carries content, published revisions, public history, the content of every earlier\npublic version and shared feedback, as inert provenance. Private notes are never in the\nsession log (they live in each author's own stream), so ``history`` and ``version`` are the\nsession's own and say nothing about them. It has no members field: importing grants the\nimporter ownership and nothing else.",
+  "properties": {
+    "format": {
+      "const": "review-sessions/workspace",
+      "default": "review-sessions/workspace",
+      "title": "Format",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 3,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "$ref": "#/$defs/Identifier"
+    },
+    "version": {
+      "$ref": "#/$defs/Version"
+    },
+    "state": {
+      "$ref": "#/$defs/State"
+    },
+    "content": {
+      "$ref": "#/$defs/Content"
+    },
+    "revisions": {
+      "items": {
+        "$ref": "#/$defs/Revision"
+      },
+      "title": "Revisions",
+      "type": "array"
+    },
+    "history": {
+      "items": {
+        "$ref": "#/$defs/Event"
+      },
+      "title": "History",
+      "type": "array"
+    },
+    "past": {
+      "items": {
+        "$ref": "#/$defs/Past"
+      },
+      "title": "Past",
+      "type": "array"
+    },
+    "feedback": {
+      "$ref": "#/$defs/PackagedFeedback"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "version",
+    "state",
+    "content",
+    "revisions",
+    "history",
+    "past",
+    "feedback"
+  ],
+  "title": "Package",
+  "type": "object"
+}

@@ -1,0 +1,28 @@
+import { render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { expect, test } from 'vitest';
+
+import { HttpError } from '../../../common/errors.ts';
+import type { [[ Name ]]Api } from '../ports/[[ Name ]]Api.ts';
+import { fake[[ Name ]]Api } from '../test/fake[[ Name ]]Api.ts';
+import { [[ Name ]]Page } from './[[ Name ]]Page.tsx';
+
+async function sendAda(api: [[ Name ]]Api) {
+  render(<[[ Name ]]Page api={api} />);
+  const input = screen.getByLabelText('Text');
+  await userEvent.clear(input);
+  await userEvent.type(input, 'Ada');
+  await userEvent.click(screen.getByRole('button', { name: 'Echo' }));
+}
+
+test('shows the echo', async () => {
+  const api = fake[[ Name ]]Api();
+  await sendAda(api);
+  expect(await screen.findByRole('status')).toHaveTextContent('Ada');
+  expect(api.calls).toEqual(['Ada']);
+});
+
+test('shows a failure in words', async () => {
+  await sendAda(fake[[ Name ]]Api(new HttpError('/api/[[ name ]]/echo', 503)));
+  expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 503');
+});

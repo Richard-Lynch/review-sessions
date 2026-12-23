@@ -1,0 +1,1989 @@
+{
+  "session": {
+    "id": "museum",
+    "version": 22,
+    "title": "Spring opening backlog",
+    "state": "published",
+    "members": {
+      "ada.owner": "owner",
+      "cleo.reviewer": "reviewer"
+    },
+    "role": "owner",
+    "actor": {
+      "id": "ada.owner",
+      "kind": "human"
+    },
+    "content": {
+      "title": "Spring opening backlog",
+      "cards": [
+        {
+          "id": "q-sunday",
+          "title": "Open on Sundays from March?",
+          "kind": "question",
+          "body": "Staff rota allows it from March.",
+          "recommendation": "Yes, from the first Sunday in March.",
+          "alternatives": ["Wait until summer"],
+          "evidence": ["ref-rota"],
+          "depends_on": []
+        }
+      ],
+      "references": [
+        {
+          "id": "ref-rota",
+          "title": "Staff rota 2027",
+          "locator": "https://example.org/rota",
+          "version": "v3",
+          "excerpt": "Two guides are free on Sundays."
+        },
+        {
+          "id": "ref-plan",
+          "title": "Floor plan",
+          "locator": "https://example.org/plan",
+          "version": "sha256:9a8b",
+          "excerpt": ""
+        }
+      ],
+      "items": [
+        {
+          "id": "epic-guide",
+          "key": "GUIDE",
+          "kind": "epic",
+          "custom_kind": "",
+          "title": "A clearer title",
+          "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. Ünïcödé stays intact: 美術館 🎧.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+          "author": "ada.owner",
+          "owner": "ada.owner",
+          "assignees": [],
+          "created_at": "2026-01-02T03:04:09Z",
+          "updated_at": "2026-01-02T03:04:05Z",
+          "repository": "museum/visitor-apps",
+          "state": "open",
+          "reason": "",
+          "labels": ["epic", "audio"],
+          "milestone": "Spring opening",
+          "projects": [
+            {
+              "name": "Visitor experience",
+              "fields": {
+                "status": "Todo",
+                "points": 8
+              }
+            }
+          ],
+          "status": "",
+          "review_status": "",
+          "children": ["task-record", "task-kiosk"],
+          "blockers": [],
+          "related": [],
+          "evidence": ["ref-plan"],
+          "external": [],
+          "attachments": [
+            {
+              "name": "floor-plan.pdf",
+              "media_type": "application/pdf",
+              "locator": "attachments/floor-plan.pdf",
+              "digest": "sha256:1f2e"
+            }
+          ],
+          "form": {
+            "id": "epic-form",
+            "version": "2",
+            "definitions": {
+              "audience": {
+                "type": "dropdown",
+                "options": ["all", "kids"]
+              }
+            },
+            "answers": {
+              "audience": "all"
+            }
+          },
+          "custom": {
+            "sponsor": "Friends of the museum",
+            "budget": null
+          },
+          "cleared": [],
+          "provided": [
+            "accounting",
+            "attachments",
+            "body",
+            "children",
+            "custom",
+            "evidence",
+            "form",
+            "key",
+            "kind",
+            "labels",
+            "milestone",
+            "owner",
+            "projects",
+            "repository",
+            "title"
+          ],
+          "archived": false,
+          "discussion": [],
+          "scope": "",
+          "acceptance": [],
+          "proof": [],
+          "changes": [],
+          "file_count": null,
+          "files": [],
+          "size": "",
+          "tokens": null,
+          "minutes": null,
+          "accounting": "rollup",
+          "exceptions": []
+        },
+        {
+          "id": "task-record",
+          "key": "GUIDE-1",
+          "kind": "task",
+          "custom_kind": "",
+          "title": "Record narration",
+          "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+          "author": "ada.owner",
+          "owner": "ben.editor",
+          "assignees": [],
+          "created_at": "2026-01-02T03:04:10Z",
+          "updated_at": "2026-01-02T03:04:10Z",
+          "repository": "museum/visitor-apps",
+          "state": "open",
+          "reason": "",
+          "labels": ["audio"],
+          "milestone": "Spring opening",
+          "projects": [],
+          "status": "Todo",
+          "review_status": "",
+          "children": [],
+          "blockers": [],
+          "related": [],
+          "evidence": [],
+          "external": [],
+          "attachments": [],
+          "form": null,
+          "custom": {},
+          "cleared": [],
+          "provided": [
+            "acceptance",
+            "body",
+            "changes",
+            "file_count",
+            "files",
+            "key",
+            "kind",
+            "labels",
+            "milestone",
+            "minutes",
+            "owner",
+            "proof",
+            "repository",
+            "scope",
+            "size",
+            "status",
+            "title",
+            "tokens"
+          ],
+          "archived": false,
+          "discussion": [],
+          "scope": "Narration for rooms 1 to 5.",
+          "acceptance": ["Each room has a clip under five minutes"],
+          "proof": ["Clips listed in the release notes"],
+          "changes": ["Add clips"],
+          "file_count": 1,
+          "files": ["https://example.org/museum/visitor-apps/blob/main/clips.json"],
+          "size": "M",
+          "tokens": 12000,
+          "minutes": 90,
+          "accounting": "direct",
+          "exceptions": []
+        },
+        {
+          "id": "task-kiosk",
+          "key": "GUIDE-2",
+          "kind": "task",
+          "custom_kind": "",
+          "title": "Kiosk tour picker",
+          "body": "",
+          "author": "ada.owner",
+          "owner": "ben.editor",
+          "assignees": [],
+          "created_at": "2026-01-02T03:04:11Z",
+          "updated_at": "2026-01-02T03:04:14Z",
+          "repository": "",
+          "state": "open",
+          "reason": "",
+          "labels": [],
+          "milestone": "Spring opening",
+          "projects": [],
+          "status": "",
+          "review_status": "",
+          "children": [],
+          "blockers": ["task-record"],
+          "related": [],
+          "evidence": [],
+          "external": ["https://example.org/vendor/kiosk/issues/7", "vendor-ticket-unknown"],
+          "attachments": [],
+          "form": null,
+          "custom": {},
+          "cleared": [],
+          "provided": [
+            "blockers",
+            "external",
+            "key",
+            "kind",
+            "milestone",
+            "minutes",
+            "owner",
+            "title",
+            "tokens"
+          ],
+          "archived": false,
+          "discussion": [
+            {
+              "actor": {
+                "id": "ada.owner",
+                "kind": "human"
+              },
+              "at": "2026-01-02T03:04:14Z",
+              "text": "Vendor confirmed the kiosk.",
+              "imported": true,
+              "revision": 1
+            }
+          ],
+          "scope": "",
+          "acceptance": [],
+          "proof": [],
+          "changes": [],
+          "file_count": null,
+          "files": [],
+          "size": "",
+          "tokens": 8000,
+          "minutes": 60,
+          "accounting": "direct",
+          "exceptions": []
+        }
+      ]
+    },
+    "revision": 3,
+    "feedback": {
+      "events": [
+        {
+          "id": "event-1",
+          "seq": 1,
+          "at": "2026-01-02T03:04:18Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "q-sunday",
+          "revision": 2,
+          "action": "add",
+          "choice": null,
+          "comment": "Which Sundays?",
+          "comment_id": "event-1",
+          "anchor": {
+            "field": "title",
+            "start": 8,
+            "end": 15,
+            "quote": "Sundays"
+          },
+          "anchor_status": "exact",
+          "private": false,
+          "imported": true
+        },
+        {
+          "id": "event-2",
+          "seq": 2,
+          "at": "2026-01-02T03:04:19Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "q-sunday",
+          "revision": 2,
+          "action": "edit",
+          "choice": null,
+          "comment": "Which Sundays exactly?",
+          "comment_id": "event-1",
+          "anchor": {
+            "field": "title",
+            "start": 8,
+            "end": 15,
+            "quote": "Sundays"
+          },
+          "anchor_status": "exact",
+          "private": false,
+          "imported": true
+        },
+        {
+          "id": "event-3",
+          "seq": 3,
+          "at": "2026-01-02T03:04:20Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "q-sunday",
+          "revision": 2,
+          "action": "add",
+          "choice": "accept",
+          "comment": null,
+          "comment_id": null,
+          "anchor": null,
+          "anchor_status": null,
+          "private": false,
+          "imported": true
+        },
+        {
+          "id": "event-4",
+          "seq": 4,
+          "at": "2026-01-02T03:04:22Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "q-sunday",
+          "revision": 2,
+          "action": "archive",
+          "choice": null,
+          "comment": null,
+          "comment_id": "event-1",
+          "anchor": {
+            "field": "title",
+            "start": 8,
+            "end": 15,
+            "quote": "Sundays"
+          },
+          "anchor_status": "exact",
+          "private": false,
+          "imported": true
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "seq": 5,
+          "at": "2026-01-02T03:04:05Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "epic-guide",
+          "revision": 2,
+          "action": "add",
+          "choice": "accept",
+          "comment": null,
+          "comment_id": null,
+          "anchor": null,
+          "anchor_status": null,
+          "private": false,
+          "imported": false
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000002",
+          "seq": 6,
+          "at": "2026-01-02T03:04:05Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "epic-guide",
+          "revision": 2,
+          "action": "add",
+          "choice": null,
+          "comment": "Clear.",
+          "comment_id": "00000000-0000-0000-0000-000000000002",
+          "anchor": null,
+          "anchor_status": null,
+          "private": false,
+          "imported": false
+        }
+      ],
+      "impacts": [
+        {
+          "item_id": "q-sunday",
+          "status": "unanswered",
+          "choice": null,
+          "baseline": null,
+          "changes": []
+        },
+        {
+          "item_id": "epic-guide",
+          "status": "needs_review",
+          "choice": "accept",
+          "baseline": 2,
+          "changes": [
+            {
+              "record": "epic-guide",
+              "field": "title",
+              "before": "East wing audio guide",
+              "after": "A clearer title",
+              "reason": "The question's title changed, so the earlier answer may no longer fit.",
+              "truncated": false
+            }
+          ]
+        }
+      ],
+      "signatures": [],
+      "blockers": [
+        "q-sunday has no decision on this revision.",
+        "epic-guide changed since it was answered; reconfirm it.",
+        "task-kiosk links vendor-ticket-unknown, which is not a followable https:// URL with a host.",
+        "epic-guide is missing quality evidence: status, scope, acceptance, proof, changes, size, tokens, minutes.",
+        "task-kiosk is missing quality evidence: destination, labels, status, scope, acceptance, proof, changes, size."
+      ]
+    },
+    "report": {
+      "items": {
+        "epic-guide": {
+          "score": 38,
+          "criteria": [
+            {
+              "id": "C1",
+              "name": "destination",
+              "pass": true,
+              "evidence": "destination: museum/visitor-apps"
+            },
+            {
+              "id": "C2",
+              "name": "labels",
+              "pass": true,
+              "evidence": "2 labels"
+            },
+            {
+              "id": "C3",
+              "name": "owner",
+              "pass": true,
+              "evidence": "owner: ada.owner"
+            },
+            {
+              "id": "C4",
+              "name": "milestone",
+              "pass": true,
+              "evidence": "milestone: Spring opening"
+            },
+            {
+              "id": "C5",
+              "name": "status",
+              "pass": false,
+              "evidence": "Missing status"
+            },
+            {
+              "id": "C6",
+              "name": "scope",
+              "pass": false,
+              "evidence": "Missing scope"
+            },
+            {
+              "id": "C7",
+              "name": "acceptance",
+              "pass": false,
+              "evidence": "Missing acceptance criteria"
+            },
+            {
+              "id": "C8",
+              "name": "proof",
+              "pass": false,
+              "evidence": "Missing completion proof"
+            },
+            {
+              "id": "C9",
+              "name": "dependencies",
+              "pass": true,
+              "evidence": "No blockers"
+            },
+            {
+              "id": "C10",
+              "name": "changes",
+              "pass": false,
+              "evidence": "Missing change bullets or a link for each file below ten files"
+            },
+            {
+              "id": "C11",
+              "name": "size",
+              "pass": false,
+              "evidence": "Missing or invalid size"
+            },
+            {
+              "id": "C12",
+              "name": "tokens",
+              "pass": false,
+              "evidence": "Missing agent tokens"
+            },
+            {
+              "id": "C13",
+              "name": "minutes",
+              "pass": false,
+              "evidence": "Missing active minutes"
+            }
+          ],
+          "missing": [
+            "status",
+            "scope",
+            "acceptance",
+            "proof",
+            "changes",
+            "size",
+            "tokens",
+            "minutes"
+          ],
+          "exceptions": [],
+          "preview": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. Ünïcödé stays intact: 美術館 🎧.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n&lt;script&gt;alert(&quot;never run&quot;)&lt;/script&gt;\n&lt;img src=&quot;https://example.org/tracker.png&quot;&gt;\n",
+          "parent": null,
+          "totals": {
+            "items": 2,
+            "minutes": 150,
+            "tokens": 20000
+          },
+          "blocks": [],
+          "linked_from": []
+        },
+        "task-record": {
+          "score": 100,
+          "criteria": [
+            {
+              "id": "C1",
+              "name": "destination",
+              "pass": true,
+              "evidence": "destination: museum/visitor-apps"
+            },
+            {
+              "id": "C2",
+              "name": "labels",
+              "pass": true,
+              "evidence": "1 labels"
+            },
+            {
+              "id": "C3",
+              "name": "owner",
+              "pass": true,
+              "evidence": "owner: ben.editor"
+            },
+            {
+              "id": "C4",
+              "name": "milestone",
+              "pass": true,
+              "evidence": "milestone: Spring opening"
+            },
+            {
+              "id": "C5",
+              "name": "status",
+              "pass": true,
+              "evidence": "status: Todo"
+            },
+            {
+              "id": "C6",
+              "name": "scope",
+              "pass": true,
+              "evidence": "scope: Narration for rooms 1 to 5."
+            },
+            {
+              "id": "C7",
+              "name": "acceptance",
+              "pass": true,
+              "evidence": "1 acceptance criteria"
+            },
+            {
+              "id": "C8",
+              "name": "proof",
+              "pass": true,
+              "evidence": "1 completion proof"
+            },
+            {
+              "id": "C9",
+              "name": "dependencies",
+              "pass": true,
+              "evidence": "No blockers"
+            },
+            {
+              "id": "C10",
+              "name": "changes",
+              "pass": true,
+              "evidence": "1 change bullets"
+            },
+            {
+              "id": "C11",
+              "name": "size",
+              "pass": true,
+              "evidence": "size: M"
+            },
+            {
+              "id": "C12",
+              "name": "tokens",
+              "pass": true,
+              "evidence": "agent tokens: 12000"
+            },
+            {
+              "id": "C13",
+              "name": "minutes",
+              "pass": true,
+              "evidence": "active minutes: 90"
+            }
+          ],
+          "missing": [],
+          "exceptions": [],
+          "preview": "- [ ] Book the studio\n- [ ] Record room 3\n",
+          "parent": "epic-guide",
+          "totals": {
+            "items": 1,
+            "minutes": 90,
+            "tokens": 12000
+          },
+          "blocks": ["task-kiosk"],
+          "linked_from": []
+        },
+        "task-kiosk": {
+          "score": 38,
+          "criteria": [
+            {
+              "id": "C1",
+              "name": "destination",
+              "pass": false,
+              "evidence": "Missing destination"
+            },
+            {
+              "id": "C2",
+              "name": "labels",
+              "pass": false,
+              "evidence": "Missing labels"
+            },
+            {
+              "id": "C3",
+              "name": "owner",
+              "pass": true,
+              "evidence": "owner: ben.editor"
+            },
+            {
+              "id": "C4",
+              "name": "milestone",
+              "pass": true,
+              "evidence": "milestone: Spring opening"
+            },
+            {
+              "id": "C5",
+              "name": "status",
+              "pass": false,
+              "evidence": "Missing status"
+            },
+            {
+              "id": "C6",
+              "name": "scope",
+              "pass": false,
+              "evidence": "Missing scope"
+            },
+            {
+              "id": "C7",
+              "name": "acceptance",
+              "pass": false,
+              "evidence": "Missing acceptance criteria"
+            },
+            {
+              "id": "C8",
+              "name": "proof",
+              "pass": false,
+              "evidence": "Missing completion proof"
+            },
+            {
+              "id": "C9",
+              "name": "dependencies",
+              "pass": true,
+              "evidence": "task-record"
+            },
+            {
+              "id": "C10",
+              "name": "changes",
+              "pass": false,
+              "evidence": "Missing change bullets or a link for each file below ten files"
+            },
+            {
+              "id": "C11",
+              "name": "size",
+              "pass": false,
+              "evidence": "Missing or invalid size"
+            },
+            {
+              "id": "C12",
+              "name": "tokens",
+              "pass": true,
+              "evidence": "agent tokens: 8000"
+            },
+            {
+              "id": "C13",
+              "name": "minutes",
+              "pass": true,
+              "evidence": "active minutes: 60"
+            }
+          ],
+          "missing": [
+            "destination",
+            "labels",
+            "status",
+            "scope",
+            "acceptance",
+            "proof",
+            "changes",
+            "size"
+          ],
+          "exceptions": [],
+          "preview": "",
+          "parent": "epic-guide",
+          "totals": {
+            "items": 1,
+            "minutes": 60,
+            "tokens": 8000
+          },
+          "blocks": [],
+          "linked_from": []
+        }
+      },
+      "totals": {
+        "items": 2,
+        "minutes": 150,
+        "tokens": 20000
+      },
+      "milestones": {
+        "Spring opening": {
+          "items": 2,
+          "minutes": 150,
+          "tokens": 20000
+        }
+      },
+      "diagnostics": ["task-kiosk links vendor-ticket-unknown with no explicit URL"]
+    }
+  },
+  "session_reviewer": {
+    "id": "museum",
+    "version": 22,
+    "title": "Spring opening backlog",
+    "state": "published",
+    "members": {
+      "ada.owner": "owner",
+      "cleo.reviewer": "reviewer"
+    },
+    "role": "reviewer",
+    "actor": {
+      "id": "cleo.reviewer",
+      "kind": "human"
+    },
+    "content": {
+      "title": "Spring opening backlog",
+      "cards": [
+        {
+          "id": "q-sunday",
+          "title": "Open on Sundays from March?",
+          "kind": "question",
+          "body": "Staff rota allows it from March.",
+          "recommendation": "Yes, from the first Sunday in March.",
+          "alternatives": ["Wait until summer"],
+          "evidence": ["ref-rota"],
+          "depends_on": []
+        }
+      ],
+      "references": [
+        {
+          "id": "ref-rota",
+          "title": "Staff rota 2027",
+          "locator": "https://example.org/rota",
+          "version": "v3",
+          "excerpt": "Two guides are free on Sundays."
+        },
+        {
+          "id": "ref-plan",
+          "title": "Floor plan",
+          "locator": "https://example.org/plan",
+          "version": "sha256:9a8b",
+          "excerpt": ""
+        }
+      ],
+      "items": [
+        {
+          "id": "epic-guide",
+          "key": "GUIDE",
+          "kind": "epic",
+          "custom_kind": "",
+          "title": "A clearer title",
+          "body": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. Ünïcödé stays intact: 美術館 🎧.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n<script>alert(\"never run\")</script>\n<img src=\"https://example.org/tracker.png\">\n",
+          "author": "ada.owner",
+          "owner": "ada.owner",
+          "assignees": [],
+          "created_at": "2026-01-02T03:04:09Z",
+          "updated_at": "2026-01-02T03:04:05Z",
+          "repository": "museum/visitor-apps",
+          "state": "open",
+          "reason": "",
+          "labels": ["epic", "audio"],
+          "milestone": "Spring opening",
+          "projects": [
+            {
+              "name": "Visitor experience",
+              "fields": {
+                "status": "Todo",
+                "points": 8
+              }
+            }
+          ],
+          "status": "",
+          "review_status": "",
+          "children": ["task-record", "task-kiosk"],
+          "blockers": [],
+          "related": [],
+          "evidence": ["ref-plan"],
+          "external": [],
+          "attachments": [
+            {
+              "name": "floor-plan.pdf",
+              "media_type": "application/pdf",
+              "locator": "attachments/floor-plan.pdf",
+              "digest": "sha256:1f2e"
+            }
+          ],
+          "form": {
+            "id": "epic-form",
+            "version": "2",
+            "definitions": {
+              "audience": {
+                "type": "dropdown",
+                "options": ["all", "kids"]
+              }
+            },
+            "answers": {
+              "audience": "all"
+            }
+          },
+          "custom": {
+            "sponsor": "Friends of the museum",
+            "budget": null
+          },
+          "cleared": [],
+          "provided": [
+            "accounting",
+            "attachments",
+            "body",
+            "children",
+            "custom",
+            "evidence",
+            "form",
+            "key",
+            "kind",
+            "labels",
+            "milestone",
+            "owner",
+            "projects",
+            "repository",
+            "title"
+          ],
+          "archived": false,
+          "discussion": [],
+          "scope": "",
+          "acceptance": [],
+          "proof": [],
+          "changes": [],
+          "file_count": null,
+          "files": [],
+          "size": "",
+          "tokens": null,
+          "minutes": null,
+          "accounting": "rollup",
+          "exceptions": []
+        },
+        {
+          "id": "task-record",
+          "key": "GUIDE-1",
+          "kind": "task",
+          "custom_kind": "",
+          "title": "Record narration",
+          "body": "- [ ] Book the studio\n- [ ] Record room 3\n",
+          "author": "ada.owner",
+          "owner": "ben.editor",
+          "assignees": [],
+          "created_at": "2026-01-02T03:04:10Z",
+          "updated_at": "2026-01-02T03:04:10Z",
+          "repository": "museum/visitor-apps",
+          "state": "open",
+          "reason": "",
+          "labels": ["audio"],
+          "milestone": "Spring opening",
+          "projects": [],
+          "status": "Todo",
+          "review_status": "",
+          "children": [],
+          "blockers": [],
+          "related": [],
+          "evidence": [],
+          "external": [],
+          "attachments": [],
+          "form": null,
+          "custom": {},
+          "cleared": [],
+          "provided": [
+            "acceptance",
+            "body",
+            "changes",
+            "file_count",
+            "files",
+            "key",
+            "kind",
+            "labels",
+            "milestone",
+            "minutes",
+            "owner",
+            "proof",
+            "repository",
+            "scope",
+            "size",
+            "status",
+            "title",
+            "tokens"
+          ],
+          "archived": false,
+          "discussion": [],
+          "scope": "Narration for rooms 1 to 5.",
+          "acceptance": ["Each room has a clip under five minutes"],
+          "proof": ["Clips listed in the release notes"],
+          "changes": ["Add clips"],
+          "file_count": 1,
+          "files": ["https://example.org/museum/visitor-apps/blob/main/clips.json"],
+          "size": "M",
+          "tokens": 12000,
+          "minutes": 90,
+          "accounting": "direct",
+          "exceptions": []
+        },
+        {
+          "id": "task-kiosk",
+          "key": "GUIDE-2",
+          "kind": "task",
+          "custom_kind": "",
+          "title": "Kiosk tour picker",
+          "body": "",
+          "author": "ada.owner",
+          "owner": "ben.editor",
+          "assignees": [],
+          "created_at": "2026-01-02T03:04:11Z",
+          "updated_at": "2026-01-02T03:04:14Z",
+          "repository": "",
+          "state": "open",
+          "reason": "",
+          "labels": [],
+          "milestone": "Spring opening",
+          "projects": [],
+          "status": "",
+          "review_status": "",
+          "children": [],
+          "blockers": ["task-record"],
+          "related": [],
+          "evidence": [],
+          "external": ["https://example.org/vendor/kiosk/issues/7", "vendor-ticket-unknown"],
+          "attachments": [],
+          "form": null,
+          "custom": {},
+          "cleared": [],
+          "provided": [
+            "blockers",
+            "external",
+            "key",
+            "kind",
+            "milestone",
+            "minutes",
+            "owner",
+            "title",
+            "tokens"
+          ],
+          "archived": false,
+          "discussion": [
+            {
+              "actor": {
+                "id": "ada.owner",
+                "kind": "human"
+              },
+              "at": "2026-01-02T03:04:14Z",
+              "text": "Vendor confirmed the kiosk.",
+              "imported": true,
+              "revision": 1
+            }
+          ],
+          "scope": "",
+          "acceptance": [],
+          "proof": [],
+          "changes": [],
+          "file_count": null,
+          "files": [],
+          "size": "",
+          "tokens": 8000,
+          "minutes": 60,
+          "accounting": "direct",
+          "exceptions": []
+        }
+      ]
+    },
+    "revision": 3,
+    "feedback": {
+      "events": [
+        {
+          "id": "event-1",
+          "seq": 1,
+          "at": "2026-01-02T03:04:18Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "q-sunday",
+          "revision": 2,
+          "action": "add",
+          "choice": null,
+          "comment": "Which Sundays?",
+          "comment_id": "event-1",
+          "anchor": {
+            "field": "title",
+            "start": 8,
+            "end": 15,
+            "quote": "Sundays"
+          },
+          "anchor_status": "exact",
+          "private": false,
+          "imported": true
+        },
+        {
+          "id": "event-2",
+          "seq": 2,
+          "at": "2026-01-02T03:04:19Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "q-sunday",
+          "revision": 2,
+          "action": "edit",
+          "choice": null,
+          "comment": "Which Sundays exactly?",
+          "comment_id": "event-1",
+          "anchor": {
+            "field": "title",
+            "start": 8,
+            "end": 15,
+            "quote": "Sundays"
+          },
+          "anchor_status": "exact",
+          "private": false,
+          "imported": true
+        },
+        {
+          "id": "event-3",
+          "seq": 3,
+          "at": "2026-01-02T03:04:20Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "q-sunday",
+          "revision": 2,
+          "action": "add",
+          "choice": "accept",
+          "comment": null,
+          "comment_id": null,
+          "anchor": null,
+          "anchor_status": null,
+          "private": false,
+          "imported": true
+        },
+        {
+          "id": "event-4",
+          "seq": 4,
+          "at": "2026-01-02T03:04:22Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "q-sunday",
+          "revision": 2,
+          "action": "archive",
+          "choice": null,
+          "comment": null,
+          "comment_id": "event-1",
+          "anchor": {
+            "field": "title",
+            "start": 8,
+            "end": 15,
+            "quote": "Sundays"
+          },
+          "anchor_status": "exact",
+          "private": false,
+          "imported": true
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "seq": 5,
+          "at": "2026-01-02T03:04:05Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "epic-guide",
+          "revision": 2,
+          "action": "add",
+          "choice": "accept",
+          "comment": null,
+          "comment_id": null,
+          "anchor": null,
+          "anchor_status": null,
+          "private": false,
+          "imported": false
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000002",
+          "seq": 6,
+          "at": "2026-01-02T03:04:05Z",
+          "actor": {
+            "id": "cleo.reviewer",
+            "kind": "human"
+          },
+          "item_id": "epic-guide",
+          "revision": 2,
+          "action": "add",
+          "choice": null,
+          "comment": "Clear.",
+          "comment_id": "00000000-0000-0000-0000-000000000002",
+          "anchor": null,
+          "anchor_status": null,
+          "private": false,
+          "imported": false
+        }
+      ],
+      "impacts": [
+        {
+          "item_id": "q-sunday",
+          "status": "unanswered",
+          "choice": null,
+          "baseline": null,
+          "changes": []
+        },
+        {
+          "item_id": "epic-guide",
+          "status": "needs_review",
+          "choice": "accept",
+          "baseline": 2,
+          "changes": [
+            {
+              "record": "epic-guide",
+              "field": "title",
+              "before": "East wing audio guide",
+              "after": "A clearer title",
+              "reason": "The question's title changed, so the earlier answer may no longer fit.",
+              "truncated": false
+            }
+          ]
+        }
+      ],
+      "signatures": [],
+      "blockers": [
+        "q-sunday has no decision on this revision.",
+        "epic-guide changed since it was answered; reconfirm it.",
+        "task-kiosk links vendor-ticket-unknown, which is not a followable https:// URL with a host.",
+        "epic-guide is missing quality evidence: status, scope, acceptance, proof, changes, size, tokens, minutes.",
+        "task-kiosk is missing quality evidence: destination, labels, status, scope, acceptance, proof, changes, size."
+      ]
+    },
+    "report": {
+      "items": {
+        "epic-guide": {
+          "score": 38,
+          "criteria": [
+            {
+              "id": "C1",
+              "name": "destination",
+              "pass": true,
+              "evidence": "destination: museum/visitor-apps"
+            },
+            {
+              "id": "C2",
+              "name": "labels",
+              "pass": true,
+              "evidence": "2 labels"
+            },
+            {
+              "id": "C3",
+              "name": "owner",
+              "pass": true,
+              "evidence": "owner: ada.owner"
+            },
+            {
+              "id": "C4",
+              "name": "milestone",
+              "pass": true,
+              "evidence": "milestone: Spring opening"
+            },
+            {
+              "id": "C5",
+              "name": "status",
+              "pass": false,
+              "evidence": "Missing status"
+            },
+            {
+              "id": "C6",
+              "name": "scope",
+              "pass": false,
+              "evidence": "Missing scope"
+            },
+            {
+              "id": "C7",
+              "name": "acceptance",
+              "pass": false,
+              "evidence": "Missing acceptance criteria"
+            },
+            {
+              "id": "C8",
+              "name": "proof",
+              "pass": false,
+              "evidence": "Missing completion proof"
+            },
+            {
+              "id": "C9",
+              "name": "dependencies",
+              "pass": true,
+              "evidence": "No blockers"
+            },
+            {
+              "id": "C10",
+              "name": "changes",
+              "pass": false,
+              "evidence": "Missing change bullets or a link for each file below ten files"
+            },
+            {
+              "id": "C11",
+              "name": "size",
+              "pass": false,
+              "evidence": "Missing or invalid size"
+            },
+            {
+              "id": "C12",
+              "name": "tokens",
+              "pass": false,
+              "evidence": "Missing agent tokens"
+            },
+            {
+              "id": "C13",
+              "name": "minutes",
+              "pass": false,
+              "evidence": "Missing active minutes"
+            }
+          ],
+          "missing": [
+            "status",
+            "scope",
+            "acceptance",
+            "proof",
+            "changes",
+            "size",
+            "tokens",
+            "minutes"
+          ],
+          "exceptions": [],
+          "preview": "# Audio guide for the east wing\n\nVisitors pick a *tour* from the kiosk. Ünïcödé stays intact: 美術館 🎧.\n\n- [ ] Record narration\n- [x] Draft the script\n  - [ ] Nested: review pronunciation\n\n```markdown\n- [ ] not a task: inside a fence\n```\n\n| Room | Minutes |\n| ---- | ------- |\n| 3    | 4       |\n\nSee [the floor plan](https://example.org/plan) and @curator, related to #12.\n&lt;script&gt;alert(&quot;never run&quot;)&lt;/script&gt;\n&lt;img src=&quot;https://example.org/tracker.png&quot;&gt;\n",
+          "parent": null,
+          "totals": {
+            "items": 2,
+            "minutes": 150,
+            "tokens": 20000
+          },
+          "blocks": [],
+          "linked_from": []
+        },
+        "task-record": {
+          "score": 100,
+          "criteria": [
+            {
+              "id": "C1",
+              "name": "destination",
+              "pass": true,
+              "evidence": "destination: museum/visitor-apps"
+            },
+            {
+              "id": "C2",
+              "name": "labels",
+              "pass": true,
+              "evidence": "1 labels"
+            },
+            {
+              "id": "C3",
+              "name": "owner",
+              "pass": true,
+              "evidence": "owner: ben.editor"
+            },
+            {
+              "id": "C4",
+              "name": "milestone",
+              "pass": true,
+              "evidence": "milestone: Spring opening"
+            },
+            {
+              "id": "C5",
+              "name": "status",
+              "pass": true,
+              "evidence": "status: Todo"
+            },
+            {
+              "id": "C6",
+              "name": "scope",
+              "pass": true,
+              "evidence": "scope: Narration for rooms 1 to 5."
+            },
+            {
+              "id": "C7",
+              "name": "acceptance",
+              "pass": true,
+              "evidence": "1 acceptance criteria"
+            },
+            {
+              "id": "C8",
+              "name": "proof",
+              "pass": true,
+              "evidence": "1 completion proof"
+            },
+            {
+              "id": "C9",
+              "name": "dependencies",
+              "pass": true,
+              "evidence": "No blockers"
+            },
+            {
+              "id": "C10",
+              "name": "changes",
+              "pass": true,
+              "evidence": "1 change bullets"
+            },
+            {
+              "id": "C11",
+              "name": "size",
+              "pass": true,
+              "evidence": "size: M"
+            },
+            {
+              "id": "C12",
+              "name": "tokens",
+              "pass": true,
+              "evidence": "agent tokens: 12000"
+            },
+            {
+              "id": "C13",
+              "name": "minutes",
+              "pass": true,
+              "evidence": "active minutes: 90"
+            }
+          ],
+          "missing": [],
+          "exceptions": [],
+          "preview": "- [ ] Book the studio\n- [ ] Record room 3\n",
+          "parent": "epic-guide",
+          "totals": {
+            "items": 1,
+            "minutes": 90,
+            "tokens": 12000
+          },
+          "blocks": ["task-kiosk"],
+          "linked_from": []
+        },
+        "task-kiosk": {
+          "score": 38,
+          "criteria": [
+            {
+              "id": "C1",
+              "name": "destination",
+              "pass": false,
+              "evidence": "Missing destination"
+            },
+            {
+              "id": "C2",
+              "name": "labels",
+              "pass": false,
+              "evidence": "Missing labels"
+            },
+            {
+              "id": "C3",
+              "name": "owner",
+              "pass": true,
+              "evidence": "owner: ben.editor"
+            },
+            {
+              "id": "C4",
+              "name": "milestone",
+              "pass": true,
+              "evidence": "milestone: Spring opening"
+            },
+            {
+              "id": "C5",
+              "name": "status",
+              "pass": false,
+              "evidence": "Missing status"
+            },
+            {
+              "id": "C6",
+              "name": "scope",
+              "pass": false,
+              "evidence": "Missing scope"
+            },
+            {
+              "id": "C7",
+              "name": "acceptance",
+              "pass": false,
+              "evidence": "Missing acceptance criteria"
+            },
+            {
+              "id": "C8",
+              "name": "proof",
+              "pass": false,
+              "evidence": "Missing completion proof"
+            },
+            {
+              "id": "C9",
+              "name": "dependencies",
+              "pass": true,
+              "evidence": "task-record"
+            },
+            {
+              "id": "C10",
+              "name": "changes",
+              "pass": false,
+              "evidence": "Missing change bullets or a link for each file below ten files"
+            },
+            {
+              "id": "C11",
+              "name": "size",
+              "pass": false,
+              "evidence": "Missing or invalid size"
+            },
+            {
+              "id": "C12",
+              "name": "tokens",
+              "pass": true,
+              "evidence": "agent tokens: 8000"
+            },
+            {
+              "id": "C13",
+              "name": "minutes",
+              "pass": true,
+              "evidence": "active minutes: 60"
+            }
+          ],
+          "missing": [
+            "destination",
+            "labels",
+            "status",
+            "scope",
+            "acceptance",
+            "proof",
+            "changes",
+            "size"
+          ],
+          "exceptions": [],
+          "preview": "",
+          "parent": "epic-guide",
+          "totals": {
+            "items": 1,
+            "minutes": 60,
+            "tokens": 8000
+          },
+          "blocks": [],
+          "linked_from": []
+        }
+      },
+      "totals": {
+        "items": 2,
+        "minutes": 150,
+        "tokens": 20000
+      },
+      "milestones": {
+        "Spring opening": {
+          "items": 2,
+          "minutes": 150,
+          "tokens": 20000
+        }
+      },
+      "diagnostics": ["task-kiosk links vendor-ticket-unknown with no explicit URL"]
+    }
+  },
+  "readiness": {
+    "revision": 3,
+    "ready": false,
+    "blockers": [
+      {
+        "item_id": "q-sunday",
+        "kind": "decision",
+        "reason": "q-sunday has no decision on this revision."
+      },
+      {
+        "item_id": "epic-guide",
+        "kind": "decision",
+        "reason": "epic-guide changed since it was answered; reconfirm it."
+      },
+      {
+        "item_id": "task-kiosk",
+        "kind": "link",
+        "reason": "task-kiosk links vendor-ticket-unknown, which is not a followable https:// URL with a host."
+      },
+      {
+        "item_id": "epic-guide",
+        "kind": "quality",
+        "reason": "epic-guide is missing quality evidence: status, scope, acceptance, proof, changes, size, tokens, minutes."
+      },
+      {
+        "item_id": "task-kiosk",
+        "kind": "quality",
+        "reason": "task-kiosk is missing quality evidence: destination, labels, status, scope, acceptance, proof, changes, size."
+      }
+    ],
+    "counts": {
+      "open": 5,
+      "deferred": 0,
+      "changed": 1,
+      "excepted": 0
+    },
+    "signed": false,
+    "exceptions": []
+  },
+  "impacts": {
+    "revision": 3,
+    "items": [
+      {
+        "item_id": "q-sunday",
+        "status": "unanswered",
+        "choice": null,
+        "baseline": null,
+        "changes": []
+      },
+      {
+        "item_id": "epic-guide",
+        "status": "needs_review",
+        "choice": "accept",
+        "baseline": 2,
+        "changes": [
+          {
+            "record": "epic-guide",
+            "field": "title",
+            "before": "East wing audio guide",
+            "after": "A clearer title",
+            "reason": "The question's title changed, so the earlier answer may no longer fit.",
+            "truncated": false
+          }
+        ]
+      }
+    ],
+    "counts": {
+      "current": 0,
+      "needs_review": 1,
+      "unresolved_baseline": 0,
+      "retired": 0,
+      "unanswered": 1
+    },
+    "document_changes": [
+      {
+        "record": "epic-guide",
+        "field": "title",
+        "before": "East wing audio guide",
+        "after": "A clearer title",
+        "reason": "epic-guide changed its title.",
+        "truncated": false
+      }
+    ]
+  },
+  "history": {
+    "events": [
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:06Z",
+        "action": "create",
+        "version": 1,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:07Z",
+        "action": "member",
+        "version": 2,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:08Z",
+        "action": "replace",
+        "version": 3,
+        "changed": {
+          "ref-plan": ["added"]
+        },
+        "session_changed": {
+          "title": ["Spring opening backlog"]
+        },
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:09Z",
+        "action": "add_item",
+        "version": 4,
+        "changed": {
+          "epic-guide": ["added"]
+        },
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:10Z",
+        "action": "add_item",
+        "version": 5,
+        "changed": {
+          "task-record": ["added"]
+        },
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:11Z",
+        "action": "add_item",
+        "version": 6,
+        "changed": {
+          "task-kiosk": ["added"]
+        },
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:12Z",
+        "action": "patch_item",
+        "version": 7,
+        "changed": {
+          "epic-guide": ["children", "updated_at"],
+          "task-kiosk": ["parent"],
+          "task-record": ["parent"]
+        },
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:13Z",
+        "action": "publish",
+        "version": 8,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:14Z",
+        "action": "discuss",
+        "version": 9,
+        "changed": {
+          "task-kiosk": ["discussion", "updated_at"]
+        },
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:15Z",
+        "action": "revise",
+        "version": 10,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:16Z",
+        "action": "member",
+        "version": 11,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:17Z",
+        "action": "publish",
+        "version": 12,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:18Z",
+        "action": "feedback",
+        "version": 13,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:19Z",
+        "action": "feedback",
+        "version": 14,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:20Z",
+        "action": "feedback",
+        "version": 15,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:22Z",
+        "action": "feedback",
+        "version": 16,
+        "changed": {},
+        "imported": true
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:05Z",
+        "action": "import",
+        "version": 17,
+        "changed": {},
+        "imported": false
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:05Z",
+        "action": "member",
+        "version": 18,
+        "changed": {},
+        "session_changed": {
+          "members": ["cleo.reviewer: reviewer"]
+        },
+        "imported": false
+      },
+      {
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:05Z",
+        "action": "feedback",
+        "version": 19,
+        "changed": {},
+        "imported": false
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:05Z",
+        "action": "revise",
+        "version": 20,
+        "changed": {},
+        "imported": false
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:05Z",
+        "action": "patch_item",
+        "version": 21,
+        "changed": {
+          "epic-guide": ["title", "updated_at"]
+        },
+        "imported": false
+      },
+      {
+        "actor": {
+          "id": "ada.owner",
+          "kind": "human"
+        },
+        "at": "2026-01-02T03:04:05Z",
+        "action": "publish",
+        "version": 22,
+        "changed": {},
+        "imported": false
+      }
+    ],
+    "next_cursor": null
+  },
+  "feedback": {
+    "events": [
+      {
+        "id": "event-1",
+        "seq": 1,
+        "at": "2026-01-02T03:04:18Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "q-sunday",
+        "revision": 2,
+        "action": "add",
+        "choice": null,
+        "comment": "Which Sundays?",
+        "comment_id": "event-1",
+        "anchor": {
+          "field": "title",
+          "start": 8,
+          "end": 15,
+          "quote": "Sundays"
+        },
+        "anchor_status": "exact",
+        "private": false,
+        "imported": true
+      },
+      {
+        "id": "event-2",
+        "seq": 2,
+        "at": "2026-01-02T03:04:19Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "q-sunday",
+        "revision": 2,
+        "action": "edit",
+        "choice": null,
+        "comment": "Which Sundays exactly?",
+        "comment_id": "event-1",
+        "anchor": {
+          "field": "title",
+          "start": 8,
+          "end": 15,
+          "quote": "Sundays"
+        },
+        "anchor_status": "exact",
+        "private": false,
+        "imported": true
+      },
+      {
+        "id": "event-3",
+        "seq": 3,
+        "at": "2026-01-02T03:04:20Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "q-sunday",
+        "revision": 2,
+        "action": "add",
+        "choice": "accept",
+        "comment": null,
+        "comment_id": null,
+        "anchor": null,
+        "anchor_status": null,
+        "private": false,
+        "imported": true
+      },
+      {
+        "id": "event-4",
+        "seq": 4,
+        "at": "2026-01-02T03:04:22Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "q-sunday",
+        "revision": 2,
+        "action": "archive",
+        "choice": null,
+        "comment": null,
+        "comment_id": "event-1",
+        "anchor": {
+          "field": "title",
+          "start": 8,
+          "end": 15,
+          "quote": "Sundays"
+        },
+        "anchor_status": "exact",
+        "private": false,
+        "imported": true
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "seq": 5,
+        "at": "2026-01-02T03:04:05Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "epic-guide",
+        "revision": 2,
+        "action": "add",
+        "choice": "accept",
+        "comment": null,
+        "comment_id": null,
+        "anchor": null,
+        "anchor_status": null,
+        "private": false,
+        "imported": false
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000002",
+        "seq": 6,
+        "at": "2026-01-02T03:04:05Z",
+        "actor": {
+          "id": "cleo.reviewer",
+          "kind": "human"
+        },
+        "item_id": "epic-guide",
+        "revision": 2,
+        "action": "add",
+        "choice": null,
+        "comment": "Clear.",
+        "comment_id": "00000000-0000-0000-0000-000000000002",
+        "anchor": null,
+        "anchor_status": null,
+        "private": false,
+        "imported": false
+      }
+    ],
+    "next_cursor": null
+  }
+}
