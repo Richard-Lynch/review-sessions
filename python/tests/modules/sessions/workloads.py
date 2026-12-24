@@ -4,6 +4,7 @@ Each workload drives the real service on Postgres, one command per write, and re
 the writes sent (each command as JSON) against the bytes the session's rows hold.
 """
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import uuid4
@@ -16,11 +17,14 @@ from review_sessions.modules.sessions.adapters.db import (
     EventRow,
     RevisionRow,
     Snapshot,
+    Split,
     SqlSessions,
 )
+from review_sessions.modules.sessions.adapters.history import step
 from review_sessions.modules.sessions.application.service import Service
 from review_sessions.modules.sessions.domain.models import Command, Session
 from review_sessions.modules.sessions.ports.inbound import Target
+from tests.modules.sessions.fakes import MemorySessions
 from tests.modules.sessions.museum import OWNER, TickingClock, question
 
 type Step = Callable[[int, Session], Command]
@@ -38,6 +42,15 @@ class Stored:
     checkpoints: int
     largest: int  # the largest version's document, as JSON
     before: int  # what one whole snapshot per version, the earlier schema, would hold
+    documents: int  # the snapshot rows' text alone: the documents, whole or as patches
+    patches: int  # every version's patch from the one before, encoded, stored or not
+    causes: dict[str, int]  # how many versions are stored whole, by why, as counted here
+    shift_checkpoints: int  # the bytes of the checkpoints the shift budget forced (A2.2)
+
+    @property
+    def bound(self) -> int:
+        """A2.3: what the documents may hold at most."""
+        return 2 * self.patches + self.largest + self.shift_checkpoints
 
 
 async def stored(db: AsyncSession, sid: str) -> tuple[int, int, int, int]:
@@ -60,6 +73,122 @@ async def stored(db: AsyncSession, sid: str) -> tuple[int, int, int, int]:
     return text, disk, checkpoints or 0, largest or 0
 
 
+@dataclass(frozen=True)
+class Accounting:
+    documents: int
+    patches: int
+    causes: dict[str, int]
+    shift_checkpoints: int
+
+
+def unescaped(token: str) -> str:
+    return token.replace("~1", "/").replace("~0", "~")
+
+
+def located(doc: JsonValue, path: str) -> tuple[JsonValue, str]:
+    """The container a JSON pointer's last token is in, and that token (RFC 6901)."""
+    tokens = [unescaped(token) for token in path.split("/")[1:]]
+    parent = doc
+    for token in tokens[:-1]:
+        parent = parent[int(token)] if isinstance(parent, list) else obj(parent)[token]
+    return parent, tokens[-1]
+
+
+def obj(value: JsonValue) -> dict[str, JsonValue]:
+    assert isinstance(value, dict)
+    return value
+
+
+def replayed(doc: JsonValue, patch: JsonValue) -> tuple[JsonValue, int]:
+    """RFC 6902 add, remove, replace and move, written here apart from the adapter's applier.
+
+    Returns the document and the list elements the operations shifted: a removal at ``i`` of
+    a list of ``n`` shifts ``n - i - 1``, an insert shifts the ``n - i`` after it.
+    """
+    doc = json.loads(json.dumps(doc))
+    shifted = 0
+    assert isinstance(patch, list)
+    for raw in patch:
+        operation = obj(raw)
+        kind, path = operation["op"], str(operation["path"])
+        value: JsonValue = json.loads(json.dumps(operation.get("value")))
+        if kind == "move":
+            source, token = located(doc, str(operation["from"]))
+            assert isinstance(source, list)
+            value = source.pop(int(token))
+            shifted += len(source) - int(token)
+            kind = "add"
+        if not path:
+            doc = value
+            continue
+        parent, token = located(doc, path)
+        if isinstance(parent, list):
+            index = int(token)
+            if kind == "remove":
+                del parent[index]
+                shifted += len(parent) - index
+            elif kind == "add":
+                shifted += len(parent) - index
+                parent.insert(index, value)
+            else:
+                parent[index] = value
+        elif kind == "remove":
+            del obj(parent)[token]
+        else:
+            obj(parent)[token] = value
+    return doc, shifted
+
+
+async def accounted(db: AsyncSession, sid: str, versions: Sequence[Session]) -> Accounting:
+    """Each row explained from sizes measured here, against the reference's versions.
+
+    Every patch row must replay, by this module's own applier, to the reference's exact text;
+    for every version the generator must have an exact patch (no fallback checkpoint); and
+    each checkpoint must be forced by a budget computed here from those sizes (A2.1, A2.2), with
+    each row's recorded chain sums equal to the ones counted here.
+    """
+    query = select(Snapshot).where(Snapshot.sid == sid).order_by(Snapshot.version)
+    rows = list(await db.scalars(query))
+    assert [row.version for row in rows] == [version.version for version in versions]
+    documents = patches = shift_checkpoints = 0
+    causes: dict[str, int] = {}
+    previous: JsonValue = None
+    chain_bytes = chain_shift = 0
+    for row, version in zip(rows, versions, strict=True):
+        doc = Split.of(version).doc
+        text = json.dumps(doc)
+        size = len(text)
+        documents += len(json.dumps(row.data))
+        if previous is None:
+            assert row.whole
+            causes["first"] = 1
+        else:
+            generated, _ = step(previous, doc)
+            assert generated is not None, f"version {row.version}: no exact patch (a fallback)"
+            rebuilt, shifted = replayed(previous, json.loads(json.dumps(generated)))
+            assert json.dumps(rebuilt) == text, f"version {row.version}: the patch is not exact"
+            added = len(json.dumps(generated))
+            patches += added
+            by_bytes = chain_bytes + added >= size
+            by_shift = not by_bytes and chain_shift + shifted >= size
+            assert row.whole == (by_bytes or by_shift), (row.version, by_bytes, by_shift)
+            if by_bytes:
+                causes["bytes"] = causes.get("bytes", 0) + 1
+            elif by_shift:
+                causes["shift"] = causes.get("shift", 0) + 1
+                shift_checkpoints += size
+            else:
+                stored_patch, _ = replayed(previous, row.data)
+                assert json.dumps(stored_patch) == text, f"version {row.version}: row not exact"
+                chain_bytes, chain_shift = chain_bytes + added, chain_shift + shifted
+        if row.whole:
+            assert json.dumps(row.data) == text, f"version {row.version}: checkpoint not exact"
+            chain_bytes = chain_shift = 0
+        assert (row.chain_bytes, row.chain_shift) == (chain_bytes, chain_shift), row.version
+        previous = doc
+    return Accounting(documents, patches, causes, shift_checkpoints)
+
+
 async def run(
     factory: async_sessionmaker[AsyncSession],
     writes: int,
@@ -69,11 +198,18 @@ async def run(
 ) -> Stored:
     """``setup`` then ``writes`` commands from ``step`` on a new session.
 
-    ``kept``, if given, collects each stored version's JSON as written, for read-back checks.
+    ``kept``, if given, collects each version's expected JSON, for read-back checks. The
+    expectation comes from the same commands run on the in-memory reference, never from a read
+    of the repository under test, and each version's immediate read is checked against it.
     """
     repo = SqlSessions(factory)
     service = Service(repo=repo, clock=TickingClock())
-    session = await service.create(OWNER, question(), f"create-{uuid4()}")  # a new session
+    reference = Service(repo=MemorySessions(), clock=TickingClock())
+    key = f"create-{uuid4()}"  # a new session; the id derives from the key, so both share it
+    session = await service.create(OWNER, question(), key)
+    expected = await reference.create(OWNER, question(), key)
+    assert session.model_dump_json() == expected.model_dump_json()
+    versions = [expected]
     sid = session.id
     written = 0
     before = len(session.model_dump_json().encode())
@@ -83,14 +219,30 @@ async def run(
         written += len(command.model_dump_json().encode())
         target = Target(sid=sid, version=session.version, retry_key=f"w{number}")
         session = await service.mutate(OWNER, target, command)
+        versions.append(await reference.mutate(OWNER, target, command))
         before += len(session.model_dump_json().encode())
         if kept is not None:
             latest = await repo.read(sid)
             assert latest
-            kept.append(latest.model_dump_json())
+            assert latest.model_dump_json() == versions[-1].model_dump_json()
+            kept.append(versions[-1].model_dump_json())
     async with factory() as db:
         text, disk, checkpoints, largest = await stored(db, sid)
-    return Stored(sid, len(commands), written, text, disk, checkpoints, largest, before)
+        accounting = await accounted(db, sid, versions)
+    return Stored(
+        sid,
+        len(commands),
+        written,
+        text,
+        disk,
+        checkpoints,
+        largest,
+        before,
+        accounting.documents,
+        accounting.patches,
+        accounting.causes,
+        accounting.shift_checkpoints,
+    )
 
 
 def item(**fields: JsonValue) -> Command:
@@ -108,6 +260,18 @@ def reorder_custom(number: int, session: Session) -> Command:
     custom = session.content.items[0].custom
     reordered = {key: custom[key] for key in reversed(list(custom))}
     return Command(action="patch_item", data={"id": "task-1", "custom": reordered})
+
+
+def remove_and_readd(number: int, session: Session) -> Command:
+    """Odd writes discuss; even ones take a free-form key away, or put it back at the end."""
+    if number % 2:
+        return discuss(number, session)
+    custom = dict(session.content.items[0].custom)
+    if "colour" in custom:
+        del custom["colour"]
+    else:
+        custom["colour"] = "red"
+    return Command(action="patch_item", data={"id": "task-1", "custom": custom})
 
 
 SMALL_CUSTOM: dict[str, JsonValue] = {"colour": "red", "size": 3, "tags": ["a", "b"], "ok": True}

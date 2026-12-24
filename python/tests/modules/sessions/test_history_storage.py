@@ -1,7 +1,10 @@
 """What a session stores grows with what its writes send, not with the square of its writes.
 
 Each workload writes through the real service on Postgres, then checks that every version reads
-back byte for byte and that the rows' text stays under a fixed multiple of the bytes written.
+back byte for byte, against the same commands on the in-memory reference, and that the rows'
+text stays under a fixed multiple of the bytes written. No version falls back to a checkpoint
+for want of an exact patch, and the documents stay within A2.3's bound: twice the encoded
+patches, one full version and the checkpoints the shift budget forced.
 The constants hold each workload's measured ratio with room to spare; the measurements at
 100, 1,000 and 5,000 writes are reported on https://github.com/Richard-Lynch/review-sessions/issues/18.
 """
@@ -35,6 +38,7 @@ from tests.modules.sessions.workloads import (
     long_bodies,
     many_items,
     mid_list,
+    remove_and_readd,
     reorder_custom,
     retitle,
     run,
@@ -70,6 +74,12 @@ WORKLOADS: dict[str, tuple[Sequence[Command], Step, int, float]] = {
     # the entry (actor, time, text): about 13 times its bytes at 1,000 writes, flat beyond.
     "discussion": ([item()], discuss, 200, 16.0),
     "reorder a small custom object": ([item(custom=SMALL_CUSTOM)], reorder_custom, 200, 16.0),
+    "remove and re-add a free-form key": (
+        [item(custom=SMALL_CUSTOM)],
+        remove_and_readd,
+        200,
+        16.0,
+    ),
     "titles under long bodies": (long_bodies(), retitle, 60, 2.5),
     "mid-list reorders": (many_items(), mid_list, 80, 4.0),
     "a value under a long key": ([item()], under_a_long_key, 8, 2.5),
@@ -86,6 +96,8 @@ async def test_storage_grows_with_what_is_written_and_reads_back_exactly(
     result = await run(database.factory, writes, step, setup, kept)
     database.sids.append(result.sid)
     assert result.text <= ratio * result.written, result
+    assert "fallback" not in result.causes, result  # every version has an exact patch
+    assert result.documents <= result.bound, result  # A2.3
     repo = SqlSessions(database.factory)
     for version, expected in enumerate(kept, 2):
         read = await repo.at_version(result.sid, version)

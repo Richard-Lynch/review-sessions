@@ -28,6 +28,7 @@ from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import ForeignKey, UniqueConstraint, delete, func, select
@@ -462,6 +463,26 @@ async def tip(db: AsyncSession, sid: str, version: int) -> Tip:
     )
 
 
+type Cause = Literal["first", "fallback", "bytes", "shift"]
+
+
+def checkpoint(before: Tip, patch: Patch | None, shifted: int, size: int) -> Cause | None:
+    """Why a version of ``size`` bytes is stored whole after ``before``, or ``None`` if not.
+
+    ``fallback``: no patch rebuilds it exactly. ``bytes``: the chain's patches would pass the
+    version's size (A2.1). ``shift``: the chain's list shifts would (A2.2).
+    """
+    if before.doc is None:
+        return "first"
+    if patch is None:
+        return "fallback"
+    if before.chain_bytes + patch_bytes(patch) >= size:
+        return "bytes"
+    if before.chain_shift + shifted >= size:
+        return "shift"
+    return None
+
+
 def stored(
     split: Split, version: int, before: Tip, retry: str, digest: str, held: str
 ) -> tuple[Snapshot, Tip]:
@@ -472,9 +493,7 @@ def stored(
     if before.doc is not None:
         patch, shifted = step(before.doc, split.doc)
     added = patch_bytes(patch) if patch is not None else 0
-    whole = (
-        patch is None or before.chain_bytes + added >= size or before.chain_shift + shifted >= size
-    )
+    whole = checkpoint(before, patch, shifted, size) is not None
     base = version if whole else before.base
     chain_bytes, chain_shift = (
         (0, 0) if whole else (before.chain_bytes + added, before.chain_shift + shifted)
