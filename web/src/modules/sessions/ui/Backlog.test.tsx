@@ -964,3 +964,16 @@ test('an item not shown with unsent text is named in a visible notice that shows
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement?.contains(box)).toBe(true);
 });
+
+test('discussion text typed on an item stays in view, read-only, while its editor is open', async () => {
+  const base = museum({ role: 'owner', state: 'draft', revision: 0 });
+  show({ ...base, content: { ...base.content, items: [item('i1', 'Signs')] } });
+  await choose(/· Signs/);
+  await user().type(screen.getByLabelText('Add to the shared discussion'), 'Half a thought');
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
+  const kept = screen.getByRole('complementary', { name: 'Unsent discussion text' });
+  expect(within(kept).getByRole('textbox')).toHaveValue('Half a thought');
+  expect(within(kept).getByRole('textbox')).toHaveAttribute('readonly');
+  await user().click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByLabelText('Add to the shared discussion')).toHaveValue('Half a thought');
+});

@@ -120,7 +120,18 @@ function Details({
             }}
           />
         </div>
-        {null}
+        {text.trim() ? (
+          // The discussion box is not shown while the item is edited: its text stays in view.
+          <aside className="notice stack" aria-label="Unsent discussion text">
+            <p>
+              Your discussion text is kept, not sent; it is editable again when the editor closes.
+            </p>
+            <label>
+              Add to the shared discussion (not sent)
+              <textarea readOnly value={text} />
+            </label>
+          </aside>
+        ) : null}
         {feedback}
       </section>
     );
