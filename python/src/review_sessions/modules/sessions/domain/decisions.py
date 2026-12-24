@@ -84,17 +84,15 @@ class Impact(Model):
     status: Status
     choice: str | None = None
     baseline: int | None = None
-    changes: list[Change] = Field(
-        default_factory=list,
-        description=(
-            f"What changed, in cited order: at most {MAX_IMPACT_CHANGES}; read the records for"
-            " the rest."
-        ),
-    )
+    changes: list[Change] = Field(default_factory=list)
     changes_omitted: int = Field(
         default=0,
         ge=0,
-        description="How many further changes the list leaves out; the status counts them all.",
+        description=(
+            f"How many further changes ``changes`` leaves out: it lists at most"
+            f" {MAX_IMPACT_CHANGES}, in cited order; read the records for the rest. The status"
+            " counts them all."
+        ),
     )
 
 

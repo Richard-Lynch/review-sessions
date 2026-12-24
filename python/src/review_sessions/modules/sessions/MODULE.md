@@ -45,7 +45,10 @@ makes a new draft, and `replace` refuses such a change to items. Whether an earl
 be given again is a separate, looser rule: values compare as JSON values (key order ignored, `1`
 equals `1.0`, `true` is not `1`), prose up to cosmetic layout, and a change in presence counts.
 The event's `changed` names the field either way (with `updated_at`), so history shows every
-fork; impacts list only changes of meaning. `test_what_forks_and_what_asks_again` holds each row:
+fork; impacts list only changes of meaning, at most 50 per question in cited order, with the rest
+counted in `changes_omitted` (the status counts them all). That field (default 0) is the one
+addition to the impact response; no other request or response shape changed with it.
+`test_what_forks_and_what_asks_again` holds each row:
 
 | Edit to an answered item | Forks | Earlier answer |
 | --- | --- | --- |
@@ -264,6 +267,8 @@ This is not the signed handover. Schema (JSON Schema, kept current by a test):
 | one comment (feedback, private note) | 50,000 characters |
 | feedback and history page | 1 to 200 events |
 | one before/after value in a change record | 2,000 characters (the whole record is served by `get_record`) |
+| changes listed per impact | 50, in cited order; the rest are counted in `changes_omitted` |
+| quote and list markers read on one prose line | 32; a line with a further marker is compared exactly, as code is |
 | one search criterion | 200 characters |
 | workspace package | 32,000,000 bytes of compact UTF-8 JSON (the form the server exports and a client sends), on export and on import |
 | versions an import rebuilds | 64 MB of JSON in all; export refuses a session whose package could not import under it |

@@ -19,6 +19,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import islice
 from typing import Literal
 
 from pydantic import JsonValue, TypeAdapter
@@ -156,7 +157,8 @@ def _container_code(line: str) -> bool:
     """Indented code inside a quote or list item: a marker followed by five or more spaces.
 
     The scan moves a position along the line (no slice per marker), and stops after
-    ``MAX_CONTAINER_DEPTH`` markers, treating a line with more as code.
+    ``MAX_CONTAINER_DEPTH`` markers: a line with a further real marker is treated as code
+    (compared exactly), and any other line reads as it would without the cap.
     """
     position = len(line) - len(line.lstrip(" "))
     for _ in range(MAX_CONTAINER_DEPTH):
@@ -169,7 +171,9 @@ def _container_code(line: str) -> bool:
             return False  # "-x" or "**" is text, not a list item
         position = marker.end()
     deeper = _CONTAINER.match(line, position)
-    return deeper is not None and deeper.end() > position  # past the cap: compared exactly
+    if deeper is None or deeper.end() == position:
+        return False
+    return bool(deeper[2]) or deeper[1] == ">"  # a real marker past the cap: compared exactly
 
 
 def _code(line: str) -> bool:
@@ -214,7 +218,8 @@ def prose_layout(text: str) -> str:
     written, tabs included; a hard line break (two trailing spaces or a backslash) stays one.
     Only runs of spaces in other text, other trailing spaces, soft line breaks inside a plain
     paragraph and repeated blank lines outside code are normalised; blank lines after code are
-    kept exactly, since they may be inside it.
+    kept exactly, since they may be inside it. At most ``MAX_CONTAINER_DEPTH`` quote and list
+    markers are read on one line; a line with a further marker is compared exactly, as code is.
     """
     if any(marker in text for marker in FENCE_MARKERS) or _HTML_TAG.search(text):
         return text
@@ -420,6 +425,14 @@ class Comparison:
 
     def changes(self, question: str) -> list[Change]:
         """Material changes over the question and what it cites in either revision."""
+        listed, _ = self.capped(question, None)
+        return listed
+
+    def capped(self, question: str, limit: int | None) -> tuple[list[Change], int]:
+        """The first ``limit`` changes (all, for ``None``), built, and how many more there are.
+
+        Only the listed changes are built; the rest are counted from the cached diffs.
+        """
         before, after = self.before, self.after
         scope = dict.fromkeys(
             [
@@ -427,7 +440,8 @@ class Comparison:
                 *cited(after.content, question, after.records),
             ]
         )
-        return [
+        found = ((record_id, d) for record_id in scope for d in self.diff(record_id))
+        listed = [
             Change(
                 record=record_id,
                 field=name,
@@ -435,9 +449,9 @@ class Comparison:
                 after=y,
                 reason=_reason(question, record_id, name, x, y, how),
             )
-            for record_id in scope
-            for name, x, y, how in self.diff(record_id)
+            for record_id, (name, x, y, how) in islice(found, limit)
         ]
+        return listed, sum(1 for _ in found)
 
 
 def _reason(
@@ -470,12 +484,12 @@ def _impact(
     comparison = against(answer.revision)
     if comparison is None:
         return base.model_copy(update={"status": "unresolved_baseline"})
-    changes = comparison.changes(question)
+    changes, omitted = comparison.capped(question, MAX_IMPACT_CHANGES)
     return base.model_copy(
         update={
-            "status": "needs_review" if changes else "current",  # from the full list
-            "changes": changes[:MAX_IMPACT_CHANGES],
-            "changes_omitted": max(len(changes) - MAX_IMPACT_CHANGES, 0),
+            "status": "needs_review" if changes else "current",  # any change at all
+            "changes": changes,
+            "changes_omitted": omitted,
         }
     )
 

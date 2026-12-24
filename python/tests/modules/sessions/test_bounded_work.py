@@ -272,12 +272,53 @@ def slicing_scan(line: str) -> bool:
         "> " * 31 + "     code at depth 31",
         "> " * 31 + "text at depth 31",
         "> " * 32 + "text at the cap",
+        # At most 32 real markers, whatever follows: text that only looks like a marker.
+        "> " * 32 + "*a  b*",
+        "> " * 32 + "-x",
+        "> " * 32 + "**bold**",
+        "> " * 32 + "1.5 m",
+        "> " * 32 + "-      code at the cap",
+        # Tabs after a marker, as the layout sees them (expanded to the code indent).
+        ">\tquoted".expandtabs(decisions.CODE_INDENT),
+        ">\t\tcode in a quote".expandtabs(decisions.CODE_INDENT),
+        "-\t\tcode in an item".expandtabs(decisions.CODE_INDENT),
+        # Ordered markers: nine digits is a marker, ten is text.
+        "123456789. step",
+        "123456789.      code in a long-numbered item",
+        "1234567890. text",
+        "1234567890.      text, not code",
+        # A run of markers that ends the line.
+        "> > >",
+        ">",
+        "- ",
+        "> - 1. ",
+        # Mixed markers near the cap.
+        "> - " * 16 + "text",
+        "> - " * 15 + "> 1.      code at depth 32",
+        "> - " * 16 + "-x",
         "",
         "      top-level indent",
     ],
 )
 def test_ordinary_nested_lines_read_as_they_did(line: str) -> None:
+    """Every line with at most ``MAX_CONTAINER_DEPTH`` real markers reads as it did."""
     assert decisions._container_code(line) == slicing_scan(line)
+
+
+@pytest.mark.parametrize(
+    ("line", "code"),
+    [
+        ("> " * 33 + "text", True),  # a 33rd real marker: compared exactly, as code is
+        ("> - " * 16 + "> text", True),
+        ("> " * 32 + "-x", False),  # no 33rd real marker: as before
+        ("> " * 32 + "**bold**", False),
+        ("> " * 32 + "1.5 m", False),
+        ("> " * 32 + "", False),
+    ],
+)
+def test_past_the_cap_a_line_is_compared_exactly(line: str, *, code: bool) -> None:
+    """The one intended change: only a line with a 33rd real marker reads as code."""
+    assert decisions._container_code(line) is code
 
 
 @pytest.mark.parametrize("size", [100, 300])
@@ -298,3 +339,28 @@ def test_an_impacts_change_list_is_capped_and_counts_what_it_left_out(size: int)
         assert impact.changes_omitted == len(full) - len(impact.changes)
         total += len(impact.changes)
     assert total <= answered * decisions.MAX_IMPACT_CHANGES  # whatever the chain's length
+
+
+@pytest.mark.parametrize(("size", "omitted"), [(50, 0), (51, 1)])
+def test_the_impact_cap_keeps_order_and_counts_at_its_boundary(size: int, omitted: int) -> None:
+    """One question over ``size`` changed records: 50 kept in cited order, the rest counted."""
+    session = chained(size, 1)
+    one, two = session.revisions[0].content, session.revisions[1].content
+    full = decisions.compare("I0", one, two)
+    assert len(full) == size
+    (impact,) = [i for i in decisions.impacts(session).items if i.item_id == "I0"]
+    assert impact.status == "needs_review"
+    assert impact.changes == full[:50]
+    assert (len(impact.changes), impact.changes_omitted) == (50, omitted)
+
+
+def test_an_impact_builds_only_the_changes_it_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Changes past the cap are counted, not built: the work per question stays at the cap."""
+    built = counting(monkeypatch, "_reason", decisions._reason)
+    answered = 20
+    session = chained(300, answered)
+    found = decisions.impacts(session)
+    reviewed = [i for i in found.items if i.status != "unanswered"]
+    assert sum(i.changes_omitted for i in reviewed) > 0
+    assert len(built) == sum(len(i.changes) for i in reviewed)
+    assert len(built) <= answered * decisions.MAX_IMPACT_CHANGES

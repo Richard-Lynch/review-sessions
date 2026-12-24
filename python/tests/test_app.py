@@ -14,7 +14,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from fastmcp import FastMCP
-from pydantic import TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import SettingsError
 from starlette.routing import Route
 
@@ -22,6 +22,8 @@ from review_sessions import __version__, main, observability, settings
 from review_sessions.main import API_PREFIX, SERVICE, create_app
 from review_sessions.module import Module
 from review_sessions.modules.sessions.domain import models
+from review_sessions.modules.sessions.domain.decisions import Change, Impact, Status
+from review_sessions.modules.sessions.domain.models import Model
 from review_sessions.problem import RECOVERY, route_name
 from review_sessions.registry import build_modules
 from review_sessions.settings import Settings
@@ -321,3 +323,21 @@ def test_a_failure_log_names_any_route_without_raising(route: Route | None, name
     """The 500 handler names the route for every endpoint type, an app instance included."""
     request = Request({"type": "http", "route": route, "headers": [], "method": "GET"})
     assert route_name(request) == named
+
+
+def test_the_impact_response_gains_only_one_optional_field() -> None:
+    """Against main's impact shape, the response adds ``changes_omitted`` (default 0) alone."""
+
+    class Earlier(Model):  # the impact shape before the cap, copied from main
+        item_id: str
+        status: Status
+        choice: str | None = None
+        baseline: int | None = None
+        changes: list[Change] = Field(default_factory=list)
+
+    now, before = Impact.model_json_schema(), Earlier.model_json_schema()
+    added = now["properties"].pop("changes_omitted")
+    assert now["properties"] == before["properties"]
+    assert now.get("required") == before.get("required")
+    assert now["$defs"] == before["$defs"]
+    assert (added["type"], added["default"], added["minimum"]) == ("integer", 0, 0)

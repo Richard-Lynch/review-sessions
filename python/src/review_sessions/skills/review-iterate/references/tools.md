@@ -34,7 +34,7 @@ Use these when the client offers the `sessions_*` tools. [Backlog round two](../
 {"tool": "sessions_apply_action", "arguments": {"sid": "audio-guide", "action": "publish", "version": 11, "retry_key": "audio-guide-publish-2"}}
 ```
 
-**T5 · Explain the change in terms of the decision (I4).** Impacts compare each answered decision, and what it cites, with the new revision. Each change carries `before`, `after` and a plain-language `reason`. A long value is clipped and flagged `truncated`; read the whole record with `sessions_get_record`.
+**T5 · Explain the change in terms of the decision (I4).** Impacts compare each answered decision, and what it cites, with the new revision. Each change carries `before`, `after` and a plain-language `reason`. A long value is clipped and flagged `truncated`; read the whole record with `sessions_get_record`. An impact lists at most 50 changes: when its `changes_omitted` is above zero, read the cited records with `sessions_get_record` for the rest.
 
 ```json
 {"tool": "sessions_read_impacts", "arguments": {"sid": "audio-guide", "status": "needs_review"}}
