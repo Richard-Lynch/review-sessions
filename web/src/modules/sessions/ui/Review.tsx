@@ -6,6 +6,7 @@ import type { Filter } from '../domain/review.ts';
 import { cardGraph, FILTERS, isDecision, rows, view } from '../domain/review.ts';
 import { CardView } from './CardView.tsx';
 import type { Workspace } from './context.ts';
+import { DraftScope } from './DraftScope.tsx';
 import { useDraft } from './drafts.ts';
 import { Graph } from './Graph.tsx';
 import { KeptText, NOT_SENT } from './KeptText.tsx';
@@ -17,12 +18,21 @@ export function Review({ ws }: { ws: Workspace }) {
   // Text typed on a card the session no longer has stays in view, read-only, until dismissed.
   const [gone, setGone] = useState<{ label: string; text: string }[]>([]);
   useDraft(gone.length > 0);
+  // Cards holding unsent text: one the filters hide is named in a notice, never only in the
+  // leave prompt.
+  const [holding, setHolding] = useState<string[]>([]);
   const all = rows(ws.session);
   const { visible, totals } = view(all, query, chosen, selected);
   const graph = cardGraph(all);
   const decisions = all.filter(isDecision);
   const answered = decisions.filter((r) => r.status === 'current').length;
   const filtered = query !== '' || chosen.length > 0 || selected !== undefined;
+  const reset = () => {
+    setQuery('');
+    setChosen([]);
+    setSelected(undefined);
+  };
+  const unseen = all.filter((r) => !visible.includes(r) && holding.includes(r.card.id));
 
   const keptList = gone.map((g, i) => (
     <KeptText
@@ -86,15 +96,7 @@ export function Review({ ws }: { ws: Workspace }) {
                 {name} ({String(totals[name])})
               </button>
             ))}
-            <button
-              type="button"
-              disabled={!filtered}
-              onClick={() => {
-                setQuery('');
-                setChosen([]);
-                setSelected(undefined);
-              }}
-            >
+            <button type="button" disabled={!filtered} onClick={reset}>
               Reset filters
             </button>
           </div>
@@ -114,17 +116,29 @@ export function Review({ ws }: { ws: Workspace }) {
         Showing {String(visible.length)} of {String(all.length)} cards
         {selected ? ` near ${selected}` : ''}.
       </p>
+      {unseen.length > 0 && (
+        <section className="notice" aria-label="Unsent text out of view">
+          <p>
+            Unsent text is kept on {unseen.map((r) => r.card.id).join(', ')}, hidden by the filters.
+          </p>
+          <button type="button" onClick={reset}>
+            Show all cards
+          </button>
+        </section>
+      )}
       {keptList}
       {/* Hidden, not unmounted: a filtered-out card keeps its unsaved draft. */}
       {all.map((r) => (
         <div key={r.card.id} hidden={!visible.includes(r)}>
-          <CardView
-            row={r}
-            ws={ws}
-            keep={(label, text) => {
-              setGone((all) => [...all, { label, text }]);
-            }}
-          />
+          <DraftScope id={r.card.id} holding={setHolding}>
+            <CardView
+              row={r}
+              ws={ws}
+              keep={(label, text) => {
+                setGone((all) => [...all, { label, text }]);
+              }}
+            />
+          </DraftScope>
         </div>
       ))}
     </div>

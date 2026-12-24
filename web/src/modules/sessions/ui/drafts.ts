@@ -38,3 +38,18 @@ export function useDraft(typed: boolean): void {
     };
   }, [drafts, id, typed]);
 }
+
+/** A Drafts for one region: forwards every report, and tells `typed` when the region's state flips. */
+export function scopedDrafts(parent: Drafts | undefined, typed: (now: boolean) => void): Drafts {
+  const ids = new Set<string>();
+  return {
+    report(id, now) {
+      parent?.report(id, now);
+      const before = ids.size > 0;
+      if (now) ids.add(id);
+      else ids.delete(id);
+      if (before !== ids.size > 0) typed(ids.size > 0);
+    },
+    any: () => (parent ? parent.any() : ids.size > 0),
+  };
+}

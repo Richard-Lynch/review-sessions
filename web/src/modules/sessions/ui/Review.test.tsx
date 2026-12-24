@@ -1004,3 +1004,15 @@ test('an impact with nothing left out shows no omitted-changes notice', () => {
   expect(within(changed).queryByRole('status')).toBeNull();
   expect(changed).not.toHaveTextContent('not shown');
 });
+
+test('a card hidden by the filters with unsent text is named in a visible notice that shows it', async () => {
+  const { card } = show();
+  await userEvent.type(within(card('Q1')).getByLabelText('Comment on Q1'), 'Keep me');
+  await userEvent.type(screen.getByLabelText('Find a card'), 'Q2');
+  expect(screen.queryByRole('textbox', { name: 'Comment on Q1' })).toBeNull(); // out of view
+  const notice = screen.getByRole('region', { name: 'Unsent text out of view' });
+  expect(notice).toHaveTextContent('Q1');
+  await userEvent.click(within(notice).getByRole('button', { name: 'Show all cards' }));
+  expect(screen.getByRole('textbox', { name: 'Comment on Q1' })).toHaveValue('Keep me');
+  expect(screen.queryByRole('region', { name: 'Unsent text out of view' })).toBeNull();
+});

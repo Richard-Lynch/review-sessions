@@ -23,6 +23,7 @@ import { ImpactChanges } from './ImpactChanges.tsx';
 import { BacklogReport, OtherFields, RolledUp } from './ItemFields.tsx';
 import { ItemEditor } from './ItemEditor.tsx';
 import { KeptText, NO_LONGER_DRAFT } from './KeptText.tsx';
+import { DraftScope } from './DraftScope.tsx';
 import { useDraft } from './drafts.ts';
 import type { Sent } from './useWriter.ts';
 
@@ -409,6 +410,8 @@ export function Backlog({ ws }: { ws: Workspace }) {
   // unsaved discussion text and feedback drafts (comment, quote, comment edit) survive choosing
   // another item and coming back, as Review keeps a filtered-out card's draft.
   const [visited, setVisited] = useState<string[]>([]);
+  // Items holding unsent text: one not shown is named in a notice, never only in the leave prompt.
+  const [holding, setHolding] = useState<string[]>([]);
   const choose = (id: string | undefined, then?: () => void) => {
     if (editorOpen && id !== selected) {
       setHeld('Save or cancel the open edit first; it is kept until you do.');
@@ -605,12 +608,37 @@ export function Backlog({ ws }: { ws: Workspace }) {
         </div>
       )}
       {held && <p role="alert">{held}</p>}
+      {(() => {
+        const unseen = items.filter((i) => i.id !== current?.id && holding.includes(i.id));
+        return (
+          unseen.length > 0 && (
+            <section className="notice" aria-label="Unsent text out of view">
+              <p>Unsent text is kept on an item not shown now:</p>
+              <div className="actions">
+                {unseen.map((i) => (
+                  <button
+                    key={i.id}
+                    type="button"
+                    onClick={() => {
+                      choose(i.id);
+                    }}
+                  >
+                    Show {itemName(i)}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )
+        );
+      })()}
       {visited.map((id) => {
         const item = items.find((i) => i.id === id);
         return (
           item && (
             <div key={id} hidden={id !== current?.id}>
-              <Details ws={ws} item={item} run={run} send={send} onEditing={setEditorOpen} />
+              <DraftScope id={id} holding={setHolding}>
+                <Details ws={ws} item={item} run={run} send={send} onEditing={setEditorOpen} />
+              </DraftScope>
             </div>
           )
         );

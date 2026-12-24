@@ -898,3 +898,19 @@ test('keyboard focus moves into the new-item editor and back to New item on canc
   await userEvent.keyboard('{Enter}');
   expect(screen.getByRole('button', { name: 'New item' })).toHaveFocus();
 });
+
+test('an item not shown with unsent text is named in a visible notice that shows it', async () => {
+  const base = museum({ role: 'reviewer', state: 'published', revision: 1 });
+  show({
+    ...base,
+    content: { ...base.content, items: [item('i1', 'Signs'), item('i2', 'Lifts')] },
+  });
+  await choose(/· Signs/);
+  await userEvent.type(screen.getByLabelText('Comment on I1'), 'Keep me');
+  await choose(/· Lifts/);
+  expect(screen.queryByRole('textbox', { name: 'Comment on I1' })).toBeNull(); // out of view
+  const notice = screen.getByRole('region', { name: 'Unsent text out of view' });
+  await userEvent.click(within(notice).getByRole('button', { name: 'Show I1' }));
+  expect(screen.getByRole('textbox', { name: 'Comment on I1' })).toHaveValue('Keep me');
+  expect(screen.queryByRole('region', { name: 'Unsent text out of view' })).toBeNull();
+});
