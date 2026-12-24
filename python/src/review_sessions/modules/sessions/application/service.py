@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Generator
+from collections.abc import Awaitable, Generator
 from contextlib import aclosing, contextmanager
 from datetime import datetime
 from hashlib import sha256
@@ -678,6 +678,11 @@ class Service:
             return await self.receipted(actor, prior[1])
         try:
             stored = await self.repo.append(sized(session), retry, fingerprint(data), create=True)
+        except RetryKeyReusedError:
+            raced = await self.repo.receipt(session.id, retry)  # one committed meanwhile
+            if raced is None or not matches(raced[0], data):
+                raise
+            stored = raced[1]
         except StaleVersionError as error:
             # An import (a restore or a move) took this ID first: nothing was kept, and the
             # same key would derive the same ID forever, so only a new retry key can succeed.
@@ -745,9 +750,11 @@ class Service:
             bounded_notes(mine, added)
             if not added or not same_shared(current, session):
                 break
+            noted = self.note_only(actor, target, mine, added, retry, identity)
             try:
-                await self.note_only(actor, target, mine, added, retry, identity)
-                return await self.seen(current, actor)
+                return await self.settled(
+                    actor, current, retry, data, self.shown(noted, actor, current)
+                )
             except NotesChangedError:
                 if target.notes_seq is not None or attempt == NOTE_ATTEMPTS:
                     raise
@@ -767,11 +774,38 @@ class Service:
             )
         )
         notes = NoteAppend(actor.id, len(mine), added) if added else None
+        stored = self.repo.append(sized(session), retry, identity, notes=notes)
         try:
-            stored = await self.repo.append(sized(session), retry, identity, notes=notes)
+            return await self.settled(
+                actor, current, retry, data, self.shown(stored, actor, current)
+            )
         except StaleVersionError:
             await self.keep(actor, target, operation, payload, at)
-        return await self.seen(stored, actor)
+
+    async def shown(
+        self, append: Awaitable[Session | None], actor: Actor, current: Session
+    ) -> Session:
+        """What the actor sees after ``append``: its snapshot, or ``current`` if it stores none."""
+        stored = await append
+        return await self.seen(current if stored is None else stored, actor)
+
+    async def settled(
+        self, actor: Actor, current: Session, retry: str, data: JsonValue, write: Awaitable[Session]
+    ) -> Session:
+        """``write``'s result, or the replay of a matching write that committed meanwhile.
+
+        If the repository refuses ``write`` as reusing its key, what committed under that key is
+        checked with the same rule as before the append. The repository compares receipts as
+        exact strings, so a receipt stored before key order counted, committed between this
+        write's ``replay`` and its append, is only matched here.
+        """
+        try:
+            return await write
+        except RetryKeyReusedError:
+            replay = await self.replay(actor, current, retry, data)
+            if replay is None:
+                raise
+            return replay
 
     async def replay(
         self, actor: Actor, current: Session, retry: str, data: JsonValue
@@ -914,6 +948,11 @@ class Service:
                 sized(session), retry, fingerprint(data), create=True, earlier=earlier
             )
             return await self.seen(stored, actor)
+        except RetryKeyReusedError:
+            raced = await self.repo.receipt(parsed.id, retry)  # one committed meanwhile
+            if raced is None or not matches(raced[0], data):
+                raise
+            return await self.receipted(actor, raced[1])
         except StaleVersionError as error:
             msg = "Session ID collision: a session with this ID already exists"
             raise IdCollisionError(msg) from error

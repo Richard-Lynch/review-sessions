@@ -341,18 +341,3 @@ def test_the_impact_response_gains_only_one_optional_field() -> None:
     assert now.get("required") == before.get("required")
     assert now["$defs"] == before["$defs"]
     assert (added["type"], added["default"], added["minimum"]) == ("integer", 0, 0)
-
-
-def test_reading_a_stored_version_is_internal_as_documented() -> None:
-    """The module documentation lists no "read a version" operation, and no interface has one:
-    only storage reads an earlier version (an import and the owner's package use it)."""
-    sessions = Path(settings.__file__).parent / "modules" / "sessions"
-    documented = (sessions / "MODULE.md").read_text(encoding="utf-8")
-    assert "read a version" not in documented
-    assert "read internally" in documented
-    served = [
-        path.name
-        for path in sorted((sessions / "adapters").glob("*.py"))
-        if path.name != "db.py" and "at_version" in path.read_text(encoding="utf-8")
-    ]
-    assert served == []

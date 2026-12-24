@@ -7,6 +7,7 @@ resumes from a cursor; REST and MCP agree on the same session.
 import json
 import re
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 from typing import NoReturn, get_args
 
 import httpx2
@@ -23,6 +24,7 @@ from review_sessions import observability
 from review_sessions.main import create_app
 from review_sessions.module import Module
 from review_sessions.modules.review.adapters.skills import SKILLS_ROOT
+from review_sessions.modules.sessions.adapters import db as adapters_db
 from review_sessions.modules.sessions.adapters.gateway import ImportInput
 from review_sessions.modules.sessions.adapters.mcp import guarded as chain_guard
 from review_sessions.modules.sessions.application.decisions import (
@@ -33,6 +35,7 @@ from review_sessions.modules.sessions.domain.feedback import (
     FeedbackPage,
 )
 from review_sessions.modules.sessions.domain.models import Actor, Data, Page
+from review_sessions.modules.sessions.ports.inbound import Sessions
 from review_sessions.problem import RECOVERY
 from tests.conftest import USER_CONTENT, app_settings, authorization, generic_failure
 from tests.modules.sessions.conftest import (
@@ -931,3 +934,59 @@ async def test_the_list_cursor_bound_is_published_and_named_over_mcp(connect: Co
         with pytest.raises(ToolError, match="cursor") as refused:
             await ada.call_tool("sessions_list_sessions", {"cursor": MAX_CURSOR + 1})
     assert f"{MAX_CURSOR}" in str(refused.value)
+
+
+@pytest.mark.anyio
+async def test_no_route_or_tool_reads_a_stored_version(connect: Connect, app: FastAPI) -> None:
+    """The port has ``at_version``; no registered REST path or MCP tool reads a stored version.
+
+    Checked from what is registered: a path segment or parameter, or a route or tool name,
+    that names a version. It cannot catch a route under a neutral name that returns a stored
+    version through another call; the source check below covers ``at_version`` itself.
+    """
+    assert callable(getattr(Sessions, "at_version", None))
+    routes = [r for r in app.routes if isinstance(r, APIRoute)]
+    assert routes
+    versioned = re.compile(r"version", re.IGNORECASE)
+    assert [r.path for r in routes if versioned.search(r.path)] == []
+    assert [r.name for r in routes if versioned.search(r.name)] == []
+    async with connect(OWNER) as client:
+        tools = [tool.name for tool in await client.list_tools()]
+    assert tools
+    assert [name for name in tools if versioned.search(name)] == []
+    adapters = Path(adapters_db.__file__).parent
+    calling = [
+        path.name
+        for path in sorted(adapters.glob("*.py"))
+        if path.name != "db.py" and ".at_version(" in path.read_text(encoding="utf-8")
+    ]
+    assert calling == []
+    documented = (adapters.parent / "MODULE.md").read_text(encoding="utf-8")
+    assert "`at_version`" in documented
+    assert "no REST route and no MCP tool serves it" in documented
+
+
+@pytest.mark.anyio
+async def test_mcp_resends_replay_and_a_reordered_one_is_a_reused_key(connect: Connect) -> None:
+    """Over MCP as over REST: an honest resend replays; reordered free-form keys are reused."""
+    async with connect(OWNER) as ada:
+        made = await view(
+            ada,
+            "sessions_create_session",
+            {"content": guide().model_dump(mode="json"), "retry_key": "mk"},
+        )
+        data: Data = {"id": "T1", "kind": "task", "title": "x", "custom": {"a": 1, "b": 2}}
+        call: Data = {
+            "sid": made.id,
+            "version": made.version,
+            "retry_key": "order",
+            "command": {"action": "add_item", "data": data},
+        }
+        first = await view(ada, "sessions_change_session", call)
+        assert await view(ada, "sessions_change_session", call) == first
+        reordered = {**data, "custom": {"b": 2, "a": 1}}
+        with pytest.raises(ToolError, match="Retry key was used with different input"):
+            await ada.call_tool(
+                "sessions_change_session",
+                call | {"command": {"action": "add_item", "data": reordered}},
+            )

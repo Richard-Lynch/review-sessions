@@ -37,7 +37,7 @@ epics, issues and tasks, with the same history, access checks and concurrency ru
 revisions stay) → `publish` … `archive` (owners; read-only) → `reopen` (owners; a new draft with
 the history kept). Every write names the version it read and a retry key; each committed write
 appends one event (actor, time, action, changed fields per record) and one immutable snapshot,
-readable later at its exact version.
+kept at its exact version (see Access for who can read one).
 
 **Fork and impact.** While published, a session's content is exactly its live revision as
 exported: any edit an export would show differently (key order, a number's form, presence)
@@ -66,12 +66,14 @@ The actor comes only from the trusted application context, never from a body. Ro
 | Operation | owner | editor | reviewer | reader | non-member |
 | --- | --- | --- | --- | --- | --- |
 | read, list | yes | yes | yes | yes | no |
+| read a stored version (port only, see below) | yes | yes | yes | yes | no |
 | edit content and items, publish, revise | yes | yes | no | no | no |
 | archive, reopen, export a package | yes | no | no | no | no |
 | change membership | owner (see below) | no | no | no | no |
 
-An earlier version of a session is read internally (by an import and the owner's package), not
-served: no REST route or MCP tool reads a stored version.
+Reading a stored version is a use case of the inbound port (`Sessions.at_version`, for a current
+member), but no REST route and no MCP tool serves it, so no client can call it today; the owner's
+package carries every version, streamed from storage.
 
 Membership is explicit: nobody joins a session without an owner's grant, and nobody changes their
 own membership. A human owner grants any role to anyone. An agent owner (an agent that opened the
@@ -139,6 +141,13 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   same input returns the same result; other input is a `RetryKeyReusedError` (a
   `ConflictError`). Keys are stored as per-actor digests. An import whose session ID is in use is
   an `IdCollisionError`.
+- "Same input" is the input as parsed. Key order counts inside a free-form field (`custom`,
+  a project's `fields`, a form's definitions and answers) and across a whole package, which is
+  compared as sent: a package resent with its keys reordered, even at the top level, is other
+  input (before this rule it replayed). Typed input (a create's content, a feedback write, a
+  command's own fields) has no order of its own, so reordering its keys is the same request.
+  A receipt stored before key order counted is still matched by its key-sorted form, also
+  when it commits between a write's check and its append.
 - Creating and importing claim the session ID in the same transaction: a collision writes nothing.
 - A create's session ID is a version-5 UUID derived from its actor and retry key, so a retry
   returns the same session with no extra table or server secret. A package keeps its session's
@@ -219,7 +228,8 @@ older reader of it exists.
 - **Earlier versions.** `past` holds `{version, state, content}` at each public version where
   either changed (the first always, the last equal to the current state and content). Import
   restores every public version `1..n` from it, with the revisions published by then and only
-  the importer's ownership and no feedback, so `at_version` reads them after a clean import;
+  the importer's ownership and no feedback, so each is readable at its version through the port's
+`at_version` after a clean import;
   the import itself is version `n + 1`.
 - **Symmetric bounds.** Export applies import's bounds (the package's size and the size of the
   versions an import rebuilds, which grows with the square of the history): what this server

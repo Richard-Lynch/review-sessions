@@ -70,6 +70,7 @@ from review_sessions.modules.sessions.domain.models import (
     ConflictError,
     Content,
     CreateCollisionError,
+    Data,
     Entry,
     Event,
     Item,
@@ -1766,3 +1767,179 @@ async def test_a_receipt_from_before_the_change_still_refuses_different_input(
     target = await written_before_the_change(flow, repo, "old", {"b": 2, "a": 1})
     with pytest.raises(RetryKeyReusedError, match="different input"):
         await flow.service.mutate(OWNER, target, task({"b": 3, "a": 1}))
+
+
+def legacy(data: JsonValue) -> str:
+    """A receipt as stored before key order counted: bare hex over key-sorted input."""
+    return hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def as_before(repo: MemorySessions, sid: str, key: str, data: JsonValue) -> None:
+    """Rewrite the receipt under ``key`` to the form stored before this change."""
+    retry = scoped(OWNER, key)
+    _, snapshot = repo.receipts[sid, retry]
+    repo.receipts[sid, retry] = (legacy(data), snapshot)
+
+
+def hidden_once(monkeypatch: pytest.MonkeyPatch, repo: MemorySessions) -> None:
+    """The service's first receipt read sees nothing: a receipt commits between it and the
+    append, as when an earlier release writes under the same key at the same moment."""
+    real = repo.receipt
+    calls: list[None] = []
+
+    async def receipt(sid: str, retry: str) -> tuple[str, Session] | None:
+        calls.append(None)
+        return None if len(calls) == 1 else await real(sid, retry)
+
+    monkeypatch.setattr(repo, "receipt", receipt)
+
+
+async def portable(flow: Flow, sid: str) -> Data:
+    """The flow's session as a package, under a free session ID."""
+    package = await flow.service.export_package(OWNER, flow.session.id)
+    return {**package, "id": sid}
+
+
+@pytest.mark.anyio
+async def test_a_create_resent_with_typed_keys_reordered_is_the_same_request(
+    service: Service,
+) -> None:
+    """Create's input is typed throughout (no free-form field), so its identity is the parsed
+    content: a reorder of request keys is the same request and replays."""
+    content = guide().model_dump(mode="json")
+    first = await service.create(OWNER, Content.model_validate(content), "typed")
+    reordered = {key: content[key] for key in reversed(list(content))}
+    again = await service.create(OWNER, Content.model_validate(reordered), "typed")
+    assert again == first
+
+
+@pytest.mark.anyio
+async def test_a_feedback_write_resent_with_typed_keys_reordered_is_the_same_request(
+    flow: Flow,
+) -> None:
+    """A feedback write has no free-form field: its anchor's key order is not its identity."""
+    version = flow.session.version
+    anchor = {
+        "field": "body",
+        "start": 0,
+        "end": 4,
+        "quote": flow.session.content.cards[0].body[:4],
+    }
+    first = await flow.feedback(REVIEWER, key="typed", item_id="Q1", comment="x", anchor=anchor)
+    flow.session = flow.session.model_copy(update={"version": version})
+    reordered = {key: anchor[key] for key in reversed(list(anchor))}
+    again = await flow.feedback(REVIEWER, key="typed", item_id="Q1", comment="x", anchor=reordered)
+    assert again == first
+
+
+@pytest.mark.anyio
+async def test_a_package_is_its_bytes_order_so_a_reordered_resend_is_reused(flow: Flow) -> None:
+    """Import names the raw package, top-level keys included: an exact resend replays, a
+    reordered one is refused as reusing the key."""
+    package = await portable(flow, "S-copy")
+    first = await flow.service.import_package(OWNER, package, "pkg")
+    assert await flow.service.import_package(OWNER, dict(package), "pkg") == first
+    reordered = {key: package[key] for key in reversed(list(package))}
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.import_package(OWNER, reordered, "pkg")
+
+
+@pytest.mark.anyio
+async def test_a_create_receipt_from_before_the_change_replays_and_refuses(
+    service: Service, repo: MemorySessions
+) -> None:
+    content = guide()
+    first = await service.create(OWNER, content, "old")
+    as_before(repo, first.id, "old", ["create", content.model_dump(mode="json")])
+    assert await service.create(OWNER, content, "old") == first
+    changed = content.model_copy(update={"title": "Something else"})
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await service.create(OWNER, changed, "old")
+
+
+@pytest.mark.anyio
+async def test_an_import_receipt_from_before_the_change_replays_and_refuses(
+    flow: Flow, repo: MemorySessions
+) -> None:
+    package = await portable(flow, "S-old")
+    reordered = {key: package[key] for key in reversed(list(package))}
+    first = await flow.service.import_package(OWNER, reordered, "old")
+    as_before(repo, "S-old", "old", ["import", reordered])
+    assert await flow.service.import_package(OWNER, reordered, "old") == first
+    await flow.change("add_item", {"id": "T9", "kind": "task", "title": "Later"})
+    changed = await portable(flow, "S-old")  # a valid package, of a later version
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.import_package(OWNER, changed, "old")
+
+
+@pytest.mark.anyio
+async def test_a_write_racing_a_receipt_from_before_the_change_replays(
+    flow: Flow, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Write's append site: the repository refuses the bare-hex receipt, the service matches it.
+
+    In the race the resend reads the session before the earlier write commits, so its first
+    read sees the version the target names and no receipt yet.
+    """
+    before = await repo.read(flow.session.id)
+    target = await written_before_the_change(flow, repo, "race", {"b": 2, "a": 1})
+    hidden_once(monkeypatch, repo)
+    real = repo.read
+    reads: list[None] = []
+
+    async def read(sid: str) -> Session | None:
+        reads.append(None)
+        return before if len(reads) == 1 else await real(sid)
+
+    monkeypatch.setattr(repo, "read", read)
+    assert await flow.service.mutate(OWNER, target, task({"b": 2, "a": 1})) == flow.session
+
+
+@pytest.mark.anyio
+async def test_a_create_racing_a_receipt_from_before_the_change_replays(
+    service: Service, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = guide()
+    first = await service.create(OWNER, content, "race")
+    as_before(repo, first.id, "race", ["create", content.model_dump(mode="json")])
+    hidden_once(monkeypatch, repo)
+    assert await service.create(OWNER, content, "race") == first
+
+
+@pytest.mark.anyio
+async def test_an_import_racing_a_receipt_from_before_the_change_replays(
+    flow: Flow, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = await portable(flow, "S-race")
+    first = await flow.service.import_package(OWNER, package, "race")
+    as_before(repo, "S-race", "race", ["import", package])
+    hidden_once(monkeypatch, repo)
+    assert await flow.service.import_package(OWNER, package, "race") == first
+
+
+@pytest.mark.anyio
+async def test_a_note_racing_a_receipt_from_before_the_change_replays(
+    flow: Flow, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The note-only append site: a private note's earlier receipt, bare hex, still matches."""
+    fields: dict[str, object] = {"item_id": "Q1", "comment": "Mine.", "private": True}
+    version = flow.session.version
+    first = await flow.send(REVIEWER, fields, "note")
+    request = FeedbackInput.model_validate(
+        {"version": version, "retry_key": "note", "revision": len(flow.session.revisions), **fields}
+    )
+    retry = scoped(REVIEWER, "note")
+    stored = legacy([version, "feedback", request.payload()])
+    repo.note_keys[flow.session.id, REVIEWER.id, retry] = stored
+    repo.claims[flow.session.id, retry] = stored
+    real = repo.note_receipt
+    calls: list[None] = []
+
+    async def note_receipt(sid: str, author_id: str, key: str) -> str | None:
+        calls.append(None)
+        return None if len(calls) == 1 else await real(sid, author_id, key)
+
+    monkeypatch.setattr(repo, "note_receipt", note_receipt)
+    flow.session = flow.session.model_copy(update={"version": version})
+    again = await flow.send(REVIEWER, fields, "note")
+    assert again == first
