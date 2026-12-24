@@ -368,6 +368,9 @@ async def revisions_for(
         .order_by(RevisionRow.number)
     )
     rows = list(await db.scalars(query))
+    if len(rows) != count:
+        msg = f"Session {sid} is missing a revision row that version {version} counts"
+        raise RuntimeError(msg)
     shared = [row.version for row in rows if row.data.get("content") is None]
     contents = await contents_at(db, sid, [v for v in shared if v != version])
     contents[version] = content_of(doc)
@@ -388,6 +391,9 @@ async def session_at(db: AsyncSession, sid: str, version: int) -> Session | None
     row = chain.rows[version]
     events = select(EventRow.data).where(EventRow.sid == sid, EventRow.position <= row.events)
     history = list(await db.scalars(events.order_by(EventRow.position)))
+    if len(history) != row.events:
+        msg = f"Session {sid} is missing an event row that version {version} counts"
+        raise RuntimeError(msg)
     revisions = await revisions_for(db, sid, row.revisions, version, doc)
     return assembled(doc, history, revisions)
 
