@@ -300,6 +300,10 @@ test('a draft for an item that no longer blocks signing is not sent', async () =
   await user().type(within(form).getByLabelText('Scope'), 'Q1');
   await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await screen.findByText('Nothing blocks signing this revision.');
+  // The typed text stays in view, and says why it is not sent.
+  expect(screen.getByRole('region', { name: 'Not sent: Exception for Q1' })).toHaveTextContent(
+    'Q1 no longer blocks signing, so this exception is not sent.',
+  );
   await user().click(screen.getByRole('button', { name: 'Sign revision 2' }));
   // The request carries no exception for Q1 (the fake's own rules still see it, so it refuses).
   await vi.waitFor(() => {
@@ -654,6 +658,11 @@ test('a replacement whose form goes when the owner returns stays in view, and si
   expect(within(kept).getByRole('textbox')).toHaveValue(
     'Why it is acceptable now: Typed replacement\nOwner: editor',
   );
+  // Why it is not sent: the item still blocks, and the earlier exception can be approved again.
+  expect(kept).toHaveTextContent(
+    'The owner of the earlier exception for Q1 is a member again, so that exception can be approved above and this replacement is not sent.',
+  );
+  expect(kept).not.toHaveTextContent('no longer blocks signing');
   expect(screen.queryByRole('group', { name: 'Exception for Q1' })).toBeNull();
   await user().click(screen.getByRole('checkbox', { name: /owned by ada/ }));
   await user().click(screen.getByRole('button', { name: 'Sign revision 2' }));
@@ -675,7 +684,9 @@ test('an exception typed before readiness fails to reload stays in view, not sen
   api.failNext(new Error('offline'), 'readiness');
   await user().click(screen.getByRole('button', { name: 'Reload session' }));
   const kept = await screen.findByRole('region', { name: 'Not sent: Exception for Q1' });
-  expect(within(kept).getByText(/Readiness could not be loaded/)).toBeInTheDocument();
+  expect(kept).toHaveTextContent(
+    "Readiness could not be loaded, so this exception's form is hidden and it is not sent.",
+  );
   expect(within(kept).getByRole('textbox')).toHaveValue(
     'Why it is acceptable now: Typed reason\nOwner: editor',
   );
