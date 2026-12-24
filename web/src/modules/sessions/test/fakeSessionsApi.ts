@@ -294,7 +294,14 @@ export function fakeSessionsApi(...seed: Session[]): Fake {
     return questions.map((id): Impact => {
       const answer = answers.get(id);
       if (!answer)
-        return { item_id: id, status: 'unanswered', choice: null, baseline: null, changes: [] };
+        return {
+          item_id: id,
+          status: 'unanswered',
+          choice: null,
+          baseline: null,
+          changes: [],
+          changes_omitted: 0,
+        };
       const prior = seeded.get(id);
       if (prior?.baseline === answer.revision && prior.choice === answer.choice) return prior;
       const baseline = kept.revisions[answer.revision - 1];
@@ -305,6 +312,7 @@ export function fakeSessionsApi(...seed: Session[]): Fake {
         choice: answer.choice,
         baseline: answer.revision,
         changes,
+        changes_omitted: 0,
       };
     });
   }

@@ -72,7 +72,9 @@ export const impact = z.object({
   status: z.enum(IMPACT_STATUSES),
   choice: choice.nullable(),
   baseline: count.nullable(),
+  /** At most 50 changes are listed; this many more were left out (absent from older servers). */
   changes: z.array(change),
+  changes_omitted: count.default(0),
 });
 
 export const signature = z.object({
