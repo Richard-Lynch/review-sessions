@@ -848,7 +848,11 @@ export function fakeSessionsApi(...seed: Session[]): Fake {
         }
         const id = typeof pack['id'] === 'string' ? pack['id'] : `S${String(sessions.size + 1)}`;
         if (sessions.has(id))
-          throw new Refusal(409, 'Session ID collision', 'Import under a new ID.');
+          throw new Refusal(
+            409,
+            'Session ID collision',
+            'A session with this ID already exists: read it.',
+          );
         const parsed = contentSchema.safeParse(pack['content']);
         if (!parsed.success) throw invalid('Invalid package content');
         const state = typeof pack['state'] === 'string' ? pack['state'] : 'draft';
