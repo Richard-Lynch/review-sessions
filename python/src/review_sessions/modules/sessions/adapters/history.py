@@ -16,6 +16,11 @@ say where in an object a member goes, so the generator is careful where that mat
   change deeper than ``MAX_DEPTH``, are replaced too: generating and replaying a patch is linear
   in the values it compares.
 
+The operation set is a stored format: rows hold patches made of ``add``, ``remove``,
+``replace`` and ``move`` only, and migration 9b2b58cd468b carries its own frozen copy of this
+code to read and write them. The generator may change, but it must never emit any other
+operation, since a downgrade could not read it; ``apply`` must keep reading all four.
+
 ``delta`` checks the result byte for byte and returns ``None`` when it does not hold, so the caller
 stores the version whole instead: a write never fails for a patch.
 """
