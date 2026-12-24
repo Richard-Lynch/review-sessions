@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import uuid4
 
+from pydantic import JsonValue
 from sqlalchemy import Text, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -56,7 +57,7 @@ async def stored(db: AsyncSession, sid: str) -> tuple[int, int, int, int]:
             Snapshot.sid == sid, Snapshot.whole.is_(True)
         )
     )
-    return text, disk, int(checkpoints or 0), int(largest or 0)
+    return text, disk, checkpoints or 0, largest or 0
 
 
 async def run(
@@ -92,7 +93,7 @@ async def run(
     return Stored(sid, len(commands), written, text, disk, checkpoints, largest, before)
 
 
-def item(**fields: object) -> Command:
+def item(**fields: JsonValue) -> Command:
     return Command(action="add_item", data={"id": "task-1", "title": "Task", **fields})
 
 
@@ -109,7 +110,7 @@ def reorder_custom(number: int, session: Session) -> Command:
     return Command(action="patch_item", data={"id": "task-1", "custom": reordered})
 
 
-SMALL_CUSTOM = {"colour": "red", "size": 3, "tags": ["a", "b"], "ok": True}
+SMALL_CUSTOM: dict[str, JsonValue] = {"colour": "red", "size": 3, "tags": ["a", "b"], "ok": True}
 LONG_KEY = "k" * 1_000_000
 
 

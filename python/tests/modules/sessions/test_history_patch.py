@@ -90,10 +90,9 @@ def test_inserting_at_the_front_of_a_list_counts_the_shifted_elements() -> None:
 
 
 def test_a_patch_larger_than_its_value_is_a_replace() -> None:
-    old: JsonValue = {"xs": [str(n) for n in range(50)]}
-    new: JsonValue = {"xs": [str(n) for n in reversed(range(50))]}
-    patch = roundtrip(old, new)
-    assert patch == [{"op": "replace", "path": "/xs", "value": new["xs"]}]
+    xs: list[JsonValue] = [str(n) for n in reversed(range(50))]
+    patch = roundtrip({"xs": [str(n) for n in range(50)]}, {"xs": xs})
+    assert patch == [{"op": "replace", "path": "/xs", "value": xs}]
 
 
 def test_a_new_root_type_replaces_the_document() -> None:
@@ -184,9 +183,9 @@ def test_edits_under_a_long_key_stop_at_the_size_of_the_replacement() -> None:
 
 
 def test_list_edits_that_move_more_than_the_list_holds_replace_it() -> None:
-    old: JsonValue = {"xs": list(range(1_000))}
-    new: JsonValue = {"xs": [*range(10), *range(20, 1_000)]}  # ten removed, 980 moved each
-    assert roundtrip(old, new) == [{"op": "replace", "path": "/xs", "value": new["xs"]}]
+    xs: list[JsonValue] = [*range(10), *range(20, 1_000)]  # ten removed, 980 moved each
+    patch = roundtrip({"xs": list(range(1_000))}, {"xs": xs})
+    assert patch == [{"op": "replace", "path": "/xs", "value": xs}]
 
 
 def test_a_change_deeper_than_the_limit_is_replaced_at_the_limit() -> None:

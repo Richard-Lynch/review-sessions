@@ -36,7 +36,7 @@ def encoded(value: JsonValue) -> str:
 
 def patch_bytes(patch: Patch) -> int:
     """The encoded size of ``patch``, its paths included (the text is ASCII: one byte a char)."""
-    return len(encoded(patch))
+    return len(json.dumps(patch))  # as ``encoded`` would: a patch is a list of objects
 
 
 def same(left: JsonValue, right: JsonValue) -> bool:
