@@ -886,3 +886,40 @@ test('Stay keeps a held create: its answer then opens the made session', async (
   expect(await screen.findByRole('heading', { level: 2, name: 'Held title' })).toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Connect' })).toBeNull();
 });
+
+test('a list refresh after a failed open that answers after Next page does not put the earlier page back', async () => {
+  const api = fakeSessionsApi(
+    museum(),
+    museum({ id: 'G2', title: 'Shop guide' }),
+    museum({ id: 'G3', title: 'Cafe guide' }),
+  );
+  await index(api);
+  const first = screen.getAllByRole('link').map((a) => a.textContent);
+  api.failNext(new Refusal(500, 'Unexpected error. Error id: 7c1e', 'Try again.'), 'read');
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const list = api.list.bind(api);
+  api.list = async (...args) => {
+    api.list = list;
+    await held;
+    return list(...args);
+  };
+  await user().click(screen.getByRole('link', { name: 'Visitor guide' }));
+  await screen.findByText(/Not loaded: Unexpected error/);
+  await user().click(screen.getByRole('button', { name: 'Next page' }));
+  await screen.findByRole('button', { name: 'Previous page', hidden: false });
+  await vi.waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+  });
+  const second = screen.getAllByRole('link').map((a) => a.textContent);
+  await act(async () => {
+    release();
+    await held;
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  // Still the page the reader moved to.
+  expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(second);
+  expect(second).not.toEqual(first);
+});

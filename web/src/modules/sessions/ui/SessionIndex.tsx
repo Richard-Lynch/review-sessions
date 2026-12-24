@@ -92,8 +92,11 @@ export function SessionIndex({
   // the page's notice of that failure before the reader has read it.
   const quietly = useRef(false);
   useEffect(() => {
+    // Only the latest page asked for is shown: an earlier read that answers later is dropped.
+    let live = true;
     const load = async () => {
       const page = await api.list(asked.cursor);
+      if (!live) return;
       setList(page);
       setShown({ cursor: asked.cursor, pages: asked.pages });
     };
@@ -107,8 +110,11 @@ export function SessionIndex({
           )
         : writer.read(load)
     ).then((ok) => {
-      setFailed(!ok);
+      if (live) setFailed(!ok);
     });
+    return () => {
+      live = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `writer` is a new object each render; read again only for a new page or a retry
   }, [api, asked]);
 
