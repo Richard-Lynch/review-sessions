@@ -426,3 +426,95 @@ def test_every_rest_retry_key_says_a_retry_resends_the_committed_input(
     found = retry_key_descriptions(client.get("/openapi.json").json()["components"]["schemas"])
     assert found
     assert set(found) == {RETRY_KEY}
+
+
+# Option O1 (failing until it is implemented): the same sequences replay.
+
+
+async def test_o1_an_add_item_without_an_id_resent_reordered_replays(connect: Connect) -> None:
+    """R1 inverted: one item, and the resend returns the first result."""
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        version = await agent.start("o1-c1")
+        first = await agent.change(
+            version, "k", {"action": "add_item", "data": {"kind": "task", "title": "Buy"}}
+        )
+        again = await agent.change(
+            version, "k", {"action": "add_item", "data": {"title": "Buy", "kind": "task"}}
+        )
+        assert agent.answers[-1] == "ok"
+        assert again == first
+        assert [i["title"] for i in await agent.items()] == ["Buy"]
+
+
+def test_o1_an_import_resent_reordered_replays(client: TestClient) -> None:
+    """R4 inverted: one session, and the resend returns the first result."""
+    body = {"content": guide().model_dump(mode="json"), "retry_key": "o1-c2-create"}
+    sid = client.post(API, json=body, headers=ADA).json()["id"]
+    package = client.get(f"{API}/{sid}/package", headers=ADA).json() | {"id": "O1-copy-0001"}
+    first = client.post(f"{API}/import", json={"package": package, "retry_key": "k"}, headers=ADA)
+    again = {key: package[key] for key in reversed(list(package))}
+    resent = client.post(f"{API}/import", json={"package": again, "retry_key": "k"}, headers=ADA)
+    assert (resent.status_code, resent.json()) == (200, first.json())
+    listed = client.get(API, headers=ADA).json()["sessions"]
+    assert [s["id"] for s in listed if s["id"].startswith("O1-")] == ["O1-copy-0001"]
+
+
+@pytest.mark.parametrize("first_null", [True, False])
+async def test_o1_a_link_with_and_without_an_explicit_null_is_one_request(
+    connect: Connect, first_null: bool
+) -> None:
+    """R6 inverted: a defaulted field sent as null is the field left out; linked once."""
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        version = await agent.two_items(await agent.start("o1-i3"))
+        link: Data = {"id": "A", "relation": "related", "target": "B"}
+        nulled: Data = {**link, "position": None}
+        first = await agent.change(
+            version, "k", {"action": "link", "data": nulled if first_null else link}
+        )
+        again = await agent.change(
+            version, "k", {"action": "link", "data": link if first_null else nulled}
+        )
+        assert agent.answers[-1] == "ok"
+        assert again == first
+        related = [i.get("related") for i in await agent.items() if i["id"] == "A"]
+        assert related == [["B"]]
+
+
+async def test_o1_a_task_toggle_with_and_without_a_null_line_is_one_request(
+    connect: Connect,
+) -> None:
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        version = await agent.start("o1-toggle")
+        item: Data = {"id": "T1", "kind": "task", "title": "T", "body": "- [ ] a"}
+        added = await agent.change(version, "add", {"action": "add_item", "data": item})
+        version = int(str(added["version"]))
+        toggle: Data = {"id": "T1", "index": 0}
+        first = await agent.change(version, "k", {"action": "toggle_task", "data": toggle})
+        again = await agent.change(
+            version, "k", {"action": "toggle_task", "data": {**toggle, "line": None}}
+        )
+        assert agent.answers[-1] == "ok"
+        assert again == first
+        assert [i["body"] for i in await agent.items()] == ["- [x] a"]
+
+
+async def test_o1_a_member_role_null_is_not_a_missing_role(connect: Connect) -> None:
+    """Guard: ``role`` is required, and null removes the member; leaving it out is refused."""
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        version = await agent.start("o1-member")
+        made = await agent.change(
+            version, "add", {"action": "member", "data": {"id": "cleo.reviewer", "role": "reader"}}
+        )
+        version = int(str(made["version"]))
+        removed = await agent.change(
+            version, "k", {"action": "member", "data": {"id": "cleo.reviewer", "role": None}}
+        )
+        assert removed
+        assert (
+            await agent.change(version, "k", {"action": "member", "data": {"id": "cleo.reviewer"}})
+            == {}
+        )

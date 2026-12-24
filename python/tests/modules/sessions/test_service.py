@@ -2208,3 +2208,151 @@ async def test_a_feedback_write_with_an_explicit_null_is_the_same_request(flow: 
     flow.session = flow.session.model_copy(update={"version": version})
     again = await flow.feedback(REVIEWER, key="nulls", item_id="Q1", comment="x", choice=None)
     assert again == first
+
+
+# Option O1 of https://github.com/Richard-Lynch/review-sessions/issues/37 (failing until it is
+# implemented): an item command's own keys and a package's typed structure are compared by
+# content; free-form values stay compared as sent; receipts already stored keep their form.
+
+
+def add(data: dict[str, JsonValue]) -> Command:
+    return Command.model_validate({"action": "add_item", "data": data})
+
+
+def v2(target: Target, command: Command) -> str:
+    """A receipt as written from pull request 36 on: the input as sent, key order kept."""
+    data = [target.version, "change", command.model_dump(mode="json")]
+    return "v2:" + hashlib.sha256(json.dumps(data, allow_nan=False).encode()).hexdigest()
+
+
+@pytest.mark.anyio
+async def test_o1_an_add_item_resent_with_its_own_keys_reordered_replays(flow: Flow) -> None:
+    target = flow.target("o1-add")
+    first = await flow.service.mutate(OWNER, target, add({"kind": "task", "title": "Buy"}))
+    again = await flow.service.mutate(OWNER, target, add({"title": "Buy", "kind": "task"}))
+    assert again == first
+
+
+@pytest.mark.anyio
+async def test_o1_a_patch_item_resent_with_its_own_keys_reordered_replays(flow: Flow) -> None:
+    await flow.change("add_item", {"id": "T1", "kind": "task", "title": "x"})
+    target = flow.target("o1-patch")
+    patch = Command.model_validate(
+        {"action": "patch_item", "data": {"id": "T1", "title": "Sell", "body": "B"}}
+    )
+    swapped = Command.model_validate(
+        {"action": "patch_item", "data": {"body": "B", "title": "Sell", "id": "T1"}}
+    )
+    first = await flow.service.mutate(OWNER, target, patch)
+    assert await flow.service.mutate(OWNER, target, swapped) == first
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "resent",
+    [
+        {"title": "x", "kind": "task", "id": "T1", "custom": {"b": 2, "a": 1}},  # free-form order
+        {"id": "T1", "kind": "task", "title": "x", "custom": {"a": 1.0, "b": 2}},  # 1 vs 1.0
+        {"id": "T1", "kind": "task", "title": "y", "custom": {"a": 1, "b": 2}},  # a value
+        {"id": "T1", "kind": "task", "custom": {"a": 1, "b": 2}},  # a field left out
+    ],
+    ids=["custom-reordered", "number-form", "title", "missing-field"],
+)
+async def test_o1_what_truly_differs_inside_an_item_command_is_still_refused(
+    flow: Flow, resent: dict[str, JsonValue]
+) -> None:
+    target = flow.target("o1-differs")
+    await flow.service.mutate(
+        OWNER, target, add({"id": "T1", "kind": "task", "title": "x", "custom": {"a": 1, "b": 2}})
+    )
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(OWNER, target, add(resent))
+
+
+@pytest.mark.anyio
+async def test_o1_the_version_still_counts(flow: Flow) -> None:
+    target = flow.target("o1-version")
+    await flow.service.mutate(OWNER, target, add({"kind": "task", "title": "Buy"}))
+    later = target.model_copy(update={"version": target.version + 1})
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(OWNER, later, add({"title": "Buy", "kind": "task"}))
+
+
+@pytest.mark.anyio
+async def test_o1_a_new_receipt_is_written_in_the_canonical_form(
+    flow: Flow, repo: MemorySessions
+) -> None:
+    await flow.service.mutate(OWNER, flow.target("o1-form"), add({"kind": "task", "title": "x"}))
+    stored, _ = repo.receipts[flow.session.id, scoped(OWNER, "o1-form")]
+    assert stored.startswith("v3:")
+
+
+@pytest.mark.anyio
+async def test_o1_a_receipt_from_before_o1_replays_the_same_request_and_refuses_a_reorder(
+    flow: Flow, repo: MemorySessions
+) -> None:
+    """A2 as behaviour: a v2 receipt holds only a hash of the input as sent, so the same request
+    replays and the reordered one stays refused, with the reused-key recovery text."""
+    target = flow.target("o1-old")
+    sent = add({"kind": "task", "title": "Buy"})
+    first = await flow.service.mutate(OWNER, target, sent)
+    retry = scoped(OWNER, "o1-old")
+    _, snapshot = repo.receipts[flow.session.id, retry]
+    repo.receipts[flow.session.id, retry] = (v2(target, sent), snapshot)
+    assert await flow.service.mutate(OWNER, target, sent) == first
+    with pytest.raises(RetryKeyReusedError, match="different input") as refused:
+        await flow.service.mutate(OWNER, target, add({"title": "Buy", "kind": "task"}))
+    text = recovery_text(refused.value)
+    assert text is not None
+    assert text.startswith("A write under this retry key already committed: find out")
+
+
+@pytest.mark.anyio
+async def test_o1_a_bare_hex_receipt_still_replays_a_reorder(
+    flow: Flow, repo: MemorySessions
+) -> None:
+    """Before pull request 36 a receipt was order-blind at every depth; it stays so."""
+    target = await written_before_the_change(flow, repo, "o1-hex", {"b": 2, "a": 1})
+    again = Command.model_validate(
+        {
+            "action": "add_item",
+            "data": {"title": "x", "kind": "task", "id": "T1", "custom": {"a": 1, "b": 2}},
+        }
+    )
+    assert await flow.service.mutate(OWNER, target, again) == flow.session
+
+
+@pytest.mark.anyio
+async def test_o1_an_import_resent_with_its_top_level_keys_reordered_replays(
+    flow: Flow,
+) -> None:
+    package = await portable(flow, "o1-import")
+    first = await flow.service.import_package(OWNER, package, "o1-import")
+    reordered = {key: package[key] for key in reversed(list(package))}
+    assert await flow.service.import_package(OWNER, reordered, "o1-import") == first
+
+
+def swapped(value: JsonValue) -> JsonValue:
+    """``value`` with every ``{"a": 1, "b": 2}`` written ``{"b": 2, "a": 1}``, wherever it is,
+    so a package stays consistent and only that free-form order differs."""
+    if isinstance(value, dict):
+        if value == {"a": 1, "b": 2}:
+            return {"b": 2, "a": 1}
+        return {key: swapped(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [swapped(item) for item in value]
+    return value
+
+
+@pytest.mark.anyio
+async def test_o1_a_free_form_reorder_inside_a_package_is_still_refused(flow: Flow) -> None:
+    await flow.change(
+        "add_item", {"id": "T1", "kind": "task", "title": "x", "custom": {"a": 1, "b": 2}}
+    )
+    package = await portable(flow, "o1-free")
+    await flow.service.import_package(OWNER, package, "o1-free")
+    resent = swapped(package)
+    assert isinstance(resent, dict)
+    assert json.dumps(resent) != json.dumps(package)  # only the free-form order differs
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.import_package(OWNER, resent, "o1-free")
