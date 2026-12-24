@@ -3,7 +3,9 @@
 Seeded by template-core: yours.
 """
 
+import ast
 import json
+from pathlib import Path
 
 import pytest
 import structlog
@@ -12,13 +14,14 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from fastmcp import FastMCP
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from pydantic_settings import SettingsError
 from starlette.routing import Route
 
-from review_sessions import __version__, main, observability
+from review_sessions import __version__, main, observability, settings
 from review_sessions.main import API_PREFIX, SERVICE, create_app
 from review_sessions.module import Module
+from review_sessions.modules.sessions.domain import models
 from review_sessions.problem import RECOVERY, route_name
 from review_sessions.registry import build_modules
 from review_sessions.settings import Settings
@@ -121,6 +124,57 @@ def test_startup_refuses_an_actor_id_the_domain_refuses_and_names_the_setting(
         create_app()
     assert "actor_tokens" in str(failed.value)
     assert "test-token-long-enough-1" not in str(failed.value)
+
+
+def test_settings_import_no_module() -> None:
+    """The settings are the composition root's: they never reach into a module's internals."""
+    tree = ast.parse(Path(settings.__file__).read_text(encoding="utf-8"))
+    imported = {
+        node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+    } | {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    assert not {name for name in imported if name.startswith("review_sessions.modules")}
+
+
+@pytest.mark.parametrize(
+    "actor_id",
+    [
+        "ada",
+        "drafting-agent",
+        "a.b",
+        ".",
+        "..",
+        "...",
+        "a b",
+        "a/b",
+        "a\x01b",
+        "a\x7fb",
+        "é",
+        "x" * 129,
+    ],
+)
+def test_the_settings_actor_id_rule_is_the_domains(actor_id: str) -> None:
+    """Copied, not imported: the settings rule and the domain's accept exactly the same ids."""
+    assert settings.ACTOR_ID == models.IDENTIFIER
+    assert settings.MAX_ACTOR_ID == models.MAX_IDENTIFIER
+    assert settings.DOT_SEGMENTS == models.DOTS
+    domain = TypeAdapter(models.Identifier)
+    try:
+        domain.validate_python(actor_id)
+    except ValidationError:
+        allowed = False
+    else:
+        allowed = True
+    try:
+        settings.TokenActor(id=actor_id, kind="human")
+    except ValidationError:
+        assert not allowed
+    else:
+        assert allowed
 
 
 def test_tokens_never_appear_in_the_settings_repr() -> None:

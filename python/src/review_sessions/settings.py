@@ -9,8 +9,11 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from review_sessions.modules.sessions.domain.models import Identifier
-
+# The sessions domain's identifier rule (domain/models.py IDENTIFIER, MAX_IDENTIFIER and DOTS),
+# copied so settings imports no module: a test holds the two equal.
+ACTOR_ID = r"^[^\s\x00-\x1f\x7f/?#%\\]+$"
+MAX_ACTOR_ID = 128
+DOT_SEGMENTS = frozenset({".", ".."})
 TOKEN_SHAPE = re.compile(r"[A-Za-z0-9._~+/=-]{16,512}")
 
 
@@ -19,8 +22,17 @@ class TokenActor(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    id: Identifier  # the domain's own rule, so a bad entry fails here, naming the setting
+    # The domain's rule, so a bad entry fails here, naming the setting.
+    id: str = Field(min_length=1, max_length=MAX_ACTOR_ID, pattern=ACTOR_ID)
     kind: Literal["human", "agent"]
+
+    @field_validator("id")
+    @classmethod
+    def _not_a_dot_segment(cls, value: str) -> str:
+        if value in DOT_SEGMENTS:
+            msg = "An identifier cannot be . or .."
+            raise ValueError(msg)
+        return value
 
 
 class ActorToken(TokenActor):
