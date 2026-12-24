@@ -842,3 +842,24 @@ test('a discussion entry says which published revision it was posted on', async 
     'editor (human) · 2026-01-02On',
   );
 });
+
+test('the item editor takes the full width when there is no feedback panel beside it', async () => {
+  const base = museum({ role: 'owner', state: 'draft', revision: 0 });
+  show({ ...base, content: { ...base.content, items: [item('i1', 'Signs')] } });
+  await choose(/· Signs/);
+  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  const region = screen.getByRole('region', { name: 'Item I1' });
+  expect(within(region).queryByRole('complementary', { name: 'Feedback on I1' })).toBeNull();
+  // One column: the editor is not laid out beside an empty second column.
+  expect(region).toHaveClass('single');
+});
+
+test('the item editor keeps the feedback panel beside it once there is one', async () => {
+  const base = museum({ role: 'owner', state: 'draft', revision: 1 });
+  show({ ...base, content: { ...base.content, items: [item('i1', 'Signs')] } });
+  await choose(/· Signs/);
+  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  const region = screen.getByRole('region', { name: 'Item I1' });
+  expect(within(region).getByRole('complementary', { name: 'Feedback on I1' })).toBeInTheDocument();
+  expect(region).not.toHaveClass('single');
+});

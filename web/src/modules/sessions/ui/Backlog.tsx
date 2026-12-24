@@ -89,8 +89,13 @@ function Details({
   if (editing) {
     // The same root and child positions as the view below, so the feedback panel (and any text
     // typed or kept in it) stays mounted while the item is edited.
+    // With no feedback panel (revision 0) the editor takes the whole row: a class change, so the
+    // root stays the same element.
     return (
-      <section className="group" aria-label={`Item ${itemName(item)}`}>
+      <section
+        className={feedback ? 'group' : 'group single'}
+        aria-label={`Item ${itemName(item)}`}
+      >
         <ItemEditor
           item={item}
           frozen={draft ? undefined : NO_LONGER_DRAFT}

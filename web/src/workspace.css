@@ -205,6 +205,9 @@ aside {
   gap: 0.8rem;
   margin-top: 1rem;
 }
+.group.single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
