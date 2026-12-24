@@ -27,10 +27,12 @@ from review_sessions.modules.sessions.adapters.db import (
     MemberRow,
     NoteRow,
     RetryClaim,
+    RevisionRow,
     SessionRow,
     Snapshot,
     Split,
     SqlSessions,
+    contents_at,
     lists_digests,
     session_at,
 )
@@ -537,7 +539,7 @@ async def test_a_changed_earlier_event_is_refused_whatever_model_encoded_it(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("lost", ["a middle version", "an event"])
+@pytest.mark.parametrize("lost", ["a middle version", "an event", "a revision"])
 async def test_a_missing_row_is_an_error_never_a_shorter_stream(
     db_sessions: async_sessionmaker[AsyncSession], lost: str
 ) -> None:
@@ -550,15 +552,34 @@ async def test_a_missing_row_is_an_error_never_a_shorter_stream(
             await db.execute(
                 delete(Snapshot).where(Snapshot.sid == "s", Snapshot.version == middle)
             )
-        else:
+        elif lost == "an event":
             await db.execute(
                 delete(EventRow).where(EventRow.sid == "s", EventRow.position == middle)
             )
+        else:
+            await db.execute(
+                delete(RevisionRow).where(RevisionRow.sid == "s", RevisionRow.number == 1)
+            )
     with pytest.raises(RuntimeError, match=r"missing|shorter"):
         _ = [stored async for stored in repo.versions("s")]
+    if lost != "a middle version":  # a version read alone, too (Y6)
+        with pytest.raises(RuntimeError, match="missing"):
+            await repo.at_version("s", versions[-1].version)
     if lost == "a middle version":
         with pytest.raises(RuntimeError, match="missing"):
             _ = [stage async for stage in repo.stages("s")]
+
+
+@pytest.mark.integration
+async def test_a_revision_whose_version_is_lost_is_an_error(
+    db_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """A shared revision's content is read from its version: none stored is an error (Y6)."""
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    async with db_sessions() as db:
+        with pytest.raises(RuntimeError, match="no stored version"):
+            await contents_at(db, "s", [versions[-1].version + 1])
 
 
 @pytest.mark.integration

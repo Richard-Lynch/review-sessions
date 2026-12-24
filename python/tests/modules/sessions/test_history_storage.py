@@ -9,10 +9,13 @@ The constants hold each workload's measured ratio with room to spare; the measur
 100, 1,000 and 5,000 writes are reported on https://github.com/Richard-Lynch/review-sessions/issues/18.
 """
 
+import json
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 import pytest
+from pydantic import JsonValue
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -34,14 +37,18 @@ from tests.modules.sessions.workloads import (
     Step,
     adopt_twenty,
     adopting,
+    bound,
     discuss,
     distant_swaps,
     front_of_a_long_list,
     item,
+    least,
     long_bodies,
     many_items,
     mid_list,
+    operation,
     pooled,
+    reference,
     remove_and_readd,
     reorder_custom,
     reparent,
@@ -116,6 +123,12 @@ MARGINAL: dict[str, float] = {
 }
 
 
+# The one workload whose writes shift a long list (inserts at its front), so that the shift
+# budget forces a checkpoint (A2.2): measured, it has one, and every other workload none. Any
+# other that has one fails, so the bound's shift term cannot hide a generator's own shifts.
+SHIFTING = {"the front of a long list"}
+
+
 @pytest.mark.parametrize("name", list(WORKLOADS))
 async def test_storage_grows_with_what_is_written_and_reads_back_exactly(
     database: Database, name: str
@@ -133,6 +146,13 @@ async def test_storage_grows_with_what_is_written_and_reads_back_exactly(
         ]
         assert max(blocks) <= MARGINAL[name], blocks
         assert blocks[1] <= 1.25 * blocks[0], blocks
+    first, half = len(setup) + 2, writes // 2  # Y5: every workload, checkpoints included
+    amortised = [
+        result.amortised(first, first + half - 1),
+        result.amortised(first + half, first + 2 * half - 1),
+    ]
+    assert amortised[1] <= 1.25 * amortised[0], amortised
+    assert name in SHIFTING or "shift" not in result.causes, result.causes
     assert result.text <= ratio * result.written, result
     assert "fallback" not in result.causes, result  # every version has an exact patch
     assert result.documents <= result.bound, result  # A2.3
@@ -143,3 +163,29 @@ async def test_storage_grows_with_what_is_written_and_reads_back_exactly(
         assert read.model_dump_json() == expected
     streamed = [session.model_dump_json() async for session in repo.versions(result.sid)]
     assert streamed[1:] == kept
+
+
+def listwise(old: JsonValue, new: JsonValue, path: str = "") -> int:
+    """A generator that edits objects as ``least`` does but replaces any changed list whole."""
+    if json.dumps(old) == json.dumps(new):
+        return 0
+    if isinstance(old, dict) and isinstance(new, dict) and list(old) == list(new):
+        return sum(listwise(old[key], new[key], f"{path}/{key}") for key in new)
+    return operation("replace", path, new)
+
+
+async def test_the_bound_fails_a_generator_that_stores_more_than_the_change() -> None:
+    """A2.3 is measured from the documents alone, so it catches the generators it is for (Y2).
+
+    Over 200 discussion writes: storing every version whole, and replacing the whole discussion
+    list on each append, both pass it many times over; what the changes need stays within it.
+    """
+    docs = await reference(200, discuss, [item()])
+    limit = bound(docs)
+    first = len(json.dumps(docs[0]))
+    every_version_whole = sum(len(json.dumps(doc)) for doc in docs)
+    whole_lists = first + sum(listwise(old, new) for old, new in pairwise(docs))
+    changes = first + sum(least(old, new) for old, new in pairwise(docs))
+    assert changes <= limit
+    assert every_version_whole > 2 * limit, (every_version_whole, limit)
+    assert whole_lists > 2 * limit, (whole_lists, limit)

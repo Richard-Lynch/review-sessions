@@ -7,6 +7,7 @@ the writes sent (each command as JSON) against the bytes the session's rows hold
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from uuid import uuid4
 
 from pydantic import JsonValue
@@ -47,7 +48,7 @@ class Stored:
     causes: dict[str, int]  # how many versions are stored whole, by why, as counted here
     shift_checkpoints: int  # the bytes of the checkpoints the shift budget forced (A2.2)
     # Measured on the reference's versions alone, never on the generator or the rows: per
-    # version, a replace of the smallest subtree holding every change; and the largest document.
+    # version, what its changed members need (``least``); and the largest document.
     smallest: int
     widest: int
     # The bytes each command sent; each version's document row, and its event and revision rows;
@@ -75,6 +76,27 @@ class Stored:
             for version in range(first, last + 1)
         )
         return held / sum(self.sent[first - 2 : last - 1])
+
+    def amortised(self, first: int, last: int) -> float:
+        """``per_write`` with each checkpoint's document spread over the chain it closes (Y5).
+
+        A checkpoint at version ``c`` after one at ``p`` adds ``1 / (c - p)`` of its document to
+        each of versions ``p + 1`` to ``c``; versions after the last checkpoint, whose chain is
+        still open, take the share of the last chain closed. So every block pays for its
+        checkpoints at the rate it incurs them, wherever they happen to fall.
+        """
+        share = [0.0] * len(self.whole)
+        previous, rate = 1, 0.0
+        for version in range(2, len(self.whole) + 1):
+            if self.whole[version - 1]:
+                rate = self.rows[version - 1] / (version - previous)
+                for earlier in range(previous + 1, version + 1):
+                    share[earlier - 1] = rate
+                previous = version
+        for version in range(previous + 1, len(self.whole) + 1):
+            share[version - 1] = rate
+        held = sum(share[version - 1] for version in range(first, last + 1))
+        return self.per_write(first, last) + held / sum(self.sent[first - 2 : last - 1])
 
 
 async def stored(db: AsyncSession, sid: str) -> tuple[int, int, int, int]:
@@ -110,29 +132,80 @@ class Accounting:
     whole: tuple[bool, ...]
 
 
-def least(old: JsonValue, new: JsonValue, path: str = "") -> dict[str, JsonValue]:
-    """A replace of the smallest subtree of ``new`` that holds every difference from ``old``.
+def operation(op: str, path: str, value: JsonValue = None) -> int:
+    """The bytes of one RFC 6902 operation in a stored patch, its separator included."""
+    written: dict[str, JsonValue] = {"op": op, "path": path}
+    if op != "remove":
+        written["value"] = value
+    return len(json.dumps(written)) + 2
 
-    What any generator's patch costs at most, whatever it does inside that subtree: it is
-    found here by descending while exactly one member or element differs, by written form.
+
+def pointer(path: str, token: str | int) -> str:
+    return f"{path}/{str(token).replace('~', '~0').replace('/', '~1')}"
+
+
+def least(old: JsonValue, new: JsonValue, path: str = "") -> int:
+    """What an exact patch from ``old`` to ``new`` needs at most, per member that changed (Y2).
+
+    Measured on the documents alone, never on a generator: an object whose shared keys kept
+    their order costs its changed members, each counted the same way (so the session's
+    ``version`` costs its own replace, not the document's), plus its added and removed keys; a
+    list costs only what lies past its common prefix and suffix, element by element where the
+    middle kept its length and as adds and removes where it did not. Anything else, and any
+    value whose edits would cost more than replacing it, costs its replacement.
     """
-    while True:
-        if isinstance(old, dict) and isinstance(new, dict) and list(old) == list(new):
-            keys = [key for key in new if json.dumps(old[key]) != json.dumps(new[key])]
-            if len(keys) == 1:
-                token = keys[0].replace("~", "~0").replace("/", "~1")
-                old, new, path = old[keys[0]], new[keys[0]], f"{path}/{token}"
-                continue
-        elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
-            places = [
-                n
-                for n, (a, b) in enumerate(zip(old, new, strict=True))
-                if json.dumps(a) != json.dumps(b)
-            ]
-            if len(places) == 1:
-                old, new, path = old[places[0]], new[places[0]], f"{path}/{places[0]}"
-                continue
-        return {"op": "replace", "path": path, "value": new}
+    if json.dumps(old) == json.dumps(new):
+        return 0
+    whole = operation("replace", path, new)
+    edits = whole
+    if isinstance(old, dict) and isinstance(new, dict):
+        kept = [key for key in old if key in new]
+        added = [key for key in new if key not in old]
+        if [key for key in new if key in old] == kept and list(new) == [*kept, *added]:
+            edits = sum(least(old[key], new[key], pointer(path, key)) for key in kept)
+            edits += sum(operation("add", pointer(path, key), new[key]) for key in added)
+            edits += sum(operation("remove", pointer(path, key)) for key in old if key not in new)
+    elif isinstance(old, list) and isinstance(new, list):
+        shortest = min(len(old), len(new))
+        start = 0
+        while start < shortest and json.dumps(old[start]) == json.dumps(new[start]):
+            start += 1
+        end = 0
+        while end < shortest - start and json.dumps(old[-1 - end]) == json.dumps(new[-1 - end]):
+            end += 1
+        was, now = old[start : len(old) - end], new[start : len(new) - end]
+        if len(was) == len(now):
+            pairs = enumerate(zip(was, now, strict=True), start)
+            edits = sum(least(a, b, pointer(path, n)) for n, (a, b) in pairs)
+        else:
+            edits = sum(operation("remove", pointer(path, start)) for _ in was)
+            edits += sum(
+                operation("add", pointer(path, start + n), value) for n, value in enumerate(now)
+            )
+    return min(edits, whole)
+
+
+async def reference(
+    writes: int, step: Step, setup: Sequence[Command] = ()
+) -> list[dict[str, JsonValue]]:
+    """Each version's stored document (history and revisions apart), from the reference alone."""
+    memory = MemorySessions()
+    service = Service(repo=memory, clock=TickingClock())
+    session = await service.create(OWNER, question(), f"create-{uuid4()}")
+    docs = [Split.of(await held(memory, session.id)).doc]
+    for number, planned in enumerate([*setup, *(None for _ in range(writes))]):
+        command = planned or step(number - len(setup), session)
+        target = Target(sid=session.id, version=session.version, retry_key=f"w{number}")
+        session = await service.mutate(OWNER, target, command)
+        docs.append(Split.of(await held(memory, session.id)).doc)
+    return docs
+
+
+def bound(docs: Sequence[JsonValue], shift_checkpoints: int = 0) -> int:
+    """A2.3 over a run's documents: twice what the changes need, one whole version, and the
+    checkpoints the shift budget forced."""
+    changes = sum(least(old, new) for old, new in pairwise(docs))
+    return 2 * changes + max(len(json.dumps(doc)) for doc in docs) + shift_checkpoints
 
 
 async def by_version(db: AsyncSession, sid: str, last: int) -> tuple[tuple[int, ...], ...]:
@@ -238,7 +311,7 @@ async def accounted(db: AsyncSession, sid: str, versions: Sequence[Session]) -> 
             assert json.dumps(rebuilt) == text, f"version {row.version}: the patch is not exact"
             added = len(json.dumps(generated))
             patches += added
-            smallest += len(json.dumps([least(previous, doc)]))
+            smallest += least(previous, doc)
             by_bytes = chain_bytes + added >= size
             by_shift = not by_bytes and chain_shift + shifted >= size
             assert row.whole == (by_bytes or by_shift), (row.version, by_bytes, by_shift)
