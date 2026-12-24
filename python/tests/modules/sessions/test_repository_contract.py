@@ -5,37 +5,51 @@ on (version arbitration, retry receipts, private-note streams, recovery retentio
 here once, for both.
 """
 
+from collections.abc import AsyncGenerator, Callable
+from contextlib import aclosing
 from datetime import timedelta
 from uuid import uuid4
 
 import anyio
 import pytest
-from sqlalchemy import delete
+from pydantic import JsonValue
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from review_sessions.modules.common.adapters.db import (
     make_engine,
     make_session_factory,
     transaction,
 )
+from review_sessions.modules.sessions.adapters import history
 from review_sessions.modules.sessions.adapters.db import (
+    EventRow,
     MemberRow,
     NoteRow,
     RetryClaim,
+    RevisionRow,
     SessionRow,
     Snapshot,
+    Split,
     SqlSessions,
+    contents_at,
+    lists_digests,
+    session_at,
 )
 from review_sessions.modules.sessions.domain.feedback import Response
 from review_sessions.modules.sessions.domain.models import (
     MAX_RECOVERIES,
+    Entry,
     Event,
+    Item,
     NotesChangedError,
     Recovery,
     RetryKeyReusedError,
+    Revision,
     Session,
     StaleVersionError,
 )
-from review_sessions.modules.sessions.ports.outbound import NoteAppend, Repository
+from review_sessions.modules.sessions.ports.outbound import NoteAppend, Repository, Stage
 from tests.conftest import NOW
 from tests.modules.sessions.fakes import MemorySessions
 from tests.modules.sessions.museum import EDITOR, OWNER, REVIEWER, question
@@ -249,3 +263,342 @@ async def test_a_recovery_kept_after_its_key_committed_is_not_kept(repo: Reposit
     await repo.append_notes("s", EDITOR.id, 0, [note("a")], "noted", "n")
     await repo.preserve(lost(2, "noted", 2))
     assert await repo.recoveries("s", EDITOR.id) == []
+
+
+def add_item(after: Session) -> None:
+    after.content.items.append(Item(id="task-1", custom={"x": 1, "y": 2, "z": [1, 2]}))
+
+
+def reorder_custom(after: Session) -> None:
+    custom = after.content.items[0].custom
+    after.content.items[0].custom = {"z": custom["z"], "y": custom["y"], "x": custom["x"]}
+
+
+def retype_a_number(after: Session) -> None:
+    after.content.items[0].custom = {**after.content.items[0].custom, "x": 1.0}
+
+
+def discuss(after: Session) -> None:
+    entry = Entry(actor=OWNER, at=NOW, text=f"entry {after.version}")
+    after.content.items[0].discussion.append(entry)
+
+
+def publish(after: Session) -> None:
+    content = after.content.model_copy(deep=True)
+    number = len(after.revisions) + 1
+    after.revisions.append(Revision(number=number, content=content, at=NOW, actor=OWNER))
+    after.state = "published"
+
+
+def import_an_unmatched_revision(after: Session) -> None:
+    other = after.content.model_copy(deep=True)
+    other.title = "Not the content of its publish version"
+    number = len(after.revisions) + 1
+    after.revisions.append(
+        Revision(number=number, content=other, at=NOW, actor=OWNER, imported=True)
+    )
+
+
+def revise(after: Session) -> None:
+    after.state = "draft"
+
+
+def member(after: Session) -> None:
+    after.members = {**after.members, EDITOR.id: "editor"}
+
+
+def feedback(after: Session) -> None:
+    after.feedback = {**after.feedback, "events": [{"seq": after.version, "k": [1, "x"]}]}
+
+
+def title(after: Session) -> None:
+    after.title = after.content.title = f"Title {after.version}"
+
+
+CHANGES = {
+    "add item": add_item,
+    "reorder custom": reorder_custom,
+    "retype a number": retype_a_number,
+    "discuss": discuss,
+    "publish": publish,
+    "import an unmatched revision": import_an_unmatched_revision,
+    "revise": revise,
+    "member": member,
+    "feedback": feedback,
+    "title": title,
+}
+
+
+def following(previous: Session, change: str) -> Session:
+    """The next version of ``previous`` after one kind of edit, with its history event."""
+    after = previous.model_copy(deep=True)
+    after.version += 1
+    after.history.append(Event(actor=OWNER, at=NOW, action=change, version=after.version))
+    CHANGES[change](after)
+    return after
+
+
+EDITS = [
+    "add item",
+    *["discuss"] * 6,
+    "reorder custom",
+    "publish",
+    "feedback",
+    "retype a number",
+    "import an unmatched revision",
+    "revise",
+    "member",
+    *["discuss", "title"] * 6,
+    "publish",
+    "feedback",
+]
+
+
+async def written(repo: Repository, sid: str) -> list[Session]:
+    versions = [snapshot(sid)]
+    await repo.append(versions[0], "k1", "d1", create=True)
+    for change in EDITS:
+        versions.append(following(versions[-1], change))
+        await repo.append(versions[-1], f"k{versions[-1].version}", f"d{versions[-1].version}")
+    return versions
+
+
+async def test_every_version_reads_back_exactly_as_written(repo: Repository) -> None:
+    """Text, not equality: key order and the written form of every number must survive."""
+    versions = await written(repo, "s")
+    for stored in versions:
+        read = await repo.at_version("s", stored.version)
+        assert read
+        assert read.model_dump_json() == stored.model_dump_json()
+        receipt = await repo.receipt("s", f"k{stored.version}")
+        assert receipt
+        assert receipt[1].model_dump_json() == stored.model_dump_json()
+    latest = await repo.read("s")
+    assert latest
+    assert latest.model_dump_json() == versions[-1].model_dump_json()
+    streamed = [s.model_dump_json() async for s in repo.versions("s")]
+    assert streamed == [s.model_dump_json() for s in versions]
+    assert list(latest.content.items[0].custom) == ["z", "y", "x"]
+
+
+async def test_an_unmatched_revision_keeps_its_own_content(repo: Repository) -> None:
+    versions = await written(repo, "s")
+    latest = await repo.read("s")
+    assert latest
+    [first, unmatched, last] = latest.revisions
+    assert unmatched.content.title == "Not the content of its publish version"
+    assert unmatched.imported
+    assert first.content == versions[9].content
+    assert last.content.title == versions[-1].content.title
+
+
+async def test_stages_stream_each_versions_state_and_content(repo: Repository) -> None:
+    assert [stage async for stage in repo.stages("s")] == []
+    versions = await written(repo, "s")
+    await repo.append(snapshot("other"), "r", "d", create=True)
+    stages = [stage async for stage in repo.stages("s")]
+    assert stages == [Stage(version=s.version, state=s.state, content=s.content) for s in versions]
+    assert [s.content.model_dump_json() for s in stages] == [
+        s.content.model_dump_json() for s in versions
+    ]
+
+
+async def test_a_stream_reads_one_point_in_time_whatever_commits_meanwhile(
+    repo: Repository,
+) -> None:
+    versions = await written(repo, "s")
+    stream = repo.versions("s")
+    streamed = [(await anext(stream)).model_dump_json()]
+    for change in ["discuss", "publish"]:
+        versions.append(following(versions[-1], change))
+        await repo.append(versions[-1], f"k{versions[-1].version}", f"d{versions[-1].version}")
+    streamed += [stored.model_dump_json() async for stored in stream]
+    assert streamed == [stored.model_dump_json() for stored in versions[:-2]]
+
+
+class CommitsMidRead(SqlSessions):
+    """A write lands between the reads one stream makes: after the history, before the rows."""
+
+    following: Session | None = None
+
+    async def _replayed(
+        self, db: AsyncSession, sid: str, last: int
+    ) -> AsyncGenerator[tuple[Snapshot, dict[str, JsonValue]]]:
+        if self.following is not None:
+            appended, self.following = self.following, None
+            await self.append(appended, "late", "late")
+        async with aclosing(super()._replayed(db, sid, last)) as replayed:
+            async for pair in replayed:
+                yield pair
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("change", ["discuss", "publish"])
+async def test_a_write_between_a_streams_reads_never_shortens_a_version(
+    db_sessions: async_sessionmaker[AsyncSession], change: str
+) -> None:
+    """An append (one more event) and a publish (one more revision) are both left out whole."""
+    repo = CommitsMidRead(db_sessions)
+    versions = await written(repo, "s")
+    repo.following = following(versions[-1], change)
+    streamed = [stored.model_dump_json() async for stored in repo.versions("s")]
+    assert streamed == [stored.model_dump_json() for stored in versions]
+
+
+@pytest.mark.parametrize(
+    "changed", ["an earlier event", "an earlier revision", "only the key order of a revision"]
+)
+async def test_a_version_never_changes_the_history_or_revisions_before_it(
+    repo: Repository, changed: str
+) -> None:
+    versions = await written(repo, "s")
+    after = following(versions[-1], "discuss")
+    if changed == "an earlier event":
+        after.history[1].action = "rewritten"
+    elif changed == "an earlier revision":
+        after.revisions[0].imported = not after.revisions[0].imported
+    else:
+        held = after.revisions[0].content.items[0]
+        held.custom = dict(reversed(held.custom.items()))
+    with pytest.raises(ValueError, match="never changes them"):
+        await repo.append(after, "late", "late")
+    latest = await repo.read("s")
+    assert latest
+    assert latest.model_dump_json() == versions[-1].model_dump_json()
+
+
+type Reencode = Callable[[JsonValue], JsonValue]
+
+
+def with_a_dropped_field(event: JsonValue) -> JsonValue:
+    """The event as a model that has since dropped a field would have written it."""
+    assert isinstance(event, dict)
+    return {**event, "legacy": None}
+
+
+def without_a_new_field(event: JsonValue) -> JsonValue:
+    """The event as a model from before its last field existed would have written it."""
+    assert isinstance(event, dict)
+    return dict(list(event.items())[:-1])
+
+
+async def written_by_an_older_model(
+    factory: async_sessionmaker[AsyncSession], sid: str, reencode: Reencode
+) -> None:
+    """The latest row's digest as an earlier model's encoding of the same events made it."""
+    async with transaction(factory) as db:
+        row = await db.scalar(
+            select(Snapshot).where(Snapshot.sid == sid).order_by(Snapshot.version.desc()).limit(1)
+        )
+        assert row
+        rebuilt = await session_at(db, sid, row.version)
+        assert rebuilt
+        split = Split.of(rebuilt)
+        history = [reencode(event) for event in split.history]
+        kept = (len(history), len(split.revisions))
+        _, digest = lists_digests(history, split.revisions, kept)
+        assert digest != row.lists_digest  # the encodings really differ
+        row.lists_digest = digest
+
+
+OLDER_MODELS = [
+    pytest.param(with_a_dropped_field, id="a field since dropped"),
+    pytest.param(without_a_new_field, id="a field since added"),
+]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("reencode", OLDER_MODELS)
+async def test_a_write_continues_a_session_an_older_model_encoded(
+    db_sessions: async_sessionmaker[AsyncSession], reencode: Reencode
+) -> None:
+    """A change in how stored events encode never stops a session taking writes (X2)."""
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    await written_by_an_older_model(db_sessions, "s", reencode)
+    after = following(versions[-1], "discuss")
+    await repo.append(after, "late", "late")
+    latest = await repo.read("s")
+    assert latest
+    assert latest.model_dump_json() == after.model_dump_json()
+    await repo.append(following(after, "discuss"), "later", "later")  # and the one after
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("reencode", OLDER_MODELS)
+async def test_a_changed_earlier_event_is_refused_whatever_model_encoded_it(
+    db_sessions: async_sessionmaker[AsyncSession], reencode: Reencode
+) -> None:
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    await written_by_an_older_model(db_sessions, "s", reencode)
+    after = following(versions[-1], "discuss")
+    after.history[1].action = "rewritten"
+    with pytest.raises(ValueError, match="never changes them"):
+        await repo.append(after, "late", "late")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("lost", ["a middle version", "an event", "a revision"])
+async def test_a_missing_row_is_an_error_never_a_shorter_stream(
+    db_sessions: async_sessionmaker[AsyncSession], lost: str
+) -> None:
+    """A lost row stops the read with an error, never a stream that silently skips it (X5)."""
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    middle = len(versions) // 2
+    async with transaction(db_sessions) as db:
+        if lost == "a middle version":
+            await db.execute(
+                delete(Snapshot).where(Snapshot.sid == "s", Snapshot.version == middle)
+            )
+        elif lost == "an event":
+            await db.execute(
+                delete(EventRow).where(EventRow.sid == "s", EventRow.position == middle)
+            )
+        else:
+            await db.execute(
+                delete(RevisionRow).where(RevisionRow.sid == "s", RevisionRow.number == 1)
+            )
+    with pytest.raises(RuntimeError, match=r"missing|shorter"):
+        _ = [stored async for stored in repo.versions("s")]
+    if lost != "a middle version":  # a version read alone, too (Y6)
+        with pytest.raises(RuntimeError, match="missing"):
+            await repo.at_version("s", versions[-1].version)
+    if lost == "a middle version":
+        with pytest.raises(RuntimeError, match="missing"):
+            _ = [stage async for stage in repo.stages("s")]
+
+
+@pytest.mark.integration
+async def test_a_revision_whose_version_is_lost_is_an_error(
+    db_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """A shared revision's content is read from its version: none stored is an error (Y6)."""
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    async with db_sessions() as db:
+        with pytest.raises(RuntimeError, match="no stored version"):
+            await contents_at(db, "s", [versions[-1].version + 1])
+
+
+@pytest.mark.integration
+async def test_a_patch_that_cannot_replay_stores_the_version_whole(
+    db_sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A generator that emits a bad index never fails the write: a checkpoint is stored (X6)."""
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    bad: JsonValue = [{"op": "remove", "path": "/content/items/999"}]
+    monkeypatch.setattr(history, "difference", lambda _old, _new: bad)
+    after = following(versions[-1], "discuss")
+    await repo.append(after, "late", "late")
+    latest = await repo.read("s")
+    assert latest
+    assert latest.model_dump_json() == after.model_dump_json()
+    async with db_sessions() as db:
+        row = await db.scalar(
+            select(Snapshot).where(Snapshot.sid == "s", Snapshot.version == after.version)
+        )
+        assert row
+        assert row.whole

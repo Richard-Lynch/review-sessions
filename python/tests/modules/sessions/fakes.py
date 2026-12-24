@@ -1,6 +1,9 @@
 """Test doubles for the module's ports. Tests only: the app never falls back to one."""
 
+import itertools
 from collections.abc import AsyncGenerator, Sequence
+
+from pydantic import BaseModel
 
 from review_sessions.modules.sessions.domain.feedback import Response
 from review_sessions.modules.sessions.domain.models import (
@@ -12,7 +15,12 @@ from review_sessions.modules.sessions.domain.models import (
     StaleVersionError,
     Summary,
 )
-from review_sessions.modules.sessions.ports.outbound import NoteAppend
+from review_sessions.modules.sessions.ports.outbound import NoteAppend, Stage
+
+
+def written(entries: Sequence[BaseModel]) -> list[str]:
+    """Each entry as stored: its exact text, so a change of key order alone is a change."""
+    return [entry.model_dump_json() for entry in entries]
 
 
 class MemorySessions:
@@ -37,6 +45,10 @@ class MemorySessions:
     async def versions(self, sid: str) -> AsyncGenerator[Session]:
         for stored in sorted(self.snapshots.get(sid, []), key=lambda s: s.version):
             yield stored.model_copy(deep=True)
+
+    async def stages(self, sid: str) -> AsyncGenerator[Stage]:
+        async for stored in self.versions(sid):
+            yield Stage(version=stored.version, state=stored.state, content=stored.content)
 
     async def visible(self, actor_id: str, offset: int, limit: int) -> list[Summary]:
         latest = [stored[-1] for _, stored in sorted(self.snapshots.items())]
@@ -81,6 +93,14 @@ class MemorySessions:
         if earlier and not create:
             msg = "Earlier versions are only written with a new session"
             raise ValueError(msg)
+        chain = [*stored[-1:], *earlier, snapshot]
+        for before, after in itertools.pairwise(chain):
+            kept = len(before.history), len(before.revisions)
+            if written(after.history[: kept[0]]) != written(before.history) or (
+                written(after.revisions[: kept[1]]) != written(before.revisions)
+            ):
+                msg = "A version extends its session's history and revisions, never changes them"
+                raise ValueError(msg)
         if notes:
             self._check_base(snapshot.id, notes.author_id, notes.base)
             self._extend(snapshot.id, notes.author_id, notes.base, notes.events)

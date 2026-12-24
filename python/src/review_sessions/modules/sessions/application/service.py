@@ -879,11 +879,11 @@ class Service:
         require_owner(session, actor)
         past: list[Past] = []
         total = 0
-        # Streamed, one snapshot at a time: the package bound stops the read, never all of it in
-        # memory first. Snapshots newer than the one loaded are not part of this export.
+        # Streamed, one version's state and content at a time: the package bound stops the read,
+        # never all of it in memory first. Versions newer than the one loaded are not exported.
         wanted = [event.version for event in session.history]
         read: list[int] = []
-        async with aclosing(self.repo.versions(sid)) as stream:
+        async with aclosing(self.repo.stages(sid)) as stream:
             async for earlier in stream:
                 if len(read) == len(wanted):
                     break
