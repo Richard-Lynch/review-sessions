@@ -7,9 +7,12 @@ dropped, names included, because a caller chooses the names too (``?private-mark
 line keeps a marker that a query was sent.
 
 ``install`` adds the filter to uvicorn's access logger; ``create_app`` calls it, so every start
-path that builds the app installs it. A line whose shape this filter does not recognise is
-withheld whole, rather than written unfiltered: as a line of uvicorn's own five fields, so its
-formatter still renders it.
+path that builds the app installs it. A line this filter does not recognise (its format is
+not uvicorn's access line, or its arguments are not that line's five fields with the path as
+text) is withheld whole, rather than written unfiltered. The withheld line is written in
+uvicorn's own five fields, because uvicorn's access formatter unpacks exactly five: it is pinned
+to that formatter, and test_access_log's withheld-line test is the tripwire for an upgrade that
+changes it.
 """
 
 import logging
@@ -31,7 +34,7 @@ class OmitQuery(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
         target = args[_PATH] if isinstance(args, tuple) and len(args) == _FIELDS else None
-        if not isinstance(args, tuple) or not isinstance(target, str):
+        if record.msg != _LINE or not isinstance(args, tuple) or not isinstance(target, str):
             record.msg, record.args = _LINE, _WITHHELD_ARGS
             return True
         path, sep, _ = target.partition("?")
