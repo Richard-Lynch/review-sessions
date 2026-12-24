@@ -1953,8 +1953,13 @@ def created_before(repo: MemorySessions, sid: str, key: str, data: JsonValue) ->
 
 
 def created_hidden_once(monkeypatch: pytest.MonkeyPatch, repo: MemorySessions) -> list[None]:
-    """The service's first create-receipt read sees nothing, as when another create commits
-    between it and the append; returns a list that gains an entry per append attempted."""
+    """The service's first create-receipt read sees nothing, so the append runs and is refused.
+
+    This cannot happen today with a receipt in an older form: a create that commits between the
+    read and the append stores ``v3:``, which the adapter settles itself, and older forms come
+    only from the upgrade's backfill, before any create runs. The service keeps the branch as
+    defence for a future receipt form, and these tests hold it. Returns a list that gains an
+    entry per append attempted."""
     real, append = repo.created, repo.append_create
     reads: list[None] = []
     appended: list[None] = []

@@ -56,8 +56,24 @@ def old_derivation(actor: Actor, key: str) -> str:
     return str(uuid5(NAMESPACE_URL, "review-session:" + scoped(actor, key)))
 
 
-async def created_the_old_way(repo: SqlSessions, actor: Actor, key: str, sid: str) -> str:
-    """A create as the service stored it before the change, at ``sid``: its rows, nothing more."""
+MADE = ["made", "made-v2", "made-hex"]  # an old create per stored receipt form: v3, v2, bare hex
+
+FORMS = {
+    "hex": service_module.digest,
+    "v2": service_module.fingerprint,
+    "v3": lambda data: service_module.typed_input(data).identity,
+}
+
+
+async def created_the_old_way(
+    repo: SqlSessions, actor: Actor, key: str, sid: str, form: str = "v3"
+) -> str:
+    """A create as the service stored it before the change, at ``sid``: its rows, nothing more.
+
+    ``form`` is the receipt it stored: bare hex before
+    https://github.com/Richard-Lynch/review-sessions/pull/36, ``v2`` from then, ``v3`` since
+    https://github.com/Richard-Lynch/review-sessions/pull/46, which most databases hold.
+    """
     content = question()
     session = Session(
         id=sid,
@@ -68,16 +84,15 @@ async def created_the_old_way(repo: SqlSessions, actor: Actor, key: str, sid: st
     )
     data = ["create", content.model_dump(mode="json")]
     retry = scoped(actor, key)
-    await repo.append(
-        service_module.sized(session), retry, service_module.fingerprint(data), create=True
-    )
+    await repo.append(service_module.sized(session), retry, FORMS[form](data), create=True)
     return sid
 
 
 async def seed(url: str) -> dict[str, str]:
     """Every kind of version 1 there is, as the revision before stored them.
 
-    - ``made``: a create under OWNER and ``k-made``, at the ID its key derives;
+    - ``made``, ``made-v2``, ``made-hex``: creates under OWNER and ``k-made``, ``k-made-v2`` and
+      ``k-made-hex``, each at the ID its key derives, with a receipt in each stored form;
     - ``odd``: a version 1 that looks created (first event a create, not imported, a plain key)
       at an ID that is not its key's derivation: no retry could ever have found it;
     - ``one``: an import of a one-version package (version 1 under ``"<key>:1"``, as every import
@@ -102,6 +117,12 @@ async def seed(url: str) -> dict[str, str]:
     target = Service(repo=repo, clock=TickingClock())
     try:
         made = await created_the_old_way(repo, OWNER, "k-made", old_derivation(OWNER, "k-made"))
+        v2 = await created_the_old_way(
+            repo, OWNER, "k-made-v2", old_derivation(OWNER, "k-made-v2"), "v2"
+        )
+        hexed = await created_the_old_way(
+            repo, OWNER, "k-made-hex", old_derivation(OWNER, "k-made-hex"), "hex"
+        )
         odd = await created_the_old_way(repo, OWNER, "k-odd", "a-session-from-elsewhere")
         one = await target.import_package(READER, single, "one")
         many = await target.import_package(READER, several, "many")
@@ -113,6 +134,8 @@ async def seed(url: str) -> dict[str, str]:
         await engine.dispose()
     return {
         "made": made,
+        "made-v2": v2,
+        "made-hex": hexed,
         "odd": odd,
         "one": one.id,
         "many": many.id,
@@ -182,15 +205,19 @@ async def upgraded(seeded: tuple[str, dict[str, str]]) -> tuple[str, dict[str, s
 async def test_the_upgrade_records_each_create_the_service_made_and_nothing_else(
     seeded: tuple[str, dict[str, str]],
 ) -> None:
-    """One receipt, for ``made``; ``odd``, the imports and every session row stay as they were."""
+    """A receipt for each ``made``, whatever form it stored; ``odd``, the imports and every
+    session row stay as they were."""
     url, ids = seeded
     rows = stored(url)
     command.upgrade(alembic_config(url), "heads")
     command.check(alembic_config(url))
-    key = scoped(OWNER, "k-made")
-    assert [(retry, sid) for retry, sid, _ in receipts(url)] == [(key, ids["made"])]
+    made = {name: f"k-{name}" for name in MADE}
+    assert sorted((retry, sid) for retry, sid, _ in receipts(url)) == sorted(
+        (scoped(OWNER, key), ids[name]) for name, key in made.items()
+    )
     assert stored(url) == rows
-    assert ids["made"] == old_derivation(OWNER, "k-made")
+    for name, key in made.items():
+        assert ids[name] == old_derivation(OWNER, key)
 
 
 async def test_the_upgrade_says_how_many_rows_it_skipped_and_names_none(
@@ -203,9 +230,10 @@ async def test_the_upgrade_says_how_many_rows_it_skipped_and_names_none(
     command.upgrade(alembic_config(url), "heads")
     said = [line for line in capsys.readouterr().err.splitlines() if "create receipt" in line]
     assert said == [
-        "Recorded 1 create receipt; skipped 1 session whose ID is not its retry key's derivation"
+        "Recorded 3 create receipts; skipped 1 session whose ID is not its retry key's derivation"
     ]
-    for value in [*ids.values(), scoped(OWNER, "k-made"), scoped(OWNER, "k-odd")]:
+    keys = [scoped(OWNER, f"k-{name}") for name in [*MADE, "odd"]]
+    for value in [*ids.values(), *keys]:
         assert value not in said[0]
 
 
@@ -224,20 +252,22 @@ async def test_after_the_upgrade_a_session_created_before_reads_as_it_did(
         await engine.dispose()
 
 
+@pytest.mark.parametrize("name", MADE)
 async def test_after_the_upgrade_a_retry_of_an_old_create_returns_its_session(
-    upgraded: tuple[str, dict[str, str]],
+    upgraded: tuple[str, dict[str, str]], name: str
 ) -> None:
-    """Same actor, key and input: the session it made; other input under the key: refused."""
+    """In each stored receipt form. Same actor, key and input: the session it made; other input
+    under the key: refused."""
     url, ids = upgraded
     engine = make_engine(url)
     service = Service(repo=SqlSessions(make_session_factory(engine)), clock=TickingClock())
     try:
-        again = await service.create(OWNER, question(), "k-made")
-        assert again.id == ids["made"]
+        again = await service.create(OWNER, question(), f"k-{name}")
+        assert again.id == ids[name]
         assert again.version == 1
         changed = question().model_copy(update={"title": "Another review"})
         with pytest.raises(RetryKeyReusedError, match="different input"):
-            await service.create(OWNER, changed, "k-made")
+            await service.create(OWNER, changed, f"k-{name}")
         fresh = await service.create(OWNER, question(), "k-fresh")
         assert UUID(fresh.id).version == 4
         assert fresh.id != old_derivation(OWNER, "k-fresh")

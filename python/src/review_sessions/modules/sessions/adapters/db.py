@@ -866,8 +866,10 @@ class SqlSessions:
                 db.add(CreateRow(retry_key=retry, sid=snapshot.id, digest=digest))
                 await db.flush()
         except IntegrityError as error:
-            # First: a racing create under this key took another (random) ID, so the checks in
-            # ``refused``, which look up this snapshot's ID, would never find it.
+            # The key is looked up first: a racing create under it holds another (random) ID,
+            # so nothing about this snapshot's ID would find it. Same input: that create is
+            # returned; other input: refused as reused; no create under the key: the ID itself
+            # is taken.
             made = await self.created(retry)
             if made is None:  # no create holds the key: the ID itself is taken
                 msg = "Another writer committed this version first"

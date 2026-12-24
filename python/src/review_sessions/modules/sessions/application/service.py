@@ -707,7 +707,14 @@ class Service:
         try:
             stored = await self.repo.append_create(sized(session), retry, data.identity)
         except RetryKeyReusedError:
-            raced = await self.repo.created(retry)  # one committed meanwhile, at its own ID
+            # Another create under this key committed meanwhile, at its own ID. With other input
+            # the refusal stands: that half is reached whenever two creates race with different
+            # input. The replay half is defence for a future receipt form, and cannot be reached
+            # today: a create committed meanwhile stores ``v3:``, which the adapter compares
+            # exactly and returns itself; an older form comes only from the upgrade's backfill,
+            # which commits in the transaction that makes the table; and the old code writes no
+            # create receipt at all.
+            raced = await self.repo.created(retry)
             if raced is None or not matches(raced[0], data):
                 raise
             stored = raced[1]
