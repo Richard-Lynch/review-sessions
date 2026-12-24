@@ -2228,6 +2228,22 @@ async def test_o1_what_truly_differs_inside_an_item_command_is_still_refused(
 
 
 @pytest.mark.anyio
+async def test_o1_a_typed_commands_data_passed_straight_to_mutate_keeps_its_order(
+    flow: Flow,
+) -> None:
+    """MODULE.md's table, free-form column: through the port, only an item command's own fields
+    are canonical; any other command's ``data`` is the dict passed, its key order counting."""
+    target = flow.target("o1-port-member")
+    data: dict[str, JsonValue] = {"id": EDITOR.id, "role": "editor"}
+    member = Command.model_validate({"action": "member", "data": data})
+    await flow.service.mutate(OWNER, target, member)
+    order: dict[str, JsonValue] = {"role": "editor", "id": EDITOR.id}
+    swapped = Command.model_validate({"action": "member", "data": order})
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(OWNER, target, swapped)
+
+
+@pytest.mark.anyio
 async def test_o1_the_version_still_counts(flow: Flow) -> None:
     target = flow.target("o1-version")
     await flow.service.mutate(OWNER, target, add({"kind": "task", "title": "Buy"}))
@@ -2269,7 +2285,8 @@ async def test_o1_a_receipt_from_before_o1_replays_the_same_request_and_refuses_
 async def test_o1_a_bare_hex_receipt_still_replays_a_reorder(
     flow: Flow, repo: MemorySessions
 ) -> None:
-    """Before pull request 36 a receipt was order-blind at every depth; it stays so."""
+    """Before https://github.com/Richard-Lynch/review-sessions/pull/36 a receipt was
+    order-blind at every depth, free-form values included; it stays so."""
     target = await written_before_the_change(flow, repo, "o1-hex", {"b": 2, "a": 1})
     again = Command.model_validate(
         {

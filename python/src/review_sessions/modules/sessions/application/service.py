@@ -160,7 +160,8 @@ def matches(stored: str, data: Input) -> bool:
     order counting; a bare-hex one by the key-sorted input. ``v2:`` receipts were written from
     https://github.com/Richard-Lynch/review-sessions/pull/36 on, bare hex before it. A receipt
     holds only a hash, so an old one cannot be compared canonically: a reordered resend of a
-    write committed before ``v3:`` stays refused, as it was.
+    write committed under a ``v2:`` receipt stays refused, as it was, while one under a
+    bare-hex receipt replays whatever keys moved, as it always did.
     """
     if stored.startswith(CANONICAL):
         return stored == data.identity

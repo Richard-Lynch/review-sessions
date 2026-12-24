@@ -161,19 +161,22 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   https://github.com/Richard-Lynch/review-sessions/issues/37, a write's receipt (`v3:`) hashes
   its canonical input (`application/canonical.py`): every model field in its model's field
   order, and a free-form value exactly as sent. So only a free-form value's key order counts.
-  An item command's own fields and every model field of a package reorder freely; before O1 they counted too (pull request
+  An item command's own fields (over every interface and through the port's `mutate`) and
+  every model field of a package reorder freely; before O1 they counted too (pull request
   https://github.com/Richard-Lynch/review-sessions/pull/36). No value is coerced: a number's
   form, a list's order and every free-form key order still differ.
-- A receipt holds only a hash, so one written before O1 cannot be compared canonically: a `v2:`
-  receipt (from https://github.com/Richard-Lynch/review-sessions/pull/36 on) matches only its input as sent, key order kept, and a
-  bare-hex one (before it) its key-sorted input, also when it commits between a write's check
-  and its append. A reordered resend of a write committed before O1 therefore stays refused,
-  as it was; resending it exactly as first sent replays.
+- A receipt holds only a hash, so one written before O1 cannot be compared canonically. A `v2:`
+  receipt (from https://github.com/Richard-Lynch/review-sessions/pull/36 on) matches only its input as sent, key order kept: a
+  reordered resend of a write committed under one stays refused, as it was, and resending it
+  exactly as first sent replays. A bare-hex receipt (before that pull request) matches its
+  key-sorted input, so a resend with any keys reordered, free-form ones included, replays, as
+  it always did. Both hold also when such a receipt commits between a write's check and its
+  append.
 
 | Free-form: key order counts | Typed: key order does not count |
 | --- | --- |
 | an item's `custom`, a project's `fields`, a form's `definitions` and `answers`, wherever they are sent (an item command, `replace`, a package); in a package, each history event's `changed` and `session_changed` (stored and exported in the order written, so an event with two changed records is resent with them in that order) | the request envelope: a REST body's own keys and an MCP tool's arguments |
-| any command's `data` when a `Command` is passed straight to the port's `mutate`; no interface does this, since REST and MCP always parse it through `adapters/commands.py` | an item command's `data` (`add_item`, `patch_item`): the item's own fields, over every interface |
+| any command's `data` other than `add_item` and `patch_item`'s when a `Command` is passed straight to the port's `mutate` (a field that defaults to `null` sent as `null` is still the field left out); no interface does this, since REST and MCP always parse it through `adapters/commands.py` | an item command's `data` (`add_item`, `patch_item`): the item's own fields, over every interface and through the port's `mutate` alike |
 | | a whole package on import: every model field, at every depth |
 | | a create's content (cards and references; a create carries no items) |
 | | a feedback write, a private note included, with its anchor; a sign-off with its exception records |
