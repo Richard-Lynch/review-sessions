@@ -22,7 +22,7 @@ export function SessionIndex({
   /** Show a session this index just made (a create or an import): its input was sent. */
   open: (session: Session) => void;
   /** Open an existing session from the list: the page asks first while input is typed. */
-  choose: (id: string) => void;
+  choose: (id: string, again: () => void) => void;
   /** The page's leave guard: ask before `go`, or call `stay` if the reader stays. */
   ask: (go: () => void, stay: () => void) => void;
   /** Whether the page's leave prompt is open now (the reader asked to go somewhere else). */
@@ -88,16 +88,33 @@ export function SessionIndex({
     );
   }
 
+  // Set by a failed open: the list is then read without the writer, whose success would clear
+  // the page's notice of that failure before the reader has read it.
+  const quietly = useRef(false);
   useEffect(() => {
-    void writer
-      .read(async () => {
-        const page = await api.list(asked.cursor);
-        setList(page);
-        setShown({ cursor: asked.cursor, pages: asked.pages });
-      })
-      .then((ok) => {
-        setFailed(!ok);
-      });
+    // Only the latest page asked for is shown: an earlier read that answers later is dropped.
+    let live = true;
+    const load = async () => {
+      const page = await api.list(asked.cursor);
+      if (!live) return;
+      setList(page);
+      setShown({ cursor: asked.cursor, pages: asked.pages });
+    };
+    const quiet = quietly.current;
+    quietly.current = false;
+    void (
+      quiet
+        ? load().then(
+            () => true,
+            () => false,
+          )
+        : writer.read(load)
+    ).then((ok) => {
+      if (live) setFailed(!ok);
+    });
+    return () => {
+      live = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `writer` is a new object each render; read again only for a new page or a retry
   }, [api, asked]);
 
@@ -131,7 +148,12 @@ export function SessionIndex({
                     href={link(s.id)}
                     onClick={(e) => {
                       e.preventDefault();
-                      choose(s.id);
+                      // If the session cannot be read, the list is read again (a draft made
+                      // meanwhile then shows).
+                      choose(s.id, () => {
+                        quietly.current = true;
+                        setAsked((now) => ({ ...now, attempt: now.attempt + 1 }));
+                      });
                     }}
                   >
                     {s.title}

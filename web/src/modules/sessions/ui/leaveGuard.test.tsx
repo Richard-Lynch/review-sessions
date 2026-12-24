@@ -696,9 +696,10 @@ test.each<Kind>(['create', 'importPackage'])(
     // Connecting again shows the index, where what was made is listed, not the made session.
     await user().type(screen.getByLabelText('Access token'), 'secret');
     await user().keyboard('{Enter}');
-    const name = kind === 'create' ? 'Held title' : 'Visitor guide';
+    // Exactly: the made session once; an imported copy beside the session it came from.
+    const [name, count] = kind === 'create' ? ['Held title', 1] : ['Visitor guide', 2];
     await vi.waitFor(() => {
-      expect(screen.getAllByRole('link', { name }).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole('link', { name })).toHaveLength(count);
     });
     expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
   },
@@ -783,4 +784,142 @@ test('a prompt opened by the index’s own answer does not repeat that answer as
   // The import landed ("Package imported"), and its answer asked about New session.
   const prompt = await screen.findByRole('alertdialog', { name: 'Leave with unsaved input?' });
   expect(prompt).not.toHaveTextContent('Behind this prompt');
+});
+
+test('Disconnect while the token is refused still asks before discarding typed text', async () => {
+  const api = await open();
+  await typeComment();
+  api.failNext(new Refusal(401, 'Not authenticated', 'Send a valid bearer token.'), 'read');
+  await user().click(screen.getByRole('button', { name: 'Reload' }));
+  await screen.findByRole('region', { name: 'Reconnect' });
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
+  expect(comment()).toHaveValue('Not sent yet');
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  expect(screen.getByRole('form', { name: 'Connect' })).toBeInTheDocument();
+  expect(writes(api)).toEqual([]);
+});
+
+/** Holds the next `read` until the returned function is called. */
+function holdRead(api: Fake) {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const real = api.read.bind(api);
+  api.read = async (...args) => {
+    api.read = real;
+    await held;
+    return real(...args);
+  };
+  return async () => {
+    await act(async () => {
+      release();
+      await held;
+    });
+  };
+}
+
+test('a listed session read after the reader went elsewhere is not opened', async () => {
+  const api = twoSessions();
+  const { create } = await index(api);
+  await user().type(within(create).getByLabelText('Title'), 'Half typed');
+  const release = holdRead(api);
+  await user().click(screen.getByRole('link', { name: 'Visitor guide' }));
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  // While that read is held, the address moves to another session; the reader confirms again.
+  await goTo('#session=G2');
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  await release();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Shop guide' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#session=G2');
+});
+
+test('a chosen session that cannot be read sends the list to be read again', async () => {
+  const api = fakeSessionsApi();
+  await index(api);
+  // Made elsewhere meanwhile: shown only once the list is read again.
+  await api.create({ title: 'Made elsewhere', cards: [] }, 'elsewhere-key');
+  api.failNext(new Refusal(500, 'Unexpected error. Error id: 7c1e', 'Try again.'), 'read');
+  await user().click(screen.getByRole('link', { name: 'Visitor guide' }));
+  expect(await screen.findByRole('link', { name: 'Made elsewhere' })).toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  // Why the session did not open stays in view across that refresh, with what to do.
+  expect(screen.getByText(/Not loaded: Unexpected error/)).toBeInTheDocument();
+});
+
+test('a link whose address is not a valid identifier is not echoed in the prompt', async () => {
+  await open();
+  await typeComment();
+  await goTo('#session=bad%20id');
+  const prompt = await screen.findByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  expect(prompt).toHaveTextContent('Discard and leave goes to the linked session.');
+  expect(prompt).not.toHaveTextContent('bad id');
+});
+
+test('a held listed session that opens while a second prompt is open closes it', async () => {
+  const api = twoSessions();
+  const { create } = await index(api);
+  await user().type(within(create).getByLabelText('Title'), 'Half typed');
+  const release = holdRead(api);
+  await user().click(screen.getByRole('link', { name: 'Visitor guide' }));
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  // The index is still in view while the read is held, and asks again for another link.
+  await user().click(screen.getByRole('link', { name: 'Shop guide' }));
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  await release();
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Visitor guide' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(document.querySelector('[inert]')).toBeNull();
+});
+
+test('Stay keeps a held create: its answer then opens the made session', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const release = await sendHeld(api, 'create', false);
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  await user().click(screen.getByRole('button', { name: 'Stay' }));
+  await release();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Held title' })).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Connect' })).toBeNull();
+});
+
+test('a list refresh after a failed open that answers after Next page does not put the earlier page back', async () => {
+  const api = fakeSessionsApi(
+    museum(),
+    museum({ id: 'G2', title: 'Shop guide' }),
+    museum({ id: 'G3', title: 'Cafe guide' }),
+  );
+  await index(api);
+  const first = screen.getAllByRole('link').map((a) => a.textContent);
+  api.failNext(new Refusal(500, 'Unexpected error. Error id: 7c1e', 'Try again.'), 'read');
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const list = api.list.bind(api);
+  api.list = async (...args) => {
+    api.list = list;
+    await held;
+    return list(...args);
+  };
+  await user().click(screen.getByRole('link', { name: 'Visitor guide' }));
+  await screen.findByText(/Not loaded: Unexpected error/);
+  await user().click(screen.getByRole('button', { name: 'Next page' }));
+  await screen.findByRole('button', { name: 'Previous page', hidden: false });
+  await vi.waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+  });
+  const second = screen.getAllByRole('link').map((a) => a.textContent);
+  await act(async () => {
+    release();
+    await held;
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  // Still the page the reader moved to.
+  expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(second);
+  expect(second).not.toEqual(first);
 });

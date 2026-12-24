@@ -11,13 +11,17 @@ import {
 } from 'react';
 
 import type { Session } from '../domain/schemas.ts';
+import { IDENTIFIER } from '../domain/schemas.ts';
 import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
 import { Backlog } from './Backlog.tsx';
 import { DraftsContext, PlaceContext, useDrafts } from './drafts.ts';
+import type { Guard } from './guardedApi.ts';
+import { guarded } from './guardedApi.ts';
 import { HandoverPanel } from './Handover.tsx';
 import { History } from './History.tsx';
 import { Review } from './Review.tsx';
 import { link, linked } from './links.ts';
+import { Reconnect } from './Reconnect.tsx';
 import { SessionIndex } from './SessionIndex.tsx';
 import type { Outcome, Writer } from './useWriter.ts';
 import { useLatest } from './useLatest.ts';
@@ -173,23 +177,43 @@ function SessionView({
 }
 
 export function Connected({
-  api,
+  guard,
+  connect,
   disconnect,
 }: {
-  api: SessionsApi;
-  /** Back to the Connect form; `why` is shown there (a token the server did not accept). */
-  disconnect: (why?: string) => void;
+  /** The page's connection: one API object for as long as the page is connected. */
+  guard: Guard;
+  /** Builds a connection for a token given in place (Reconnect). */
+  connect: Connect;
+  /** Back to the Connect form. */
+  disconnect: () => void;
 }) {
+  const api = guard.api;
   const writer = useWriter();
-  // A token the server does not accept (401) is asked for again, whatever was being done.
-  const unauthorized = writer.outcome.kind === 'failed' && writer.outcome.status === 401;
+  // A token the server does not accept (401) is asked for again in place: the view, its tabs and
+  // everything typed stay (https://github.com/Richard-Lynch/review-sessions/issues/21).
+  const subscribe = useCallback((listener: () => void) => guard.subscribe(listener), [guard]);
+  const isLapsed = useCallback(() => guard.lapsed(), [guard]);
+  const lapsed = useSyncExternalStore(subscribe, isLapsed);
+  // The page's status when the reader carried on with a new token: the "connected again" line
+  // shows only while that is still the status, so it goes once anything new is said. `next`
+  // until the status the resume itself sets has settled. `reread` says the view could not be
+  // read again over the new token.
+  const [reconnected, setReconnected] = useState<Outcome | 'next'>();
+  const [reread, setReread] = useState(true);
+  // Adjusted while rendering (not in an effect), once the resume's own read or clear has settled.
+  if (reconnected === 'next' && !writer.busy) setReconnected(writer.outcome);
+  const refocus = useRef<Element | null>(null);
+  // Focus goes back once the view is read again (a control the read disables can't take it
+  // before), and only if it is still nowhere in particular: the panel it was in has gone.
   useEffect(() => {
-    if (unauthorized) {
-      // leave-guard: not asked. The server refused the token, so nothing typed could be sent; the
-      // typed text is lost here: https://github.com/Richard-Lynch/review-sessions/issues/21.
-      disconnect('The server did not accept that token. Check it and connect again.');
-    }
-  }, [unauthorized, disconnect]);
+    if (lapsed || writer.busy) return;
+    const back = refocus.current;
+    refocus.current = null;
+    if (!back || (document.activeElement && document.activeElement !== document.body)) return;
+    if (back instanceof HTMLElement && back.isConnected) back.focus();
+    else document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  }, [lapsed, writer.busy]);
   // Bumped by "All sessions", so the index loads again even when it is already shown. Each index
   // opens a session only while it is still the current one: an answer that returns after the
   // reader chose All sessions again is ignored.
@@ -227,6 +251,8 @@ export function Connected({
     stays: (() => void)[];
     /** The page's status when the prompt opened: only a later one is said in the prompt. */
     since: Outcome;
+    /** Whether the token was already refused when the prompt opened. */
+    lapsedAtOpen: boolean;
   }>();
   // The places are read live while the prompt is open: a save that lands, or a sent form that
   // clears, leaves the list at once. The page behind the prompt is inert meanwhile, so nothing
@@ -262,7 +288,7 @@ export function Connected({
     }
   }
   // Where focus goes once the prompt has closed with Stay: only then is the page no longer inert.
-  const returnTo = useRef<Element | null>(null);
+  const returnTo = useRef<Element | 'reconnect' | null>(null);
   // A request to leave while the prompt is open (the address changed: browser Back, or an edited
   // address; inert does not stop those) takes the place of the first: Discard and leave goes to
   // the latest destination, and the prompt says so. Focus still returns to where it was before the
@@ -298,6 +324,7 @@ export function Connected({
       back: document.activeElement,
       stays,
       since: outcomeNow.current,
+      lapsedAtOpen: guard.lapsed(),
     });
   }
   useEffect(() => {
@@ -307,11 +334,25 @@ export function Connected({
     }
     const back = returnTo.current;
     returnTo.current = null;
+    if (back === 'reconnect') {
+      document
+        .querySelector<HTMLElement>('form[aria-label="Reconnect with a token"] input[name="token"]')
+        ?.focus();
+      return;
+    }
     if (back instanceof HTMLElement && back.isConnected) back.focus();
   }, [leaving]);
   function stayHere() {
     for (const step of leaving?.stays ?? []) step();
-    returnTo.current = leaving?.back ?? null;
+    // A token asked for behind the prompt was never seen: unless the reader was typing, focus
+    // goes to its field.
+    const back = leaving?.back ?? null;
+    const field =
+      back instanceof HTMLTextAreaElement ||
+      back instanceof HTMLSelectElement ||
+      (back instanceof HTMLInputElement && back.type !== 'button' && back.type !== 'submit');
+    returnTo.current =
+      guard.lapsed() && leaving && !leaving.lapsedAtOpen && !field ? 'reconnect' : back;
     prompted.current = false;
     setLeaving(undefined);
   }
@@ -345,7 +386,8 @@ export function Connected({
           latest.forget();
           setWanted(next);
         },
-        `the linked session ${next}`,
+        // Named only when the address holds a valid identifier: anything else is not echoed.
+        IDENTIFIER.test(next) ? `the linked session ${next}` : 'the linked session',
         () => {
           window.history.replaceState(null, '', here ? link(here) : '#sessions');
         },
@@ -380,6 +422,45 @@ export function Connected({
           setSession(await api.read(session.id));
         })
     : undefined;
+  function resume(next: SessionsApi, back: Element | null) {
+    refocus.current = back ?? document.body;
+    guard.resume(next);
+    setReread(true);
+    // Read now, not as of the render that made this function: a request may have settled since.
+    const outcome = outcomeNow.current;
+    const busy = outcome.kind === 'working';
+    const wrote =
+      (outcome.kind === 'failed' && !outcome.read) ||
+      outcome.kind === 'conflict' ||
+      outcome.kind === 'saved';
+    if (session && (wrote || busy)) {
+      // Read again directly, not through the writer: its status (a write the server refused, or
+      // one whose answer was lost) is still true and stays in view until the reader acts again.
+      // A request still in flight (a write whose answer is held) settles into its own outcome,
+      // which a read queued behind it would overwrite.
+      const id = session.id;
+      // Busy: the line is measured against whatever the request in flight settles into.
+      setReconnected(busy ? 'next' : outcome);
+      api.read(id).then(setSession, () => {
+        // A 401 asks for a token again (the guard lapses); anything else is said in the line.
+        setReread(false);
+      });
+    } else if (session && reload) {
+      // Only a read was refused: reading again through the writer answers its notice.
+      setReconnected('next');
+      reload();
+    } else if (wanted) {
+      // A link whose first read was refused: it is opened now, over the new token.
+      setReconnected('next');
+      void writer.read(async () => {
+        setSession(await api.read(wanted));
+      });
+    } else {
+      // The index: only reads were refused here, so their notice goes.
+      setReconnected('next');
+      writer.clear();
+    }
+  }
 
   return (
     <DraftsContext value={drafts}>
@@ -412,6 +493,27 @@ export function Connected({
             </button>
           </div>
         </div>
+        {lapsed && (
+          // Inert with the rest while the leave prompt is open: only the prompt can be used.
+          <div inert={leaving !== undefined}>
+            <Reconnect
+              connect={connect}
+              session={session}
+              accepted={guard.accepted()}
+              prompting={leaving !== undefined}
+              resume={resume}
+            />
+          </div>
+        )}
+        {/* Always mounted, so the line is announced when it appears. */}
+        <p role="status">
+          {reconnected !== undefined &&
+            reconnected === writer.outcome &&
+            !lapsed &&
+            (reread
+              ? 'Connected again. What the server refused was not sent: press it again to send it.'
+              : 'Connected again, but the session could not be read again: use Reload to see it. What the server refused was not sent: press it again to send it.')}
+        </p>
         {leaving && (
           <div
             role="alertdialog"
@@ -428,6 +530,13 @@ export function Connected({
             {/* Polite: the reader hears the prompt change while it is open (a save that lands, a
                 new destination). The page's own status is inert behind it, so it is said here. */}
             <div id="leave-why" aria-live="polite">
+              {lapsed && (
+                // The panel that asks for a token is inert behind this prompt: said here.
+                <p>
+                  Behind this prompt: the server no longer accepts your token; a token is asked for
+                  on the page.
+                </p>
+              )}
               {places.length > 0 ? (
                 <>
                   <p>Something typed has not been saved. Leaving discards it; nothing is sent.</p>
@@ -506,13 +615,21 @@ export function Connected({
               }}
               prompting={() => prompted.current}
               departed={() => departed.current}
-              choose={(id) => {
+              choose={(id, again) => {
                 // Leaving the index discards both of its forms' input: ask first.
                 leave(() => {
-                  void writer.read(async () => {
-                    const next = await api.read(id);
-                    if (listing === listed.current) open(next);
-                  });
+                  // Taken after this leave's own departure: a later one means the reader went
+                  // elsewhere, and the read's answer is not acted on.
+                  const ticket = departed.current;
+                  const still = () => listing === listed.current && departed.current === ticket;
+                  void writer
+                    .read(async () => {
+                      const next = await api.read(id);
+                      if (still()) open(next);
+                    })
+                    .then((ok) => {
+                      if (!ok && still()) again();
+                    });
                 }, 'the session chosen from the list');
               }}
             />
@@ -524,14 +641,12 @@ export function Connected({
 }
 
 export function SessionsPage({ connect }: { connect: Connect }) {
-  const [api, setApi] = useState<SessionsApi>();
-  const [why, setWhy] = useState('');
-  const disconnect = useCallback((reason?: string) => {
-    setApi(undefined);
-    setWhy(reason ?? '');
+  const [guard, setGuard] = useState<Guard>();
+  const disconnect = useCallback(() => {
+    setGuard(undefined);
   }, []);
-  if (api) {
-    return <Connected api={api} disconnect={disconnect} />;
+  if (guard) {
+    return <Connected guard={guard} connect={connect} disconnect={disconnect} />;
   }
   return (
     <div className="tiles">
@@ -546,12 +661,10 @@ export function SessionsPage({ connect }: { connect: Connect }) {
           e.preventDefault();
           const token = new FormData(e.currentTarget).get('token');
           if (typeof token === 'string' && token.trim()) {
-            setWhy('');
-            setApi(connect(token.trim()));
+            setGuard(guarded(connect(token.trim())));
           }
         }}
       >
-        {why && <p role="alert">{why}</p>}
         <label>
           Access token
           <input type="password" autoComplete="off" name="token" required />

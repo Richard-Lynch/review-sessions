@@ -65,7 +65,7 @@ test('the index opens a session only through finish (asking first) or choose', (
   expect(start).toBeGreaterThan(0);
   expect(outside).toEqual([]);
   expect(index.slice(start, end)).toMatch(/ask\(/);
-  expect(index).toMatch(/choose\(s\.id\)/);
+  expect(index).toMatch(/choose\(s\.id,/);
 });
 
 test('the check finds a route that skips the guard', () => {

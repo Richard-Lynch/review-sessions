@@ -17,12 +17,17 @@
 //       before the answer was lost, the next success here says so.
 //   (b) A new action never reuses an earlier action's key. A stamp is kept only while its outcome
 //       is unknown or the server kept the change after a stale version, and only for identical
-//       input to its own slot. Any answer from the server, or other input to the slot, ends it.
+//       input to its own slot. Any answer from the server but a 401 (see (e)), or other input to
+//       the slot, ends it.
 //   (c) The shown session never moves backwards. That is `useLatest`'s rule, which every
 //       write's `work` goes through.
 //   (d) After a stale version the server keeps the change under its key and settles it when a
 //       write under that key commits, so identical input is re-applied with the version read
 //       since and the same key.
+//   (e) A 401 says nothing about any write: the token was refused (by the server, or here while
+//       the connection is lapsed, with nothing sent). The slot's kept stamp is left exactly as it
+//       was before the press, so after reconnecting the same input re-sends the kept write under
+//       its own key.
 // Writes to other slots never touch a kept stamp. So a lost answer to Q1, then a note on Q2, then
 // the kept Q1 answer again is one answer.
 import { useCallback, useRef, useState } from 'react';
@@ -36,7 +41,14 @@ export type Outcome =
   | { kind: 'working' }
   | { kind: 'saved'; message: string }
   | { kind: 'conflict'; message: string; recovery: string }
-  | { kind: 'failed'; message: string; recovery: string; status?: number };
+  | {
+      kind: 'failed';
+      message: string;
+      recovery: string;
+      status?: number;
+      /** Set when a read failed: re-reading answers it, while a write's failure stays true. */
+      read?: true;
+    };
 
 /**
  * What became of a write: `saved`; `unknown` (no answer came, so it may have landed); `refused`
@@ -118,8 +130,9 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
     };
   }, []);
 
-  const show = useCallback((result: Failed, failed: string, again: string) => {
+  const show = useCallback((result: Failed, failed: string, again: string, read = false) => {
     const error = result.error;
+    const of = read ? { read: true as const } : {};
     if (result.kind === 'refused' && error instanceof Refusal) {
       setOutcome(
         error.conflict
@@ -133,6 +146,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
               message: `${failed}: ${sentence(error.detail)}`,
               recovery: error.recovery,
               status: error.status,
+              ...of,
             },
       );
     } else if (error instanceof Refusal) {
@@ -143,9 +157,10 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
         message: `${failed}: ${sentence(error.detail)}`,
         recovery: `${sentence(error.recovery)} ${again}`,
         status: error.status,
+        ...of,
       });
     } else {
-      setOutcome({ kind: 'failed', message: describe(error), recovery: again });
+      setOutcome({ kind: 'failed', message: describe(error), recovery: again, ...of });
     }
   }, []);
 
@@ -163,7 +178,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
           setOutcome({ kind: 'idle' });
           return true;
         }
-        show(result, 'Not loaded', 'Nothing was changed. Try again.');
+        show(result, 'Not loaded', 'Nothing was changed. Try again.', true);
         return false;
       } finally {
         end();
@@ -181,7 +196,8 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
       try {
         const slot = JSON.stringify([base.id, slotName]);
         const text = JSON.stringify(input);
-        let earlier = kept.current.get(slot);
+        const before = kept.current.get(slot);
+        let earlier = before;
         // Other input to the slot: the reader has replaced the kept draft. The earlier write is
         // never sent again (it may have been withdrawn: a shared comment made private, an
         // exception taken out of a signature). It may still have landed, and not every write is
@@ -213,7 +229,11 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
           });
           return 'saved';
         }
-        if (result.kind === 'unknown') {
+        if (result.error instanceof Refusal && result.error.status === 401) {
+          // (e): put back what was kept before this press, whatever it was.
+          if (before) kept.current.set(slot, before);
+          else kept.current.delete(slot);
+        } else if (result.kind === 'unknown') {
           kept.current.set(slot, { input: text, stamp, unknown: true });
         } else if (result.error instanceof Refusal && result.error.stale) {
           kept.current.set(slot, { input: text, stamp, unknown: false });

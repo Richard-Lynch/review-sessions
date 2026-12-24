@@ -90,7 +90,11 @@ class Server {
     const receipt = this.receipts.get(w.retry_key);
     if (receipt) {
       if (receipt.input !== input || receipt.version !== w.version)
-        throw new Refusal(409, 'Retry key was used with different input', 'Use a new key.');
+        throw new Refusal(
+          409,
+          'Retry key was used with different input',
+          'A write under this retry key already committed. Re-read the session before any new write.',
+        );
       return receipt.answer;
     }
     // As the server: a private note is checked against the note stream, not the version.

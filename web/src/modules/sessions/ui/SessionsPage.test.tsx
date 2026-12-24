@@ -347,20 +347,22 @@ test('a failed index load offers a retry, and All sessions reads the index again
   expect(api.calls.filter((c) => c.method === 'list').length).toBe(before + 1);
 });
 
-test('a token the server does not accept returns to the Connect form, which says why', async () => {
+test('a token the server does not accept is asked for again in place, which says why', async () => {
   const api = fakeSessionsApi();
   api.failNext(new Refusal(401, 'Not authenticated', 'Send a valid bearer token.'), 'list');
   await connect(api);
-  // Wait for the Connect form's own message: the page's failure alert shows first, briefly,
-  // before the 401 sends the reader back, so the first alert found is not the one to check.
-  const why = await screen.findByText(/The server did not accept that token/);
-  expect(why).toHaveAttribute('role', 'alert');
-  expect(screen.getByRole('form', { name: 'Connect' })).toBeInTheDocument();
-  expect(screen.getByLabelText('Access token')).toHaveValue('');
-  // Connecting again clears the message.
-  await user().type(screen.getByLabelText('Access token'), 'good{Enter}');
+  const panel = await screen.findByRole('region', { name: 'Reconnect' });
+  // The token was never accepted (the first list was refused), so it did not stop being.
+  expect(within(panel).getByRole('alert')).toHaveTextContent(
+    'The server did not accept your token.',
+  );
+  expect(screen.queryByRole('form', { name: 'Connect' })).toBeNull();
+  // Carrying on, then loading the list the 401 refused.
+  await user().type(within(panel).getByLabelText('Access token'), 'good{Enter}');
+  await user().click(await screen.findByRole('button', { name: 'Carry on with this token' }));
+  expect(screen.queryByRole('region', { name: 'Reconnect' })).toBeNull();
+  await user().click(await screen.findByRole('button', { name: 'Load the list again' }));
   expect(await screen.findByRole('link', { name: 'Visitor guide' })).toBeInTheDocument();
-  expect(screen.queryByText(/did not accept that token/)).toBeNull();
 });
 
 test('a session opened from the index that answers after All sessions does not pull the reader back', async () => {

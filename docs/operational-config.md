@@ -149,8 +149,9 @@ Accepted for this release, each tracked on its own issue:
    option or variable (see Retained template skills):
    https://github.com/Richard-Lynch/review-sessions/issues/20; to be fixed upstream, tracked on
    https://github.com/Richard-Lynch/template-core/issues/307.
-7. When the token is rejected mid-review, the web reviewer does not yet keep typed text and
-   reconnect in place; tracked on https://github.com/Richard-Lynch/review-sessions/issues/21.
+7. Resolved: when the token is rejected mid-review, the web reviewer keeps the view and every
+   typed text and asks for a token in place; nothing refused is sent again
+   (https://github.com/Richard-Lynch/review-sessions/issues/21).
 8. The sign-off refusal's pointer to readiness, the per-read work of anchoring comments and the
    feedback values carried twice at the port are to be tidied; tracked on
    https://github.com/Richard-Lynch/review-sessions/issues/22.

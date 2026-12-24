@@ -2,8 +2,8 @@
 // and list fields. Only the fields edited here are sent, measured against the item as it was when
 // editing began. When someone else saved the same field meanwhile (a conflict, then a reload), the
 // form names it and keeps both values in view, and only a second save replaces theirs. Their changes
-// to fields not edited here are kept. On a failed save the form keeps everything typed, except
-// for a rejected token, which returns to Connect and discards it
+// to fields not edited here are kept. On a failed save the form keeps everything typed, a
+// rejected token included: a token is asked for in place and the form stays
 // (https://github.com/Richard-Lynch/review-sessions/issues/21). While a save is in flight the
 // fields and Cancel are locked, so nothing typed meanwhile is lost when it closes, and a save's
 // answer only ever closes the editor that sent it.
