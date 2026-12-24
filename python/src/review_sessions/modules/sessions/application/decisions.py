@@ -38,6 +38,7 @@ from review_sessions.modules.sessions.domain.decisions import (
     HANDOVER_FORMAT,
     ITEM_EDGES,
     MANIFEST_FORMAT,
+    MAX_IMPACT_CHANGES,
     PRESENCE,
     STATUSES,
     VOLATILE,
@@ -93,6 +94,9 @@ _HTML_TAG = re.compile(r"<[A-Za-z/!?]")
 # A container marker (quote, bullet, number) and the spaces after it.
 _CONTAINER = re.compile(r"(>|[-*+]|\d{1,9}[.)])( *)")
 CODE_INDENT = 4
+# Quote and list markers read on one line: deeper than any real nesting, the line is compared
+# exactly, as code is, so the cap can show more changes but never hide one.
+MAX_CONTAINER_DEPTH = 32
 type Break = Literal["spaces", "backslash"] | None  # how a paragraph line ends
 
 
@@ -149,15 +153,23 @@ def _collapse(text: str) -> str | None:
 
 
 def _container_code(line: str) -> bool:
-    """Indented code inside a quote or list item: a marker followed by five or more spaces."""
-    rest = line.lstrip(" ")
-    while (marker := _CONTAINER.match(rest)) is not None and marker.end() > 0:
+    """Indented code inside a quote or list item: a marker followed by five or more spaces.
+
+    The scan moves a position along the line (no slice per marker), and stops after
+    ``MAX_CONTAINER_DEPTH`` markers, treating a line with more as code.
+    """
+    position = len(line) - len(line.lstrip(" "))
+    for _ in range(MAX_CONTAINER_DEPTH):
+        marker = _CONTAINER.match(line, position)
+        if marker is None or marker.end() == position:
+            return False
         if len(marker[2]) > CODE_INDENT:
             return True
         if not marker[2] and marker[1] != ">":
             return False  # "-x" or "**" is text, not a list item
-        rest = rest[marker.end() :]
-    return False
+        position = marker.end()
+    deeper = _CONTAINER.match(line, position)
+    return deeper is not None and deeper.end() > position  # past the cap: compared exactly
 
 
 def _code(line: str) -> bool:
@@ -460,7 +472,11 @@ def _impact(
         return base.model_copy(update={"status": "unresolved_baseline"})
     changes = comparison.changes(question)
     return base.model_copy(
-        update={"status": "needs_review" if changes else "current", "changes": changes}
+        update={
+            "status": "needs_review" if changes else "current",  # from the full list
+            "changes": changes[:MAX_IMPACT_CHANGES],
+            "changes_omitted": max(len(changes) - MAX_IMPACT_CHANGES, 0),
+        }
     )
 
 

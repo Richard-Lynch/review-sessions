@@ -5,6 +5,7 @@ into code spans, the records diffed and parent maps built while computing impact
 records visited and copied while reading a session's feedback or validating a package's.
 """
 
+import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import SupportsIndex
@@ -213,3 +214,87 @@ def test_validating_a_packages_feedback_visits_each_revisions_records_once(
     assert len(stored) == 3 * size
     assert VISITS[0] <= 3 * size  # one index per revision, reused by every event
     assert not made
+
+
+class CountedMatches:
+    """Stands in for the container-marker pattern, counting every match attempt."""
+
+    def __init__(self, real: re.Pattern[str]) -> None:
+        self.real = real
+        self.calls = 0
+
+    def match(self, text: str, pos: int = 0) -> re.Match[str] | None:
+        self.calls += 1
+        return self.real.match(text, pos)
+
+
+def test_a_line_of_markers_is_scanned_a_bounded_number_of_times(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """However long the run of markers, the scan stops at the nesting cap."""
+    counted = CountedMatches(decisions._CONTAINER)
+    monkeypatch.setattr(decisions, "_CONTAINER", counted)
+    seen: list[int] = []
+    for markers in (5_000, 20_000):
+        counted.calls = 0
+        assert decisions._container_code("> " * markers + "text")  # past the cap: kept exactly
+        seen.append(counted.calls)
+    assert seen[0] == seen[1] <= decisions.MAX_CONTAINER_DEPTH + 1
+
+
+def slicing_scan(line: str) -> bool:
+    """The scan as it was, re-slicing the rest of the line per marker: the parity reference."""
+    rest = line.lstrip(" ")
+    while (marker := decisions._CONTAINER.match(rest)) is not None and marker.end() > 0:
+        if len(marker[2]) > decisions.CODE_INDENT:
+            return True
+        if not marker[2] and marker[1] != ">":
+            return False
+        rest = rest[marker.end() :]
+    return False
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "plain text",
+        "> quoted",
+        ">      code in a quote",
+        "> > >      code three deep",
+        "- item",
+        "-      code in an item",
+        "1. step",
+        "12)      code in a numbered item",
+        "  > - 3.      deep code",
+        "-x is text",
+        "** is text",
+        ">>>no spaces",
+        "> " * 31 + "     code at depth 31",
+        "> " * 31 + "text at depth 31",
+        "> " * 32 + "text at the cap",
+        "",
+        "      top-level indent",
+    ],
+)
+def test_ordinary_nested_lines_read_as_they_did(line: str) -> None:
+    assert decisions._container_code(line) == slicing_scan(line)
+
+
+@pytest.mark.parametrize("size", [100, 300])
+def test_an_impacts_change_list_is_capped_and_counts_what_it_left_out(size: int) -> None:
+    """Many answered questions over one long chain: each list stops at the cap, says how many
+    it left out, and needs review exactly as before."""
+    answered = 40
+    session = chained(size, answered)
+    found = decisions.impacts(session)
+    one, two = session.revisions[0].content, session.revisions[1].content
+    reviewed = [impact for impact in found.items if impact.status != "unanswered"]
+    assert len(reviewed) == answered
+    total = 0
+    for impact in reviewed:
+        full = decisions.compare(impact.item_id, one, two)
+        assert impact.status == "needs_review"
+        assert impact.changes == full[: decisions.MAX_IMPACT_CHANGES]
+        assert impact.changes_omitted == len(full) - len(impact.changes)
+        total += len(impact.changes)
+    assert total <= answered * decisions.MAX_IMPACT_CHANGES  # whatever the chain's length
