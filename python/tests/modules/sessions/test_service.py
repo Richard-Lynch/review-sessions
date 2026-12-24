@@ -1709,8 +1709,9 @@ def test_more_than_one_authorization_header_has_no_actor_even_with_one_token() -
 
 
 def task(custom: dict[str, JsonValue]) -> Command:
+    """An added task; every key but ``custom``'s is already in sorted order."""
     return Command.model_validate(
-        {"action": "add_item", "data": {"id": "T1", "kind": "task", "title": "x", "custom": custom}}
+        {"action": "add_item", "data": {"custom": custom, "id": "T1", "kind": "task", "title": "x"}}
     )
 
 
@@ -1738,7 +1739,8 @@ async def test_a_retry_with_reordered_keys_is_refused_as_reused(
     flow: Flow, repo: MemorySessions
 ) -> None:
     """Key order is part of a retry's identity, so a v2 receipt never falls back to the sorted
-    hash (here the stored hex and the reordered resend's sorted hash are the same digits)."""
+    hash: the first input is in sorted order throughout, so the stored hex and the reordered
+    resend's sorted hash are the same digits, and only the prefix keeps them apart."""
     target = flow.target("same")
     await flow.service.mutate(OWNER, target, task({"a": 1, "b": 2}))
     stored, _ = repo.receipts[flow.session.id, scoped(OWNER, "same")]
