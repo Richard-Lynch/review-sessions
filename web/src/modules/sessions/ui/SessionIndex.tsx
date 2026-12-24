@@ -88,16 +88,27 @@ export function SessionIndex({
     );
   }
 
+  // Set by a failed open: the list is then read without the writer, whose success would clear
+  // the page's notice of that failure before the reader has read it.
+  const quietly = useRef(false);
   useEffect(() => {
-    void writer
-      .read(async () => {
-        const page = await api.list(asked.cursor);
-        setList(page);
-        setShown({ cursor: asked.cursor, pages: asked.pages });
-      })
-      .then((ok) => {
-        setFailed(!ok);
-      });
+    const load = async () => {
+      const page = await api.list(asked.cursor);
+      setList(page);
+      setShown({ cursor: asked.cursor, pages: asked.pages });
+    };
+    const quiet = quietly.current;
+    quietly.current = false;
+    void (
+      quiet
+        ? load().then(
+            () => true,
+            () => false,
+          )
+        : writer.read(load)
+    ).then((ok) => {
+      setFailed(!ok);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `writer` is a new object each render; read again only for a new page or a retry
   }, [api, asked]);
 
@@ -134,6 +145,7 @@ export function SessionIndex({
                       // If the session cannot be read, the list is read again (a draft made
                       // meanwhile then shows).
                       choose(s.id, () => {
+                        quietly.current = true;
                         setAsked((now) => ({ ...now, attempt: now.attempt + 1 }));
                       });
                     }}

@@ -846,6 +846,8 @@ test('a chosen session that cannot be read sends the list to be read again', asy
   await user().click(screen.getByRole('link', { name: 'Visitor guide' }));
   expect(await screen.findByRole('link', { name: 'Made elsewhere' })).toBeInTheDocument();
   expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  // Why the session did not open stays in view across that refresh, with what to do.
+  expect(screen.getByText(/Not loaded: Unexpected error/)).toBeInTheDocument();
 });
 
 test('a link whose address is not a valid identifier is not echoed in the prompt', async () => {
