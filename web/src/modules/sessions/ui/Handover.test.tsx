@@ -691,3 +691,27 @@ test('an exception typed before readiness fails to reload stays in view, not sen
     'Why it is acceptable now: Typed reason\nOwner: editor',
   );
 });
+
+test('with only exceptions that cannot be approved left, the summary says to write replacements', async () => {
+  earlierExceptions([exception('ada', 'dev', 'Theirs')]);
+  await screen.findByRole('list', { name: 'Earlier exceptions' });
+  expect(
+    screen.getByText(
+      "The earlier exceptions left can't be approved, as their owners are no longer members: write a replacement for each one above to sign (1 left).",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/approve each one above/)).toBeNull();
+});
+
+test('with an exception that can be approved and one that cannot, for two items, the summary says both', async () => {
+  earlierExceptions([
+    exception('ada', 'dev', 'Theirs'),
+    { ...exception('cleo', 'bea', 'Ours'), item_id: 'Q2', scope: 'Q2' },
+  ]);
+  await screen.findByRole('list', { name: 'Earlier exceptions' });
+  expect(
+    screen.getByText(
+      "Only earlier signers' exceptions cover this revision: approve each one above, or write a replacement where it can't be approved, to sign (2 left).",
+    ),
+  ).toBeInTheDocument();
+});

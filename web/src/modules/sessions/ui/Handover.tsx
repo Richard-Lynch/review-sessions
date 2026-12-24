@@ -478,8 +478,19 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
         <p>Nothing blocks signing this revision.</p>
       ) : signs && !mine && leftEarlier.length > 0 ? (
         <p>
-          Only earlier signers&apos; exceptions cover this revision: approve each one above to sign
-          ({String(leftEarlier.length)} left).
+          {(() => {
+            // An item left is approved (one of its exceptions has a member owner) or replaced
+            // (none has): say which the reader must do.
+            const approvable = leftEarlier.filter((id) =>
+              listed.some((e) => e.item_id === id && member(e)),
+            ).length;
+            const left = `(${String(leftEarlier.length)} left)`;
+            return approvable === leftEarlier.length
+              ? `Only earlier signers' exceptions cover this revision: approve each one above to sign ${left}.`
+              : approvable === 0
+                ? `The earlier exceptions left can't be approved, as their owners are no longer members: write a replacement for each one above to sign ${left}.`
+                : `Only earlier signers' exceptions cover this revision: approve each one above, or write a replacement where it can't be approved, to sign ${left}.`;
+          })()}
         </p>
       ) : signs && !mine && replacing.length > 0 ? (
         <p>
