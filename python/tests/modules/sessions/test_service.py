@@ -2003,10 +2003,14 @@ def receipts_gone(monkeypatch: pytest.MonkeyPatch, repo: MemorySessions) -> None
     async def receipt(sid: str, retry: str) -> tuple[str, Session] | None:
         return None
 
+    async def created(retry: str) -> tuple[str, Session] | None:
+        return None
+
     async def note_receipt(sid: str, author_id: str, retry: str) -> str | None:
         return None
 
     monkeypatch.setattr(repo, "receipt", receipt)
+    monkeypatch.setattr(repo, "created", created, raising=False)  # a store with no creates
     monkeypatch.setattr(repo, "note_receipt", note_receipt)
 
 
@@ -2030,6 +2034,7 @@ async def test_a_create_refused_as_reused_with_no_receipt_to_read_is_still_refus
     content = guide()
     first = await service.create(OWNER, content, "race-gone")
     as_before(repo, first.id, "race-gone", ["create", content.model_dump(mode="json")])
+    repo.creates[scoped(OWNER, "race-gone")] = repo.receipts[first.id, scoped(OWNER, "race-gone")]
     receipts_gone(monkeypatch, repo)
     with pytest.raises(RetryKeyReusedError, match="different input"):
         await service.create(OWNER, content, "race-gone")

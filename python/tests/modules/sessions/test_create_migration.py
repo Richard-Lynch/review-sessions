@@ -12,7 +12,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 import pytest
 from alembic import command
-from sqlalchemy import Engine, TextClause, create_engine, text
+from sqlalchemy import TextClause, create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from conftest import alembic_config, scratch_database
@@ -43,7 +43,7 @@ STORED = (
     ),
     text("SELECT sid, position, data::text FROM sessions_events ORDER BY sid, position"),
     text("SELECT sid, retry_key, digest FROM sessions_retries ORDER BY sid, retry_key"),
-    text("SELECT sid, actor_id, role FROM sessions_members ORDER BY sid, actor_id"),
+    text("SELECT sid, actor_id FROM sessions_members ORDER BY sid, actor_id"),
 )
 TABLES = text(
     "SELECT table_name, column_name FROM information_schema.columns"
@@ -174,7 +174,8 @@ async def test_the_upgrade_says_how_many_rows_it_skipped_and_names_none(
 ) -> None:
     """A skip is never silent; its line carries counts only, no session ID or key."""
     _, ids = upgraded
-    said = [r.getMessage() for r in caplog.records if "create receipt" in r.getMessage()]
+    upgrading = caplog.get_records("setup")  # the upgrade ran while the fixture set up
+    said = [r.getMessage() for r in upgrading if "create receipt" in r.getMessage()]
     assert said == [
         "Recorded 1 create receipt; skipped 1 session whose ID is not its retry key's derivation"
     ]
@@ -265,7 +266,7 @@ async def test_the_downgrade_drops_only_the_receipts_and_an_upgrade_records_them
     assert receipts(url) == first
 
 
-def test_offline_sql_refuses_a_database_that_holds_sessions(
+async def test_offline_sql_refuses_a_database_that_holds_sessions(
     worker_id: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Offline SQL cannot check each row's derivation: its SQL passes empty and stops on any."""
@@ -277,21 +278,20 @@ def test_offline_sql_refuses_a_database_that_holds_sessions(
         command.upgrade(alembic_config(url), BEFORE)
         engine = create_engine(url)
         try:
-            check_guard(engine, guard)
+            with engine.begin() as connection:
+                connection.execute(text(guard))  # an empty database is recorded offline
+            await held(url)
+            with pytest.raises(DBAPIError, match="online only"), engine.begin() as connection:
+                connection.execute(text(guard))
         finally:
             engine.dispose()
 
 
-def check_guard(engine: Engine, guard: str) -> None:
-    """The rendered guard passes on an empty database and stops on one session."""
-    with engine.begin() as connection:
-        connection.execute(text(guard))  # an empty database is recorded offline
-    with engine.begin() as connection:
-        connection.execute(
-            text(
-                "INSERT INTO sessions_snapshots (sid, version, retry_key, digest, data)"
-                " VALUES ('held', 1, 'k1', 'd', CAST('{}' AS json))"
-            )
-        )
-    with pytest.raises(DBAPIError, match="online only"), engine.begin() as connection:
-        connection.execute(text(guard))
+async def held(url: str) -> None:
+    """One session, created as the revision before stored it."""
+    engine = make_engine(url)
+    try:
+        repo = SqlSessions(make_session_factory(engine))
+        await created_the_old_way(repo, OWNER, "k-held", old_derivation(OWNER, "k-held"))
+    finally:
+        await engine.dispose()
