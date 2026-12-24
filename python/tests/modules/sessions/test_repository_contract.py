@@ -28,14 +28,17 @@ from review_sessions.modules.sessions.adapters.db import (
 from review_sessions.modules.sessions.domain.feedback import Response
 from review_sessions.modules.sessions.domain.models import (
     MAX_RECOVERIES,
+    Entry,
     Event,
+    Item,
     NotesChangedError,
     Recovery,
     RetryKeyReusedError,
+    Revision,
     Session,
     StaleVersionError,
 )
-from review_sessions.modules.sessions.ports.outbound import NoteAppend, Repository
+from review_sessions.modules.sessions.ports.outbound import NoteAppend, Repository, Stage
 from tests.conftest import NOW
 from tests.modules.sessions.fakes import MemorySessions
 from tests.modules.sessions.museum import EDITOR, OWNER, REVIEWER, question
@@ -249,3 +252,141 @@ async def test_a_recovery_kept_after_its_key_committed_is_not_kept(repo: Reposit
     await repo.append_notes("s", EDITOR.id, 0, [note("a")], "noted", "n")
     await repo.preserve(lost(2, "noted", 2))
     assert await repo.recoveries("s", EDITOR.id) == []
+
+
+def add_item(after: Session) -> None:
+    after.content.items.append(Item(id="task-1", custom={"x": 1, "y": 2, "z": [1, 2]}))
+
+
+def reorder_custom(after: Session) -> None:
+    custom = after.content.items[0].custom
+    after.content.items[0].custom = {"z": custom["z"], "y": custom["y"], "x": custom["x"]}
+
+
+def retype_a_number(after: Session) -> None:
+    after.content.items[0].custom = {**after.content.items[0].custom, "x": 1.0}
+
+
+def discuss(after: Session) -> None:
+    entry = Entry(actor=OWNER, at=NOW, text=f"entry {after.version}")
+    after.content.items[0].discussion.append(entry)
+
+
+def publish(after: Session) -> None:
+    content = after.content.model_copy(deep=True)
+    number = len(after.revisions) + 1
+    after.revisions.append(Revision(number=number, content=content, at=NOW, actor=OWNER))
+    after.state = "published"
+
+
+def import_an_unmatched_revision(after: Session) -> None:
+    other = after.content.model_copy(deep=True)
+    other.title = "Not the content of its publish version"
+    number = len(after.revisions) + 1
+    after.revisions.append(
+        Revision(number=number, content=other, at=NOW, actor=OWNER, imported=True)
+    )
+
+
+def revise(after: Session) -> None:
+    after.state = "draft"
+
+
+def member(after: Session) -> None:
+    after.members = {**after.members, EDITOR.id: "editor"}
+
+
+def feedback(after: Session) -> None:
+    after.feedback = {**after.feedback, "events": [{"seq": after.version, "k": [1, "x"]}]}
+
+
+def title(after: Session) -> None:
+    after.title = after.content.title = f"Title {after.version}"
+
+
+CHANGES = {
+    "add item": add_item,
+    "reorder custom": reorder_custom,
+    "retype a number": retype_a_number,
+    "discuss": discuss,
+    "publish": publish,
+    "import an unmatched revision": import_an_unmatched_revision,
+    "revise": revise,
+    "member": member,
+    "feedback": feedback,
+    "title": title,
+}
+
+
+def following(previous: Session, change: str) -> Session:
+    """The next version of ``previous`` after one kind of edit, with its history event."""
+    after = previous.model_copy(deep=True)
+    after.version += 1
+    after.history.append(Event(actor=OWNER, at=NOW, action=change, version=after.version))
+    CHANGES[change](after)
+    return after
+
+
+EDITS = [
+    "add item",
+    *["discuss"] * 6,
+    "reorder custom",
+    "publish",
+    "feedback",
+    "retype a number",
+    "import an unmatched revision",
+    "revise",
+    "member",
+    *["discuss", "title"] * 6,
+    "publish",
+    "feedback",
+]
+
+
+async def written(repo: Repository, sid: str) -> list[Session]:
+    versions = [snapshot(sid)]
+    await repo.append(versions[0], "k1", "d1", create=True)
+    for change in EDITS:
+        versions.append(following(versions[-1], change))
+        await repo.append(versions[-1], f"k{versions[-1].version}", f"d{versions[-1].version}")
+    return versions
+
+
+async def test_every_version_reads_back_exactly_as_written(repo: Repository) -> None:
+    """Text, not equality: key order and the written form of every number must survive."""
+    versions = await written(repo, "s")
+    for stored in versions:
+        read = await repo.at_version("s", stored.version)
+        assert read
+        assert read.model_dump_json() == stored.model_dump_json()
+        receipt = await repo.receipt("s", f"k{stored.version}")
+        assert receipt
+        assert receipt[1].model_dump_json() == stored.model_dump_json()
+    latest = await repo.read("s")
+    assert latest
+    assert latest.model_dump_json() == versions[-1].model_dump_json()
+    streamed = [s.model_dump_json() async for s in repo.versions("s")]
+    assert streamed == [s.model_dump_json() for s in versions]
+    assert list(latest.content.items[0].custom) == ["z", "y", "x"]
+
+
+async def test_an_unmatched_revision_keeps_its_own_content(repo: Repository) -> None:
+    versions = await written(repo, "s")
+    latest = await repo.read("s")
+    assert latest
+    [first, unmatched, last] = latest.revisions
+    assert unmatched.content.title == "Not the content of its publish version"
+    assert unmatched.imported
+    assert first.content == versions[9].content
+    assert last.content.title == versions[-1].content.title
+
+
+async def test_stages_stream_each_versions_state_and_content(repo: Repository) -> None:
+    assert [stage async for stage in repo.stages("s")] == []
+    versions = await written(repo, "s")
+    await repo.append(snapshot("other"), "r", "d", create=True)
+    stages = [stage async for stage in repo.stages("s")]
+    assert stages == [Stage(version=s.version, state=s.state, content=s.content) for s in versions]
+    assert [s.content.model_dump_json() for s in stages] == [
+        s.content.model_dump_json() for s in versions
+    ]

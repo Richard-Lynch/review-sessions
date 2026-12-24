@@ -1,0 +1,87 @@
+"""What a session stores grows with what its writes send, not with the square of its writes.
+
+Each workload writes through the real service on Postgres, then checks that every version reads
+back byte for byte and that the rows' text stays under a fixed multiple of the bytes written.
+The constants hold each workload's measured ratio with room to spare; the measurements at
+100, 1,000 and 5,000 writes are reported on https://github.com/Richard-Lynch/review-sessions/issues/18.
+"""
+
+from collections.abc import AsyncGenerator, Sequence
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from review_sessions.modules.common.adapters.db import (
+    make_engine,
+    make_session_factory,
+    transaction,
+)
+from review_sessions.modules.sessions.adapters.db import (
+    MemberRow,
+    RetryClaim,
+    SessionRow,
+    Snapshot,
+    SqlSessions,
+)
+from review_sessions.modules.sessions.domain.models import Command
+from tests.modules.sessions.workloads import (
+    SMALL_CUSTOM,
+    Step,
+    discuss,
+    front_of_a_long_list,
+    item,
+    long_bodies,
+    many_items,
+    mid_list,
+    reorder_custom,
+    retitle,
+    run,
+    under_a_long_key,
+)
+
+pytestmark = [pytest.mark.anyio, pytest.mark.integration]
+
+
+@pytest.fixture
+async def factory(database_url: str) -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
+    """Committed writes on their own engine (the service commits), removed afterwards."""
+    engine = make_engine(database_url)
+    made = make_session_factory(engine)
+    try:
+        yield made
+    finally:
+        async with transaction(made) as db:
+            for table in (Snapshot, SessionRow, MemberRow, RetryClaim):
+                await db.execute(delete(table).where(table.sid.like("storage-%")))
+        await engine.dispose()
+
+
+WORKLOADS: dict[str, tuple[Sequence[Command], Step, int, float]] = {
+    # name: (setup, step, writes, the most the rows' text may be per byte written)
+    "discussion": ([item()], discuss, 200, 12.0),
+    "reorder a small custom object": ([item(custom=SMALL_CUSTOM)], reorder_custom, 200, 12.0),
+    "titles under long bodies": (long_bodies(), retitle, 60, 1.5),
+    "mid-list reorders": (many_items(), mid_list, 80, 3.0),
+    "a value under a long key": ([item()], under_a_long_key, 8, 2.5),
+    "the front of a long list": ([item()], front_of_a_long_list, 12, 1.0),
+}
+
+
+@pytest.mark.parametrize("name", list(WORKLOADS))
+async def test_storage_grows_with_what_is_written_and_reads_back_exactly(
+    factory: async_sessionmaker[AsyncSession], name: str
+) -> None:
+    setup, step, writes, ratio = WORKLOADS[name]
+    sid = f"storage-{uuid4().hex[:8]}"
+    kept: list[str] = []
+    result = await run(factory, sid, writes, step, setup, kept)
+    assert result.text <= ratio * result.written, result
+    repo = SqlSessions(factory)
+    for version, expected in enumerate(kept, 2):
+        read = await repo.at_version(sid, version)
+        assert read
+        assert read.model_dump_json() == expected
+    streamed = [session.model_dump_json() async for session in repo.versions(sid)]
+    assert streamed[1:] == kept

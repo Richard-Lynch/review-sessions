@@ -12,7 +12,7 @@ from review_sessions.modules.sessions.domain.models import (
     StaleVersionError,
     Summary,
 )
-from review_sessions.modules.sessions.ports.outbound import NoteAppend
+from review_sessions.modules.sessions.ports.outbound import NoteAppend, Stage
 
 
 class MemorySessions:
@@ -37,6 +37,10 @@ class MemorySessions:
     async def versions(self, sid: str) -> AsyncGenerator[Session]:
         for stored in sorted(self.snapshots.get(sid, []), key=lambda s: s.version):
             yield stored.model_copy(deep=True)
+
+    async def stages(self, sid: str) -> AsyncGenerator[Stage]:
+        async for stored in self.versions(sid):
+            yield Stage(version=stored.version, state=stored.state, content=stored.content)
 
     async def visible(self, actor_id: str, offset: int, limit: int) -> list[Summary]:
         latest = [stored[-1] for _, stored in sorted(self.snapshots.items())]

@@ -5,7 +5,13 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from review_sessions.modules.sessions.domain.feedback import Response
-from review_sessions.modules.sessions.domain.models import Recovery, Session, Summary
+from review_sessions.modules.sessions.domain.models import (
+    Content,
+    Recovery,
+    Session,
+    State,
+    Summary,
+)
 
 
 @dataclass(frozen=True)
@@ -15,6 +21,15 @@ class NoteAppend:
     author_id: str
     base: int
     events: Sequence[Response]
+
+
+@dataclass(frozen=True)
+class Stage:
+    """One stored version's state and content, without its history, revisions or feedback."""
+
+    version: int
+    state: State
+    content: Content
 
 
 class Repository(Protocol):
@@ -42,6 +57,13 @@ class Repository(Protocol):
 
         The stream may hold a connection and a cursor until it ends: a caller that may stop early
         (an export does, at its size bound) closes it, with ``contextlib.aclosing``.
+        """
+        ...
+
+    def stages(self, sid: str) -> AsyncGenerator[Stage]:
+        """Each stored version's state and content, by version, streamed as ``versions`` is.
+
+        What an export needs of the earlier versions, without rebuilding each one's history.
         """
         ...
 
