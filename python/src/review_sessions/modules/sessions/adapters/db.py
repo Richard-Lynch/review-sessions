@@ -484,54 +484,99 @@ class SqlSessions:
         async with self._sessions() as db:
             return await session_at(db, sid, version)
 
-    async def _replayed(self, sid: str) -> AsyncGenerator[tuple[Snapshot, dict[str, JsonValue]]]:
-        """Each row with its document, by version: one streamed query, one replay in place."""
+    async def _replayed(
+        self, db: AsyncSession, sid: str, last: int
+    ) -> AsyncGenerator[tuple[Snapshot, dict[str, JsonValue]]]:
+        """Versions 1 to ``last`` with their documents: one streamed query, one replay in place.
+
+        Raises:
+            RuntimeError: a version from 1 to ``last`` is missing.
+        """
         query = (
             select(Snapshot)
-            .where(Snapshot.sid == sid)
+            .where(Snapshot.sid == sid, Snapshot.version <= last)
             .order_by(Snapshot.version)
             .execution_options(yield_per=1)  # a checkpoint is up to 16 MB: hold one
         )
         doc: JsonValue = None
-        async with self._sessions() as db:
-            rows = await db.stream_scalars(query)
-            try:
-                async for row in rows:
-                    if row.whole:
-                        doc = row.data
-                    elif isinstance(row.data, list):
-                        doc, _ = apply(doc, [document(op) for op in row.data])
-                    yield row, document(doc)
-            finally:
-                await rows.close()  # the server-side cursor, also when the caller stops early
+        expected = 1
+        rows = await db.stream_scalars(query)
+        try:
+            async for row in rows:
+                if row.version != expected:
+                    break
+                if row.whole:
+                    doc = row.data
+                elif isinstance(row.data, list):
+                    doc, _ = apply(doc, [document(op) for op in row.data])
+                yield row, document(doc)
+                expected += 1
+        finally:
+            await rows.close()  # the server-side cursor, also when the caller stops early
+        if expected != last + 1:
+            msg = f"Version {expected} of {sid} is missing from its stored versions"
+            raise RuntimeError(msg)
 
     async def versions(self, sid: str) -> AsyncGenerator[Session]:
+        """Every version up to the latest when the stream starts, whatever commits meanwhile.
+
+        History and revisions are append-only and commit with or before the version that
+        counts them, so bounding every read by the latest row's counts is one point in time.
+
+        Raises:
+            RuntimeError: a stored list is shorter than the versions that count it.
+        """
+        latest = (
+            select(Snapshot.version, Snapshot.events, Snapshot.revisions)
+            .where(Snapshot.sid == sid)
+            .order_by(Snapshot.version.desc())
+            .limit(1)
+        )
         async with self._sessions() as db:
-            events = select(EventRow.data).where(EventRow.sid == sid).order_by(EventRow.position)
-            history = list(await db.scalars(events))
-            revision_rows = list(
+            bound = (await db.execute(latest)).one_or_none()
+            if bound is None:
+                return
+            last, events, revision_count = bound
+            history = list(
                 await db.scalars(
-                    select(RevisionRow).where(RevisionRow.sid == sid).order_by(RevisionRow.number)
+                    select(EventRow.data)
+                    .where(EventRow.sid == sid, EventRow.position <= events)
+                    .order_by(EventRow.position)
                 )
             )
-        revisions: list[Data] = []
-        async with aclosing(self._replayed(sid)) as replayed:  # its cursor, when stopped early
-            async for row, doc in replayed:
-                for held in revision_rows[len(revisions) : row.revisions]:
-                    data = dict(held.data)
-                    if data.get("content") is None:
-                        data["content"] = content_of(doc)
-                    revisions.append(data)
-                yield assembled(json.loads(encoded(doc)), history[: row.events], revisions)
+            revision_rows = list(
+                await db.scalars(
+                    select(RevisionRow)
+                    .where(RevisionRow.sid == sid, RevisionRow.number <= revision_count)
+                    .order_by(RevisionRow.number)
+                )
+            )
+            if len(history) != events or len(revision_rows) != revision_count:
+                msg = f"The stored history of {sid} is shorter than version {last} counts"
+                raise RuntimeError(msg)
+            revisions: list[Data] = []
+            async with aclosing(self._replayed(db, sid, last)) as replayed:  # its cursor
+                async for row, doc in replayed:
+                    for held in revision_rows[len(revisions) : row.revisions]:
+                        data = dict(held.data)
+                        if data.get("content") is None:
+                            data["content"] = content_of(doc)
+                        revisions.append(data)
+                    yield assembled(json.loads(encoded(doc)), history[: row.events], revisions)
 
     async def stages(self, sid: str) -> AsyncGenerator[Stage]:
-        async with aclosing(self._replayed(sid)) as replayed:  # its cursor, when stopped early
-            async for row, doc in replayed:
-                yield Stage(
-                    version=row.version,
-                    state=STATES.validate_python(doc["state"]),
-                    content=Content.model_validate(doc["content"]),
-                )
+        latest = select(func.max(Snapshot.version)).where(Snapshot.sid == sid)
+        async with self._sessions() as db:
+            last = await db.scalar(latest)
+            if last is None:
+                return
+            async with aclosing(self._replayed(db, sid, last)) as replayed:  # its cursor
+                async for row, doc in replayed:
+                    yield Stage(
+                        version=row.version,
+                        state=STATES.validate_python(doc["state"]),
+                        content=Content.model_validate(doc["content"]),
+                    )
 
     async def visible(self, actor_id: str, offset: int, limit: int) -> list[Summary]:
         page = (

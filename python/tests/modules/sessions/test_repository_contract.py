@@ -5,12 +5,16 @@ on (version arbitration, retry receipts, private-note streams, recovery retentio
 here once, for both.
 """
 
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from datetime import timedelta
 from uuid import uuid4
 
 import anyio
 import pytest
+from pydantic import JsonValue
 from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from review_sessions.modules.common.adapters.db import (
     make_engine,
@@ -390,3 +394,45 @@ async def test_stages_stream_each_versions_state_and_content(repo: Repository) -
     assert [s.content.model_dump_json() for s in stages] == [
         s.content.model_dump_json() for s in versions
     ]
+
+
+async def test_a_stream_reads_one_point_in_time_whatever_commits_meanwhile(
+    repo: Repository,
+) -> None:
+    versions = await written(repo, "s")
+    stream = repo.versions("s")
+    streamed = [(await anext(stream)).model_dump_json()]
+    for change in ["discuss", "publish"]:
+        versions.append(following(versions[-1], change))
+        await repo.append(versions[-1], f"k{versions[-1].version}", f"d{versions[-1].version}")
+    streamed += [stored.model_dump_json() async for stored in stream]
+    assert streamed == [stored.model_dump_json() for stored in versions[:-2]]
+
+
+class CommitsMidRead(SqlSessions):
+    """A write lands between the reads one stream makes: after the history, before the rows."""
+
+    following: Session | None = None
+
+    async def _replayed(
+        self, db: AsyncSession, sid: str, last: int
+    ) -> AsyncGenerator[tuple[Snapshot, dict[str, JsonValue]]]:
+        if self.following is not None:
+            appended, self.following = self.following, None
+            await self.append(appended, "late", "late")
+        async with aclosing(super()._replayed(db, sid, last)) as replayed:
+            async for pair in replayed:
+                yield pair
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("change", ["discuss", "publish"])
+async def test_a_write_between_a_streams_reads_never_shortens_a_version(
+    db_sessions: async_sessionmaker[AsyncSession], change: str
+) -> None:
+    """An append (one more event) and a publish (one more revision) are both left out whole."""
+    repo = CommitsMidRead(db_sessions)
+    versions = await written(repo, "s")
+    repo.following = following(versions[-1], change)
+    streamed = [stored.model_dump_json() async for stored in repo.versions("s")]
+    assert streamed == [stored.model_dump_json() for stored in versions]
