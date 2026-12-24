@@ -140,21 +140,112 @@ def object_operations(
     return True
 
 
+MAX_PAIRS = 64  # per element of both sides: past this, values repeat too much to offer all
+MAX_ALIGNED = 64  # the most insertions and removals an alignment of such a list looks for
+
+
+def common(keys: list[str], pool: dict[str, list[int]]) -> list[tuple[int, int]]:
+    """A longest common subsequence of the old and new elements, as (new, old) index pairs.
+
+    Hunt and Szymanski's method: each new element offers the old ones equal to it, latest
+    first, and a longest run of increasing old indexes among the offers is the subsequence.
+    """
+    ends: list[int] = []  # ends[k]: the smallest old index ending a common run of k + 1
+    tails: list[int] = []  # the node that run ends with
+    nodes: list[tuple[int, int, int]] = []  # (new index, old index, the node before it)
+    for new_index, key in enumerate(keys):
+        for old_index in reversed(pool.get(key, [])):
+            place = bisect.bisect_left(ends, old_index)
+            nodes.append((new_index, old_index, tails[place - 1] if place else -1))
+            if place == len(ends):
+                ends.append(old_index)
+                tails.append(len(nodes) - 1)
+            else:
+                ends[place], tails[place] = old_index, len(nodes) - 1
+    pairs: list[tuple[int, int]] = []
+    node = tails[-1] if tails else -1
+    while node >= 0:
+        new_index, old_index, node = nodes[node]
+        pairs.append((new_index, old_index))
+    return pairs
+
+
+def aligned(old: list[str], new: list[str], limit: int) -> list[tuple[int, int]] | None:
+    """A longest common subsequence as (new, old) index pairs, if ``limit`` edits reach it.
+
+    Myers' method: it costs the lists' length times the edits it needs, whatever repeats, so it
+    suits lists whose values repeat a lot and change a little. ``None`` past ``limit``.
+    """
+    ends: dict[int, int] = {1: 0}  # on each diagonal (old minus new index), the furthest old
+    trace: list[dict[int, int]] = []
+    for edits in range(limit + 1):
+        trace.append(dict(ends))
+        for diagonal in range(-edits, edits + 1, 2):
+            down = diagonal == -edits or (
+                diagonal != edits and ends[diagonal - 1] < ends[diagonal + 1]
+            )
+            x = ends[diagonal + 1] if down else ends[diagonal - 1] + 1
+            y = x - diagonal
+            while x < len(old) and y < len(new) and old[x] == new[y]:
+                x, y = x + 1, y + 1
+            ends[diagonal] = x
+            if x >= len(old) and y >= len(new):
+                return traced(trace, len(old), len(new))
+    return None
+
+
+def traced(trace: list[dict[int, int]], x: int, y: int) -> list[tuple[int, int]]:
+    """The diagonal runs of a Myers search, walked back from its end, as (new, old) pairs."""
+    pairs: list[tuple[int, int]] = []
+    for edits in range(len(trace) - 1, -1, -1):
+        ends = trace[edits]
+        diagonal = x - y
+        down = diagonal == -edits or (
+            diagonal != edits and ends.get(diagonal - 1, -1) < ends.get(diagonal + 1, -1)
+        )
+        before = diagonal + 1 if down else diagonal - 1
+        start = ends[before]
+        while x > start and y > start - before:
+            x, y = x - 1, y - 1
+            pairs.append((y, x))
+        x, y = start, start - before
+    return pairs
+
+
 def matched(
     before: list[JsonValue], after: list[JsonValue]
 ) -> tuple[dict[int, int], list[int], list[int]]:
     """New elements that are old ones unchanged, by written form; and the rest of each side.
 
+    Equal elements that kept their order are paired first, by a longest common subsequence,
+    so repeated values that did not move stay in place: an edit to a list with repeats costs
+    what it costs with distinct values. The rest of the equal ones pair in order, and move.
+    When values repeat so much that the pairs offered pass ``MAX_PAIRS`` per element, the
+    subsequence is found by alignment instead, as long as ``MAX_ALIGNED`` insertions and
+    removals reach it; past that, equal values pair in order, which keeps the work linear.
+
     Returns the old index of each matched new index, then the unmatched old indexes and the
     unmatched new indexes, each in order.
     """
+    olds = [encoded(value) for value in before]
     pool: dict[str, list[int]] = {}
-    for index in reversed(range(len(before))):
-        pool.setdefault(encoded(before[index]), []).append(index)
-    found: dict[int, int] = {}
-    for index, value in enumerate(after):
-        candidates = pool.get(encoded(value))
-        if candidates:
+    for index, key in enumerate(olds):
+        pool.setdefault(key, []).append(index)
+    keys = [encoded(value) for value in after]
+    offered = sum(len(pool.get(key, ())) for key in keys)
+    pairs = (
+        common(keys, pool)
+        if offered <= MAX_PAIRS * (len(before) + len(after))
+        else aligned(olds, keys, MAX_ALIGNED)
+    )
+    found = dict(pairs or [])
+    used = set(found.values())
+    left = {
+        key: [index for index in reversed(held) if index not in used] for key, held in pool.items()
+    }
+    for index, key in enumerate(keys):
+        candidates = left.get(key)
+        if index not in found and candidates:
             found[index] = candidates.pop()
     used = set(found.values())
     gone = [index for index in range(len(before)) if index not in used]
@@ -183,6 +274,22 @@ def increasing(ranks: list[int]) -> set[int]:
     return kept
 
 
+def nearby(values: list[int], token: int, around: int) -> int:
+    """Where ``token`` is in ``values``, searched outward from ``around``.
+
+    The search costs about the distance to it, which is at most the elements its move shifts.
+    """
+    reach = 1
+    while True:
+        low, high = max(0, around - reach), min(len(values), around + reach)
+        if token in values[low:high]:
+            return values.index(token, low, high)
+        if low == 0 and high == len(values):
+            msg = f"{token} is not in the list"
+            raise ValueError(msg)
+        reach *= 2
+
+
 def list_operations(
     old: list[JsonValue], new: list[JsonValue], path: str, edits: Edits, depth: int
 ) -> bool:
@@ -192,7 +299,9 @@ def list_operations(
     stay put and the rest move. The other elements are paired in order and edited in place, and
     what is left over is removed or added. So a write's patch is in proportion to what changed,
     whatever mix of reorder, edit, append and remove it holds. Each insert, removal or move is
-    charged the list's length, its work at most, so building the patch stays within the budget.
+    charged the elements its replay shifts, exactly as ``apply`` counts them: nothing at the end
+    of the list, so a batch there costs only its own operations. Finding each element costs at
+    most about what it is charged, so building the patch stays within the budget too.
     """
     shortest = min(len(old), len(new))
     start = 0
@@ -211,31 +320,36 @@ def list_operations(
     current = [index for index in range(len(before)) if index in kept]
     length = len(old)
     for old_index in reversed(gone[len(added) :]):
-        edits.charge(length)
+        edits.charge(length - (start + old_index) - 1)  # the elements after it shift
         edits.add({"op": "remove", "path": pointer(path, start + old_index)})
         length -= 1
     order = [found.get(new_index, -1 - new_index) for new_index in range(len(after))]
     still = increasing([token for token in order if token >= 0])
+    previous = -1  # where in ``current`` the element before this one in ``after`` is now
     for place, token in enumerate(order):  # each in, after the one before it in ``after``
         if token in still:
+            previous = current.index(token, previous + 1)
             continue
-        edits.charge(length)
-        source = current.index(token) if token >= 0 else -1
-        if source >= 0:
-            current.pop(source)
-        to = current.index(order[place - 1]) + 1 if place else 0
-        current.insert(to, token)
-        if source < 0:  # a new element
-            value = after[place]
-            edits.add({"op": "add", "path": pointer(path, start + to), "value": value})
+        if token < 0:  # a new element: those after it shift
+            to = previous + 1
+            edits.charge(length - (start + to))
+            edits.add({"op": "add", "path": pointer(path, start + to), "value": after[place]})
             length += 1
-            continue
-        move: Operation = {
-            "op": "move",
-            "from": pointer(path, start + source),
-            "path": pointer(path, start + to),
-        }
-        edits.add(move)
+        else:  # moved: those after it shift out, then those after its new place shift in
+            source = nearby(current, token, previous + 1)
+            current.pop(source)
+            previous -= source <= previous
+            to = previous + 1
+            edits.charge(2 * length - (start + source) - (start + to) - 2)
+            edits.add(
+                {
+                    "op": "move",
+                    "from": pointer(path, start + source),
+                    "path": pointer(path, start + to),
+                }
+            )
+        current.insert(to, token)
+        previous = to
     return True
 
 
@@ -355,10 +469,14 @@ def moved(doc: JsonValue, source: JsonValue, path: str) -> int:
 def step(old: JsonValue, new: JsonValue) -> tuple[Patch | None, int]:
     """The patch from ``old`` to ``new`` and the list elements its replay shifts.
 
-    The patch is ``None`` when it would not rebuild ``new``'s exact text.
+    The patch is ``None`` when it would not rebuild ``new``'s exact text, or does not replay at
+    all: the caller stores the version whole, so a write never fails for a patch.
     """
     patch = difference(old, new)
-    rebuilt, shifted = apply(json.loads(encoded(old)), patch)
+    try:
+        rebuilt, shifted = apply(json.loads(encoded(old)), patch)
+    except IndexError, KeyError, TypeError, ValueError:  # a generator fault: no patch
+        return None, 0
     return (patch if encoded(rebuilt) == encoded(new) else None), shifted
 
 
