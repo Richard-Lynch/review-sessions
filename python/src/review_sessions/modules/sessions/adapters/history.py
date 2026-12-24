@@ -132,21 +132,112 @@ def object_operations(
     return True
 
 
+MAX_PAIRS = 64  # per element of both sides: past this, values repeat too much to offer all
+MAX_ALIGNED = 64  # the most insertions and removals an alignment of such a list looks for
+
+
+def common(keys: list[str], pool: dict[str, list[int]]) -> list[tuple[int, int]]:
+    """A longest common subsequence of the old and new elements, as (new, old) index pairs.
+
+    Hunt and Szymanski's method: each new element offers the old ones equal to it, latest
+    first, and a longest run of increasing old indexes among the offers is the subsequence.
+    """
+    ends: list[int] = []  # ends[k]: the smallest old index ending a common run of k + 1
+    tails: list[int] = []  # the node that run ends with
+    nodes: list[tuple[int, int, int]] = []  # (new index, old index, the node before it)
+    for new_index, key in enumerate(keys):
+        for old_index in reversed(pool.get(key, [])):
+            place = bisect.bisect_left(ends, old_index)
+            nodes.append((new_index, old_index, tails[place - 1] if place else -1))
+            if place == len(ends):
+                ends.append(old_index)
+                tails.append(len(nodes) - 1)
+            else:
+                ends[place], tails[place] = old_index, len(nodes) - 1
+    pairs: list[tuple[int, int]] = []
+    node = tails[-1] if tails else -1
+    while node >= 0:
+        new_index, old_index, node = nodes[node]
+        pairs.append((new_index, old_index))
+    return pairs
+
+
+def aligned(old: list[str], new: list[str], limit: int) -> list[tuple[int, int]] | None:
+    """A longest common subsequence as (new, old) index pairs, if ``limit`` edits reach it.
+
+    Myers' method: it costs the lists' length times the edits it needs, whatever repeats, so it
+    suits lists whose values repeat a lot and change a little. ``None`` past ``limit``.
+    """
+    ends: dict[int, int] = {1: 0}  # on each diagonal (old minus new index), the furthest old
+    trace: list[dict[int, int]] = []
+    for edits in range(limit + 1):
+        trace.append(dict(ends))
+        for diagonal in range(-edits, edits + 1, 2):
+            down = diagonal == -edits or (
+                diagonal != edits and ends[diagonal - 1] < ends[diagonal + 1]
+            )
+            x = ends[diagonal + 1] if down else ends[diagonal - 1] + 1
+            y = x - diagonal
+            while x < len(old) and y < len(new) and old[x] == new[y]:
+                x, y = x + 1, y + 1
+            ends[diagonal] = x
+            if x >= len(old) and y >= len(new):
+                return traced(trace, len(old), len(new))
+    return None
+
+
+def traced(trace: list[dict[int, int]], x: int, y: int) -> list[tuple[int, int]]:
+    """The diagonal runs of a Myers search, walked back from its end, as (new, old) pairs."""
+    pairs: list[tuple[int, int]] = []
+    for edits in range(len(trace) - 1, -1, -1):
+        ends = trace[edits]
+        diagonal = x - y
+        down = diagonal == -edits or (
+            diagonal != edits and ends.get(diagonal - 1, -1) < ends.get(diagonal + 1, -1)
+        )
+        before = diagonal + 1 if down else diagonal - 1
+        start = ends[before]
+        while x > start and y > start - before:
+            x, y = x - 1, y - 1
+            pairs.append((y, x))
+        x, y = start, start - before
+    return pairs
+
+
 def matched(
     before: list[JsonValue], after: list[JsonValue]
 ) -> tuple[dict[int, int], list[int], list[int]]:
     """New elements that are old ones unchanged, by written form; and the rest of each side.
 
+    Equal elements that kept their order are paired first, by a longest common subsequence,
+    so repeated values that did not move stay in place: an edit to a list with repeats costs
+    what it costs with distinct values. The rest of the equal ones pair in order, and move.
+    When values repeat so much that the pairs offered pass ``MAX_PAIRS`` per element, the
+    subsequence is found by alignment instead, as long as ``MAX_ALIGNED`` insertions and
+    removals reach it; past that, equal values pair in order, which keeps the work linear.
+
     Returns the old index of each matched new index, then the unmatched old indexes and the
     unmatched new indexes, each in order.
     """
+    olds = [encoded(value) for value in before]
     pool: dict[str, list[int]] = {}
-    for index in reversed(range(len(before))):
-        pool.setdefault(encoded(before[index]), []).append(index)
-    found: dict[int, int] = {}
-    for index, value in enumerate(after):
-        candidates = pool.get(encoded(value))
-        if candidates:
+    for index, key in enumerate(olds):
+        pool.setdefault(key, []).append(index)
+    keys = [encoded(value) for value in after]
+    offered = sum(len(pool.get(key, ())) for key in keys)
+    pairs = (
+        common(keys, pool)
+        if offered <= MAX_PAIRS * (len(before) + len(after))
+        else aligned(olds, keys, MAX_ALIGNED)
+    )
+    found = dict(pairs or [])
+    used = set(found.values())
+    left = {
+        key: [index for index in reversed(held) if index not in used] for key, held in pool.items()
+    }
+    for index, key in enumerate(keys):
+        candidates = left.get(key)
+        if index not in found and candidates:
             found[index] = candidates.pop()
     used = set(found.values())
     gone = [index for index in range(len(before)) if index not in used]
