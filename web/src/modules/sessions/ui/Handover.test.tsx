@@ -485,3 +485,35 @@ test('the exception fields take no typing while the signature is being sent', as
     { item_id: 'Q1', owner: 'editor', reason: 'Later', date: '2026-02-01', scope: 'Q1' },
   ]);
 });
+
+test('a second Sign press while the signature is in flight leaves the exception fields locked', async () => {
+  const session = museumRound2();
+  session.members = { editor: 'reviewer', cleo: 'owner' };
+  const api = fakeSessionsApi(session);
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const real = api.sign.bind(api);
+  api.sign = async (...args) => {
+    await gate;
+    return real(...args);
+  };
+  render(<Harness api={api} initial={session} View={Handover} />);
+  await userEvent.click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  const why = within(form).getByLabelText('Why it is acceptable now');
+  await userEvent.type(why, 'Later');
+  await userEvent.type(within(form).getByLabelText('Due by'), '2026-02-01');
+  await userEvent.type(within(form).getByLabelText('Scope'), 'Q1');
+  const sign = screen.getByRole('button', { name: 'Sign revision 2' });
+  await userEvent.dblClick(sign);
+  sign.focus();
+  await userEvent.keyboard('{Enter}');
+  await userEvent.type(why, ' and more');
+  expect(why).toHaveValue('Later');
+  expect(screen.getByText(/^Sending the signature:/)).toBeInTheDocument();
+  release();
+  await screen.findByText('Signed revision 2');
+  expect(api.calls.filter((c) => c.method === 'sign')).toHaveLength(1);
+});
