@@ -189,6 +189,19 @@ async def accounted(db: AsyncSession, sid: str, versions: Sequence[Session]) -> 
     return Accounting(documents, patches, causes, shift_checkpoints)
 
 
+async def held(memory: MemorySessions, sid: str) -> Session:
+    stored = await memory.read(sid)
+    assert stored
+    return stored
+
+
+def differing(got: str, want: str) -> str:
+    """Where two texts first part, with a little of each around it."""
+    at = next((n for n, (a, b) in enumerate(zip(got, want, strict=False)) if a != b), None)
+    at = min(len(got), len(want)) if at is None else at
+    return f"at {at}: got {got[at - 60 : at + 60]!r}, want {want[at - 60 : at + 60]!r}"
+
+
 async def run(
     factory: async_sessionmaker[AsyncSession],
     writes: int,
@@ -204,13 +217,13 @@ async def run(
     """
     repo = SqlSessions(factory)
     service = Service(repo=repo, clock=TickingClock())
-    reference = Service(repo=MemorySessions(), clock=TickingClock())
+    memory = MemorySessions()  # what the reference stores: the service returns more than that
+    reference = Service(repo=memory, clock=TickingClock())
     key = f"create-{uuid4()}"  # a new session; the id derives from the key, so both share it
     session = await service.create(OWNER, question(), key)
-    expected = await reference.create(OWNER, question(), key)
-    assert session.model_dump_json() == expected.model_dump_json()
-    versions = [expected]
+    await reference.create(OWNER, question(), key)
     sid = session.id
+    versions = [await held(memory, sid)]
     written = 0
     before = len(session.model_dump_json().encode())
     commands = [*setup, *(None for _ in range(writes))]
@@ -219,12 +232,14 @@ async def run(
         written += len(command.model_dump_json().encode())
         target = Target(sid=sid, version=session.version, retry_key=f"w{number}")
         session = await service.mutate(OWNER, target, command)
-        versions.append(await reference.mutate(OWNER, target, command))
+        await reference.mutate(OWNER, target, command)
+        versions.append(await held(memory, sid))
         before += len(session.model_dump_json().encode())
         if kept is not None:
             latest = await repo.read(sid)
             assert latest
-            assert latest.model_dump_json() == versions[-1].model_dump_json()
+            got, want = latest.model_dump_json(), versions[-1].model_dump_json()
+            assert got == want, differing(got, want)
             kept.append(versions[-1].model_dump_json())
     async with factory() as db:
         text, disk, checkpoints, largest = await stored(db, sid)
