@@ -250,7 +250,7 @@ GUIDE with GUIDE-1, and GUIDE-2 blocked by GUIDE-1). Item commands go through `c
 
 | ID | You see | Do |
 | --- | --- | --- |
-| RC1 | `401`: no token, or one the server didn't issue | Check the token. The web reviewer goes back to its Connect form, says the token was not accepted and asks for it again. Over MCP the same refusal is a tool error ending "Next: Send Authorization: Bearer <token> …"; through the `.mcp.json` bridge every sessions tool gets it: use a client with your header (Setup). |
+| RC1 | `401`: no token, one the server didn't issue, or more than one `Authorization` header | Check the token, and send exactly one `Authorization` header: a request with more is refused unread, on every path, whatever tokens it carries. The web reviewer goes back to its Connect form, says the token was not accepted and asks for it again. Over MCP the same refusal is a tool error ending "Next: Send Authorization: Bearer <token> …"; through the `.mcp.json` bridge every sessions tool gets it: use a client with your header (Setup). |
 | RC2 | `403` | Your role doesn't allow this (readers can't answer, agents can't sign, only the owner reopens, archives or packages); ask the owner. |
 | RC3 | `409` version conflict | Reload and reapply the same change under its original retry key, which settles the kept copy; a different change takes a new key and the old copy is dismissed. Your draft is kept in the web reviewer. For a private note, the conflict names your notes: reload and retry with the new `notes_seq`. |
 | RC4 | `409` "Retry key was used with different input" | Use a new retry key for a different write. |
