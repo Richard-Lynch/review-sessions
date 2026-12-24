@@ -28,6 +28,7 @@ type Step = Callable[[int, Session], Command]
 class Stored:
     """What one session's rows hold after a workload."""
 
+    sid: str
     writes: int
     written: int  # the bytes the writes sent: each command as JSON
     text: int  # the rows' JSON text, as written
@@ -59,19 +60,19 @@ async def stored(db: AsyncSession, sid: str) -> tuple[int, int, int, int]:
 
 async def run(
     factory: async_sessionmaker[AsyncSession],
-    sid: str,
     writes: int,
     step: Step,
     setup: Sequence[Command] = (),
     kept: list[str] | None = None,
 ) -> Stored:
-    """``setup`` then ``writes`` commands from ``step`` on a new session ``sid``.
+    """``setup`` then ``writes`` commands from ``step`` on a new session.
 
     ``kept``, if given, collects each stored version's JSON as written, for read-back checks.
     """
     repo = SqlSessions(factory)
     service = Service(repo=repo, clock=TickingClock())
-    session = await service.create(OWNER, question(), sid)
+    session = await service.create(OWNER, question(), "create")
+    sid = session.id
     written = 0
     before = len(session.model_dump_json().encode())
     commands = [*setup, *(None for _ in range(writes))]
@@ -87,7 +88,7 @@ async def run(
             kept.append(latest.model_dump_json())
     async with factory() as db:
         text, disk, checkpoints, largest = await stored(db, sid)
-    return Stored(len(commands), written, text, disk, checkpoints, largest, before)
+    return Stored(sid, len(commands), written, text, disk, checkpoints, largest, before)
 
 
 def item(**fields: object) -> Command:

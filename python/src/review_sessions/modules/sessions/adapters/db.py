@@ -323,6 +323,36 @@ def assembled(
     return Session.model_validate({**doc, "revisions": list(revisions), "history": list(events)})
 
 
+async def contents_at(db: AsyncSession, sid: str, versions: Sequence[int]) -> dict[int, JsonValue]:
+    """The content of each of ``versions``, in one forward pass over the rows they need.
+
+    Each stored row is replayed at most once: a version continues from the one before it when
+    that is nearer than its own checkpoint, else starts again from the checkpoint.
+    """
+    found: dict[int, JsonValue] = {}
+    doc: JsonValue = None
+    at = 0  # the version ``doc`` holds; 0: none yet
+    for version in sorted(set(versions)):
+        row = await db.get(Snapshot, (sid, version))
+        if row is None:
+            msg = f"Session {sid} has no stored version {version}"
+            raise RuntimeError(msg)
+        first = at + 1 if at and row.base <= at else row.base
+        query = (
+            select(Snapshot)
+            .where(Snapshot.sid == sid, Snapshot.version.between(first, version))
+            .order_by(Snapshot.version)
+        )
+        for step_row in await db.scalars(query):
+            if step_row.whole:
+                doc = json.loads(encoded(step_row.data))
+            elif isinstance(step_row.data, list):
+                doc, _ = apply(doc, [document(op) for op in step_row.data])
+        at = version
+        found[version] = content_of(document(doc))
+    return found
+
+
 async def revisions_for(
     db: AsyncSession, sid: str, count: int, version: int, doc: dict[str, JsonValue]
 ) -> list[Data]:
@@ -332,19 +362,15 @@ async def revisions_for(
         .where(RevisionRow.sid == sid, RevisionRow.number <= count)
         .order_by(RevisionRow.number)
     )
+    rows = list(await db.scalars(query))
+    shared = [row.version for row in rows if row.data.get("content") is None]
+    contents = await contents_at(db, sid, [v for v in shared if v != version])
+    contents[version] = content_of(doc)
     revisions: list[Data] = []
-    for row in await db.scalars(query):
+    for row in rows:
         data = dict(row.data)
         if data.get("content") is None:
-            source = (
-                doc
-                if row.version == version
-                else ((await Chain.load(db, sid, row.version)).document(row.version))
-            )
-            if source is None:
-                msg = f"Revision {row.number} of {sid} names a missing version {row.version}"
-                raise RuntimeError(msg)
-            data["content"] = content_of(source)
+            data["content"] = contents[row.version]
         revisions.append(data)
     return revisions
 

@@ -12,6 +12,7 @@ import pytest
 from pydantic import JsonValue
 
 from review_sessions.modules.sessions.adapters.history import (
+    MAX_DEPTH,
     Patch,
     apply,
     delta,
@@ -170,3 +171,37 @@ def test_a_patch_replays_the_same_twice() -> None:
         doc, _ = apply(doc, second)
         assert doc == {"a": [{"b": 2}]}
     assert first == [{"op": "add", "path": "/a/0", "value": {"b": 1}}]
+
+
+def test_edits_under_a_long_key_stop_at_the_size_of_the_replacement() -> None:
+    """Every path repeats the key: past the replacement's size, the value is replaced."""
+    key = "k" * 100_000
+    old: JsonValue = {key: {str(n): n for n in range(1_000)}}
+    new: JsonValue = {key: {str(n): n + 1 for n in range(1_000)}}
+    patch = roundtrip(old, new)
+    assert len(patch) == 1
+    assert patch_bytes(patch) <= len(encoded(new)) + 40
+
+
+def test_list_edits_that_move_more_than_the_list_holds_replace_it() -> None:
+    old: JsonValue = {"xs": list(range(1_000))}
+    new: JsonValue = {"xs": [*range(10), *range(20, 1_000)]}  # ten removed, 980 moved each
+    assert roundtrip(old, new) == [{"op": "replace", "path": "/xs", "value": new["xs"]}]
+
+
+def test_a_change_deeper_than_the_limit_is_replaced_at_the_limit() -> None:
+    def nested(depth: int, leaf: JsonValue) -> JsonValue:
+        return leaf if depth == 0 else {"a": nested(depth - 1, leaf), "pad": "x" * 50}
+
+    patch = roundtrip(nested(40, 1), nested(40, 2))
+    assert len(patch) == 1
+    assert patch[0]["path"] == "/a" * MAX_DEPTH
+
+
+@pytest.mark.parametrize(("source", "target"), [(3, 7), (7, 3), (0, 9), (9, 0)])
+def test_one_moved_element_is_one_move(source: int, target: int) -> None:
+    items: list[JsonValue] = [{"id": n, "body": "b" * 100} for n in range(10)]
+    reordered = list(items)
+    reordered.insert(target, reordered.pop(source))
+    patch = roundtrip({"items": items}, {"items": reordered})
+    assert patch == [{"op": "move", "from": f"/items/{source}", "path": f"/items/{target}"}]
