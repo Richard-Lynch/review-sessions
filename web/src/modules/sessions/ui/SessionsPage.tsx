@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '../domain/schemas.ts';
 import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
 import { Backlog } from './Backlog.tsx';
-import { DraftsContext, useDrafts } from './drafts.ts';
+import { DraftsContext, PlaceContext, useDrafts } from './drafts.ts';
 import { HandoverPanel } from './Handover.tsx';
 import { History } from './History.tsx';
 import { Review } from './Review.tsx';
@@ -18,6 +18,13 @@ import { useWriter } from './useWriter.ts';
 
 const TABS = ['Review', 'Backlog', 'History', 'Handover'] as const;
 type Tab = (typeof TABS)[number];
+// Each tab's name, as the place around the forms in it (named in the leave prompt).
+const PLACES: Record<Tab, readonly string[]> = {
+  Review: ['Review'],
+  Backlog: ['Backlog'],
+  History: ['History'],
+  Handover: ['Handover'],
+};
 
 function Status({
   outcome,
@@ -145,11 +152,13 @@ function SessionView({
         >
           {/* Review, Backlog and a visited Handover stay mounted: their unsaved drafts survive a
               tab change. History is read afresh on each visit. */}
-          {t === 'Review' && <Review ws={ws} />}
-          {t === 'Backlog' && <Backlog ws={ws} />}
-          {t === 'History' && tab === t && <History ws={ws} />}
-          {/* Per revision: drafts and approvals belong to the revision they were made for; typed text from a revision left behind stays in view (HandoverPanel). */}
-          {t === 'Handover' && visited.includes(t) && <HandoverPanel ws={ws} />}
+          <PlaceContext value={PLACES[t]}>
+            {t === 'Review' && <Review ws={ws} />}
+            {t === 'Backlog' && <Backlog ws={ws} />}
+            {t === 'History' && tab === t && <History ws={ws} />}
+            {/* Per revision: drafts and approvals belong to the revision they were made for; typed text from a revision left behind stays in view (HandoverPanel). */}
+            {t === 'Handover' && visited.includes(t) && <HandoverPanel ws={ws} />}
+          </PlaceContext>
         </div>
       ))}
     </div>
@@ -203,6 +212,7 @@ export function Connected({
   const [leaving, setLeaving] = useState<{
     go: () => void;
     back: Element | null;
+    places: string[];
     stay?: () => void;
   }>();
   const stay = useRef<HTMLButtonElement>(null);
@@ -211,7 +221,12 @@ export function Connected({
       go();
       return;
     }
-    setLeaving({ go, back: document.activeElement, ...(onStay ? { stay: onStay } : {}) });
+    setLeaving({
+      go,
+      back: document.activeElement,
+      places: drafts.places(),
+      ...(onStay ? { stay: onStay } : {}),
+    });
   }
   useEffect(() => {
     if (leaving) stay.current?.focus();
@@ -327,9 +342,15 @@ export function Connected({
             <p id="leave-title">
               <strong>Leave with unsaved input?</strong>
             </p>
-            <p id="leave-why">
-              Something typed here has not been saved. Leaving discards it; nothing is sent.
-            </p>
+            <div id="leave-why">
+              <p>Something typed has not been saved. Leaving discards it; nothing is sent.</p>
+              <p>Unsaved input is in:</p>
+              <ul aria-label="Unsaved input">
+                {leaving.places.map((place) => (
+                  <li key={place}>{place}</li>
+                ))}
+              </ul>
+            </div>
             <div className="actions">
               <button type="button" ref={stay} onClick={stayHere}>
                 Stay

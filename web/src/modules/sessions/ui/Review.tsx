@@ -17,7 +17,7 @@ export function Review({ ws }: { ws: Workspace }) {
   const [selected, setSelected] = useState<string>();
   // Text typed on a card the session no longer has stays in view, read-only, until dismissed.
   const [gone, setGone] = useState<{ label: string; text: string }[]>([]);
-  useDraft(gone.length > 0);
+  useDraft(gone.length > 0, 'Unsent text from cards no longer in the session');
   // Cards holding unsent text: one the filters hide is named in a notice, never only in the
   // leave prompt.
   const [holding, setHolding] = useState<string[]>([]);
@@ -157,7 +157,7 @@ export function Review({ ws }: { ws: Workspace }) {
             else boxes.current.delete(r.card.id);
           }}
         >
-          <DraftScope id={r.card.id} holding={setHolding}>
+          <DraftScope id={r.card.id} name={`Card ${r.card.id}`} holding={setHolding}>
             <CardView
               row={r}
               ws={ws}

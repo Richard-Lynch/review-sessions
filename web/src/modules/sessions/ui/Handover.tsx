@@ -41,7 +41,7 @@ const typedText = (d: Draft) => Boolean(d.reason.trim() || d.scope.trim() || d.d
  */
 export function HandoverPanel({ ws }: { ws: Workspace }) {
   const [kept, setKept] = useState<Kept[]>([]);
-  useDraft(kept.length > 0);
+  useDraft(kept.length > 0, 'Unsent exception text');
   return (
     <div className="stack">
       {kept.map((k, i) => (
@@ -74,7 +74,7 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
   // Map, never an object, so no ID collides with a prototype's property.
   const [excepted, setExcepted] = useState<ReadonlyMap<string, Draft>>(new Map());
   // An exception's typed text is a draft; a ticked box alone is not.
-  useDraft([...excepted.values()].some(typedText));
+  useDraft([...excepted.values()].some(typedText), 'Exceptions being written');
   // When this revision's Handover goes (the session moved to another revision), its typed text is
   // handed to the panel to keep in view, never dropped unseen.
   const last = useRef({ excepted, revision: session.revision, keep });

@@ -49,7 +49,7 @@ export function ItemEditor({
   const [pending, setPending] = useState(false);
   // Typed input: any field that differs from where editing began (checked on every change).
   const [changed, setChanged] = useState(false);
-  useDraft(changed || source !== (baseline?.body ?? ''));
+  useDraft(changed || source !== (baseline?.body ?? ''), item ? 'Item editor' : 'New item');
   // False once this editor is gone: a late answer then neither updates nor closes anything (the
   // editor open by then is another one).
   const alive = useRef(true);

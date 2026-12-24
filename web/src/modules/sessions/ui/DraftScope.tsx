@@ -4,19 +4,23 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useContext, useMemo } from 'react';
 
-import { DraftsContext, scopedDrafts } from './drafts.ts';
+import { DraftsContext, PlaceContext, scopedDrafts } from './drafts.ts';
 
-/** Marks `id` in `holding` while anything inside holds unsent text. */
+/** Marks `id` in `holding` while anything inside holds unsent text; `name` names the region. */
 export function DraftScope({
   id,
+  name,
   holding,
   children,
 }: {
   id: string;
+  name: string;
   holding: Dispatch<SetStateAction<string[]>>;
   children: ReactNode;
 }) {
   const parent = useContext(DraftsContext);
+  const around = useContext(PlaceContext);
+  const places = useMemo(() => [...around, name], [around, name]);
   const drafts = useMemo(
     () =>
       scopedDrafts(parent, (now) => {
@@ -27,5 +31,9 @@ export function DraftScope({
       }),
     [parent, id, holding],
   );
-  return <DraftsContext value={drafts}>{children}</DraftsContext>;
+  return (
+    <DraftsContext value={drafts}>
+      <PlaceContext value={places}>{children}</PlaceContext>
+    </DraftsContext>
+  );
 }

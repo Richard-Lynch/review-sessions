@@ -47,7 +47,7 @@ test('All sessions with a typed draft asks first; Stay keeps it and returns focu
   await user().click(all);
   const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
   expect(prompt).toHaveAccessibleDescription(
-    'Something typed here has not been saved. Leaving discards it; nothing is sent.',
+    'Something typed has not been saved. Leaving discards it; nothing is sent. Unsaved input is in: Review: Card Q1: Feedback',
   );
   expect(within(prompt).getByRole('button', { name: 'Stay' })).toHaveFocus();
   await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
@@ -61,6 +61,51 @@ test('All sessions with a typed draft asks first; Stay keeps it and returns focu
   expect(writes(api)).toEqual([]);
   // Nothing typed is left, so nothing asks any more.
   expect(asksOnUnload()).toBe(false);
+});
+
+const places = () =>
+  within(screen.getByRole('list', { name: 'Unsaved input' }))
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
+
+test('the prompt names each place that holds unsaved input, in Review and Handover', async () => {
+  await open(fakeSessionsApi(museumRound2()));
+  await typeComment();
+  await user().click(screen.getByRole('tab', { name: 'Handover' }));
+  await user().click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Reason');
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  expect(places()).toEqual(['Review: Card Q1: Feedback', 'Handover: Exceptions being written']);
+});
+
+test('the prompt names each place that holds unsaved input, in the Backlog', async () => {
+  const draft: Session = museum({
+    state: 'draft',
+    role: 'editor',
+    content: { ...museum().content, items: [item('i1', 'Signs', { key: 'SIGNS' })] },
+  });
+  await open(fakeSessionsApi(draft));
+  await user().click(screen.getByRole('tab', { name: 'Backlog' }));
+  const backlog = screen.getByRole('tabpanel', { name: 'Backlog' });
+  await user().click(within(backlog).getByRole('button', { name: /^SIGNS · Signs/ }));
+  await user().type(within(backlog).getByLabelText('Add to the shared discussion'), 'Thought');
+  await user().click(within(backlog).getByRole('button', { name: 'Edit item' }));
+  const editor = within(backlog).getByRole('form', { name: 'Edit SIGNS' });
+  await user().type(within(editor).getByLabelText('Title'), ' again');
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual([
+    'Backlog: Item SIGNS: Add to the shared discussion',
+    'Backlog: Item SIGNS: Item editor',
+  ]);
+});
+
+test('the prompt names each form on the index that holds unsaved input', async () => {
+  const { create, pack } = await index(fakeSessionsApi());
+  await user().type(within(pack).getByRole('textbox'), 'not yet');
+  await user().type(within(create).getByLabelText('Title'), 'Typed');
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['Import a package', 'New session']);
 });
 
 test('Escape on the prompt is Stay', async () => {

@@ -29,7 +29,7 @@ function ThreadView({
   keep?: ((text: string) => void) | undefined;
 }) {
   const [edit, setEdit] = useState<string>();
-  useDraft(edit !== undefined && edit !== thread.text);
+  useDraft(edit !== undefined && edit !== thread.text, 'Feedback being edited');
   const last = useRef({ unsent: '', keep });
   useEffect(() => {
     last.current = { unsent: edit !== undefined && edit !== thread.text ? edit : '', keep };
@@ -216,7 +216,7 @@ export function FeedbackPanel({
   const [personal, setPersonal] = useState(false);
   const [anchor, setAnchor] = useState<Anchor>();
   const [typed, setTyped] = useState('');
-  useDraft(comment.trim() !== '' || typed.trim() !== '');
+  useDraft(comment.trim() !== '' || typed.trim() !== '', 'Feedback');
   const unsent =
     comment.trim() || typed.trim()
       ? [comment, (anchor?.quote ?? typed) && `Quote: ${anchor?.quote ?? typed}`]

@@ -77,7 +77,7 @@ function Details({
     };
   }, [editing, onEditing]);
   const [text, setText] = useState('');
-  useDraft(text.trim() !== '');
+  useDraft(text.trim() !== '', 'Add to the shared discussion');
   const [target, setTarget] = useState('');
   const items = session.content.items;
   const parentId =
@@ -687,7 +687,7 @@ export function Backlog({ ws }: { ws: Workspace }) {
                 else boxes.current.delete(id);
               }}
             >
-              <DraftScope id={id} holding={setHolding}>
+              <DraftScope id={id} name={`Item ${itemName(item)}`} holding={setHolding}>
                 <Details ws={ws} item={item} run={run} send={send} onEditing={setEditorOpen} />
               </DraftScope>
             </div>

@@ -37,7 +37,8 @@ export function SessionIndex({
   const [title, setTitle] = useState('');
   const [question, setQuestion] = useState('');
   const [source, setSource] = useState('');
-  useDraft(Boolean(title.trim() || question.trim() || source.trim()));
+  useDraft(Boolean(title.trim() || question.trim()), 'New session');
+  useDraft(Boolean(source.trim()), 'Import a package');
   // The forms as typed now, read when a create or an import returns.
   // A form is read-only while its own request is in flight: the page moves to the new session when
   // it succeeds, so text typed meanwhile would be lost. Read-only, not disabled, keeps focus.

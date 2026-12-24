@@ -901,11 +901,12 @@ test('pressing an answer again after someone else changed it never claims a save
 function showCounting(session: Session) {
   const typed = new Set<string>();
   const drafts: Drafts = {
-    report(id, now) {
-      if (now) typed.add(id);
-      else typed.delete(id);
+    report(id, place) {
+      if (place === null) typed.delete(id);
+      else typed.add(id);
     },
     any: () => typed.size > 0,
+    places: () => [],
   };
   const api = fakeSessionsApi(session);
   render(
