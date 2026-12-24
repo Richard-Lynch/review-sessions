@@ -224,7 +224,7 @@ async def round_one(store: Repository, key: Key) -> tuple[str, int]:
             version = (await tool(SessionView, agent, "sessions_change_session", granted)).version
         # It can never widen access for an agent, itself included.
         widen = {"action": "member", "data": {"id": AGENT.id, "role": "editor"}}
-        with pytest.raises(ToolError):
+        with pytest.raises(ToolError, match=r"^Cannot change own membership Next: "):
             await raw(
                 agent, "sessions_change_session", {"sid": sid, **write(version, key, command=widen)}
             )
@@ -312,7 +312,9 @@ async def two_rounds(before: Repository, after: Repository, key: Key) -> None:
         changed = {"sid": sid, **write(version, key, command=replace)}
         version = (await tool(SessionView, agent, "sessions_change_session", changed)).version
         late = {"sid": sid, "action": "publish", **write(version - 1, key)}
-        with pytest.raises(ToolError):
+        with pytest.raises(
+            ToolError, match=r"^Version conflict: your change was kept for recovery"
+        ):
             await raw(agent, "sessions_apply_action", late)
         published = await ada.post(f"{API}/{sid}/publish", json=write(version, key))
         version = rest(SessionView, published).version
