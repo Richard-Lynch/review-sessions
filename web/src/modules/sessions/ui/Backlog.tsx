@@ -124,7 +124,8 @@ function Details({
           // The discussion box is not shown while the item is edited: its text stays in view.
           <aside className="notice stack" aria-label="Unsent discussion text">
             <p>
-              Your discussion text is kept, not sent; it is editable again when the editor closes.
+              Your discussion text is kept, not sent. It can be edited and posted again once the
+              editor closes, if this revision is still a draft; if not, it stays in view to copy.
             </p>
             <label>
               Add to the shared discussion (not sent)

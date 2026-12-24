@@ -1013,6 +1013,10 @@ test('discussion text typed on an item stays in view, read-only, while its edito
   const kept = screen.getByRole('complementary', { name: 'Unsent discussion text' });
   expect(within(kept).getByRole('textbox')).toHaveValue('Half a thought');
   expect(within(kept).getByRole('textbox')).toHaveAttribute('readonly');
+  // True in both cases: the session may leave draft while the editor is open.
+  expect(kept).toHaveTextContent(
+    'It can be edited and posted again once the editor closes, if this revision is still a draft; if not, it stays in view to copy.',
+  );
   await user().click(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.getByLabelText('Add to the shared discussion')).toHaveValue('Half a thought');
 });
