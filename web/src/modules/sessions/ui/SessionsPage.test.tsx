@@ -629,3 +629,25 @@ test('a Create draft press refused as busy never says the draft is being created
   expect(seen.some((t) => t.includes('Creating the draft'))).toBe(false);
   expect(api.calls.some((c) => c.method === 'create')).toBe(false);
 });
+
+test('a busy note can be dismissed', async () => {
+  const api = fakeSessionsApi();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const list = api.list.bind(api);
+  api.list = async (...args) => {
+    await gate;
+    return list(...args);
+  };
+  await connect(api);
+  const form = await screen.findByRole('form', { name: 'New session' });
+  await userEvent.type(within(form).getByLabelText('Title'), 'Café guide');
+  await userEvent.click(within(form).getByRole('button', { name: 'Create draft' }));
+  release();
+  await screen.findByRole('list', { name: 'Sessions' });
+  expect(screen.getByText(/^Busy: another request was still running/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByText(/^Busy: /)).toBeNull();
+});

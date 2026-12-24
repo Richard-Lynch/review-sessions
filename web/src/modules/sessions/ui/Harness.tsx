@@ -22,16 +22,10 @@ export function Harness({
   const writer = useWriter();
   const { current, show: setSession } = useLatest(api, always, initial);
   const { session, loaded } = current ?? { session: initial, loaded: 0 };
-  const { outcome } = writer;
+  const { outcome, refused } = writer;
   return (
     <>
-      <p role="status">
-        {outcome.kind === 'saved' || outcome.kind === 'note'
-          ? outcome.message
-          : outcome.kind === 'working' && outcome.refused
-            ? outcome.refused
-            : outcome.kind}
-      </p>
+      <p role="status">{refused ?? (outcome.kind === 'saved' ? outcome.message : outcome.kind)}</p>
       {(outcome.kind === 'conflict' || outcome.kind === 'failed') && (
         <p role="alert">
           {outcome.message} {outcome.recovery}
