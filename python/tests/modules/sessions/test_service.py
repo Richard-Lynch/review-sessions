@@ -2178,7 +2178,8 @@ def add(data: dict[str, JsonValue]) -> Command:
 
 
 def v2(target: Target, command: Command) -> str:
-    """A receipt as written from pull request 36 on: the input as sent, key order kept."""
+    """A receipt as written from https://github.com/Richard-Lynch/review-sessions/pull/36 on:
+    the input as sent, key order kept."""
     data = [target.version, "change", command.model_dump(mode="json")]
     return "v2:" + hashlib.sha256(json.dumps(data, allow_nan=False).encode()).hexdigest()
 
@@ -2375,7 +2376,8 @@ async def rich(flow: Flow) -> None:
     body = guide().cards[1].body
     anchor = {"start": 0, "end": 4, "quote": body[:4]}
     await flow.feedback(REVIEWER, item_id="Q2", choice="change", comment="Look.", anchor=anchor)
-    await flow.change("add_item", RICH_ITEM)
+    await flow.change("add_item", {**RICH_ITEM})
+    await flow.change("discuss", {"id": "T9", "text": "Who owns the plan?"})
     content = flow.session.content.model_dump(mode="json")
     content["cards"][0]["body"] = "First, changed."
     content["cards"][1]["body"] = "Second, changed."

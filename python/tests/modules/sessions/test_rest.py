@@ -1570,7 +1570,8 @@ def test_a_patch_item_resent_with_its_custom_reordered_is_409_over_rest(http: Ht
 
 def test_a_replace_with_a_nested_null_default_given_against_left_out_is_409(http: Http) -> None:
     """The null rule is for a typed command's own fields only: an item's ``form`` inside
-    ``replace``'s content, sent as null and then left out, is other input (issue 37, P2)."""
+    ``replace``'s content, sent as null and then left out, is other input
+    (https://github.com/Richard-Lynch/review-sessions/issues/37)."""
     http.action("revise")
     http.change("add_item", {"id": "T7", "kind": "task", "title": "x"})
     content = ok(http.client.get(f"{API}/{http.sid}", headers=ADA)).json()["content"]

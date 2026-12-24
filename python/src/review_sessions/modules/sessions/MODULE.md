@@ -188,7 +188,8 @@ default is `null` (`link` and `unlink`'s `position`, `toggle_task`'s `line`) sen
 the field left out, the same request. The rule is for those top-level fields only: inside
 `replace`'s content, a nested field that defaults to `null` (an item's `form`, an
 attachment's `digest`) sent as `null` and left out are other input, and so is any field given
-empty against left out (`"cards": []` against no `cards`). A required field sent as `null` (`member`'s `role`) is not. An item
+empty against left out (`"cards": []` against no `cards`). A required field sent as `null` (`member`'s `role`) is never the field left out: `null`
+there has a meaning of its own, so it is compared as sent. An item
 command's `null` is never dropped: in `patch_item` it clears a field, and `add_item` records
 which fields were given. A create's content, a feedback write and a sign-off dump every field,
 so for them the two are the same request too.

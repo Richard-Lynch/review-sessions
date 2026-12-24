@@ -173,7 +173,9 @@ def keyed(kind: object) -> bool:
         return keyed(get_args(kind)[0])
     if kind is dict or get_origin(kind) is dict:
         return True
-    return get_origin(kind) is not list and any(keyed(arm) for arm in get_args(kind))
+    if get_origin(kind) is list:  # a list of free-form values is free-form too
+        return keyed(get_args(kind)[0])
+    return any(keyed(arm) for arm in get_args(kind))
 
 
 def free_fields(kind: object, seen: frozenset[type[BaseModel]] = frozenset()) -> set[str]:

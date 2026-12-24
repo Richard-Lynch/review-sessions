@@ -15,7 +15,7 @@ from review_sessions.modules.sessions.domain.models import Data, Item
 
 ITEM_COMMANDS = frozenset({"add_item", "patch_item"})
 # A typed command's fields that default to null, so null and leaving them out are one request
-# (test_service.py checks this against the command models of adapters/commands.py).
+# (test_canonical.py checks this against the command models of adapters/commands.py).
 NULL_DEFAULTS: dict[str, frozenset[str]] = {
     "link": frozenset({"position"}),
     "unlink": frozenset({"position"}),
