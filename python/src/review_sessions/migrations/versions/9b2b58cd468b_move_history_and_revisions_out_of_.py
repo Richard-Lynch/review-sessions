@@ -148,7 +148,8 @@ def common(keys: list[str], pool: dict[str, list[int]]) -> list[tuple[int, int]]
 
     Hunt and Szymanski's method: each new element offers the old ones equal to it, latest
     first, and a longest run of increasing old indexes among the offers is the subsequence.
-    Its work and memory are in proportion to the pairs offered, which the caller has paid for.
+    For ``P`` pairs offered and ``L`` old elements it takes time ``O(P log L)`` (a binary search
+    per pair) and memory ``O(P)`` (a node per pair); the caller has paid for ``P`` first.
     """
     ends: list[int] = []  # ends[k]: the smallest old index ending a common run of k + 1
     tails: list[int] = []  # the node that run ends with
@@ -179,7 +180,7 @@ def matched(
     directly. When values repeat, equal elements that kept their order are paired first, by a
     longest common subsequence, so repeats that did not move stay in place; the rest of the
     equal ones pair in order, and move. That pairing first charges ``PAIR_COST`` per pair the
-    new elements are offered against the patch's budget, before any work in proportion to
+    new elements are offered against the patch's budget, before any work that grows with
     them: past the budget the caller replaces the list, so its work and memory stay a small
     multiple of the list's encoded size.
 

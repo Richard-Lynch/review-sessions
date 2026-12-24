@@ -483,6 +483,49 @@ def test_a_list_with_repeats_is_patched_as_if_distinct_or_replaced_for_its_pairi
         assert patch_bytes(patch) <= 2 * patch_bytes(unique), patch[:4]
 
 
+def near_swap(xs: list[JsonValue]) -> list[JsonValue]:
+    """The tenth element and one forty later swapped, picked so that they differ."""
+    new = list(xs)
+    other = next(n for n in range(50, 100) if encoded(xs[n]) != encoded(xs[10]))
+    new[10], new[other] = new[other], new[10]
+    return new
+
+
+def near_move(xs: list[JsonValue]) -> list[JsonValue]:
+    """The tenth element moved sixty places on."""
+    new = list(xs)
+    new.insert(70, new.pop(10))
+    return new
+
+
+def edit_and_insert(xs: list[JsonValue]) -> list[JsonValue]:
+    """The tenth element edited and a new one added eighty places on."""
+    return [*xs[:10], "edited", *xs[11:90], "inserted", *xs[90:]]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(near_swap, id="a near swap"),
+        pytest.param(near_move, id="a near move"),
+        pytest.param(edit_and_insert, id="an edit and an insert"),
+    ],
+)
+def test_a_short_edit_to_a_list_with_repeats_costs_what_distinct_values_do(
+    monkeypatch: pytest.MonkeyPatch, edit: Callable[[list[JsonValue]], list[JsonValue]]
+) -> None:
+    """Within 100 elements of 1,000 drawn from 125 values the pairing fits: it is paired (C4)."""
+    paired = Paired(monkeypatch)
+    repeated = repeating(1_000, [f"{n:02x}" for n in range(125)], 7)
+    patch = roundtrip({"xs": repeated}, {"xs": edit(repeated)})
+    assert paired.pairs > 0
+    distinct: list[JsonValue] = ids(1_000, 4, "u")
+    unique = roundtrip({"xs": distinct}, {"xs": edit(distinct)})
+    assert not replaced(patch), patch[:2]
+    assert len(patch) <= len(unique), patch[:4]
+    assert patch_bytes(patch) <= 2 * patch_bytes(unique), patch[:4]
+
+
 def edited_between(xs: list[JsonValue], span: int) -> list[JsonValue]:
     """The tenth element and the one ``span - 1`` after it changed: the middle is ``span`` long."""
     new = list(xs)
@@ -531,6 +574,7 @@ def test_a_list_with_repeats_is_patched_at_its_pairing_budget_and_replaced_past_
 
 LONG = [5_000, 25_000, 100_000]
 TRACED = 16  # tracemalloc's peak per byte of both documents encoded: measured 11 to 13
+# Only a hang fails this: the assertion is the pair count and the peak, which load cannot move.
 SECONDS = {5_000: 10.0, 25_000: 30.0, 100_000: 120.0}  # measured 0.1, 0.8, 5.3 at load 150
 
 
@@ -564,9 +608,70 @@ def test_one_step_over_a_long_list_of_repeats_is_bounded_by_its_size(
     assert seconds <= SECONDS[length]
 
 
-def long_repeats(rng: random.Random, length: int) -> list[JsonValue]:
-    pool: list[JsonValue] = [*(f"{n:02x}" for n in range(rng.choice([2, 4, 16, 125]))), True, None]
+DISTINCT_TRACED = 48  # bytes per encoded byte of both documents: measured 37 at 100,000
+
+
+def test_one_step_over_a_long_list_of_distinct_values_is_bounded_by_its_size() -> None:
+    """100,000 distinct numbers, first and last changed: two replaces, memory linear (C2)."""
+    old: list[JsonValue] = list(range(100_000))
+    new = [-1, *old[1:-1], -2]
+    size = len(encoded({"xs": old})) + len(encoded({"xs": new}))
+    tracemalloc.start()
+    try:
+        patch, _ = step({"xs": old}, {"xs": new})
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert patch is not None
+    assert [(op["op"], op["path"]) for op in patch] == [
+        ("replace", "/xs/0"),
+        ("replace", "/xs/99999"),
+    ]
+    assert peak <= DISTINCT_TRACED * size, f"{peak / size:.1f} bytes per encoded byte"
+
+
+@pytest.mark.parametrize("duplicate", [True, False])
+def test_one_duplicate_among_short_elements_makes_two_distant_edits_store_the_list(
+    duplicate: bool,
+) -> None:
+    """The charge counts every pair offered, one-to-one matches too (C3, a stated limit).
+
+    1,000 numbers, the first and last changed: with one value written twice the middle's
+    1,000 pairs cost 8,000 against the list's 4,935 bytes, so the list is stored whole;
+    without it, two replaces.
+    """
+    old: list[JsonValue] = [*range(500), 499, *range(501, 1_000)] if duplicate else [*range(1_000)]
+    new = [-1, *old[1:-1], -2]
+    patch = roundtrip({"xs": old}, {"xs": new})
+    assert replaced(patch) == duplicate, patch[:2]
+    if not duplicate:
+        assert patch_bytes(patch) <= 120
+
+
+def long_repeats(rng: random.Random, length: int, *, few: bool = False) -> list[JsonValue]:
+    """``length`` elements from a pool of short values; ``few``: at most 18, so 30 repeat."""
+    counts = [2, 4, 16] if few else [2, 4, 16, 125]
+    pool: list[JsonValue] = [*(f"{n:02x}" for n in range(rng.choice(counts))), True, None]
     return [rng.choice(pool) for _ in range(length)]
+
+
+def edited_window(rng: random.Random, xs: list[JsonValue], window: int) -> list[JsonValue]:
+    """The first and last of ``window`` elements edited, and a few edits, removals, inserts and
+    moves between them: the changed middle is the window, short enough to pair in the budget."""
+    start = rng.randrange(len(xs) - window)
+    part = ["first", *xs[start + 1 : start + window - 1], "last"]
+    for number in range(rng.randint(1, 6)):
+        at = rng.randrange(1, len(part) - 1)
+        kind = rng.choice(["edit", "remove", "insert", "move"])
+        if kind == "edit":
+            part[at] = f"edit-{number}"
+        elif kind == "remove" and len(part) > 4:
+            part.pop(at)
+        elif kind == "insert":
+            part.insert(at, rng.choice(xs[:8]))
+        else:
+            part.insert(rng.randrange(1, len(part) - 1), part.pop(at))
+    return [*xs[:start], *part, *xs[start + window :]]
 
 
 def edited_repeats(rng: random.Random, xs: list[JsonValue]) -> list[JsonValue]:
@@ -597,12 +702,15 @@ def test_long_lists_of_repeats_rebuild_exactly_and_pay_for_their_pairing(
     budget pays for; and a patch is never larger than the list it edits.
     """
     rng = random.Random(seed)  # ruff: ignore[suspicious-non-cryptographic-random-usage] a seeded, repeatable test workload
-    old = long_repeats(rng, rng.randint(1_000, 5_000))
-    new = edited_repeats(rng, old)
+    windowed = seed % 2 == 0  # half the seeds edit inside 30 elements, which pairs (C4)
+    old = long_repeats(rng, rng.randint(1_000, 5_000), few=windowed)
+    new = edited_window(rng, old, 30) if windowed else edited_repeats(rng, old)
     paired = Paired(monkeypatch)
     patch = roundtrip({"xs": old}, {"xs": new})
     assert history.PAIR_COST * paired.pairs <= budget(new)
     assert patch_bytes(patch) <= budget(new)
+    if windowed:
+        assert paired.pairs > 0
 
 
 @pytest.mark.parametrize("fault", [IndexError, KeyError, TypeError, ValueError])

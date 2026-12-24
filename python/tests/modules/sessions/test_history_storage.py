@@ -166,7 +166,8 @@ async def test_storage_grows_with_what_is_written_and_reads_back_exactly(
 
 
 def listwise(old: JsonValue, new: JsonValue, path: str = "") -> int:
-    """A generator that edits objects as ``least`` does but replaces any changed list whole."""
+    """A generator that edits objects as ``least`` does but replaces the outermost changed list
+    whole (for a discussion entry, ``/content/items``)."""
     if json.dumps(old) == json.dumps(new):
         return 0
     if isinstance(old, dict) and isinstance(new, dict) and list(old) == list(new):
@@ -174,13 +175,23 @@ def listwise(old: JsonValue, new: JsonValue, path: str = "") -> int:
     return operation("replace", path, new)
 
 
-async def test_the_bound_fails_a_generator_that_stores_more_than_the_change() -> None:
+@pytest.mark.parametrize(
+    ("writes", "step", "setup"),
+    [
+        pytest.param(200, discuss, [item()], id="discussion"),
+        pytest.param(80, mid_list, many_items(), id="mid-list reorders"),
+    ],
+)
+async def test_the_bound_fails_a_generator_that_stores_more_than_the_change(
+    writes: int, step: Step, setup: Sequence[Command]
+) -> None:
     """A2.3 is measured from the documents alone, so it catches the generators it is for (Y2).
 
-    Over 200 discussion writes: storing every version whole, and replacing the whole discussion
-    list on each append, both pass it many times over; what the changes need stays within it.
+    Over 200 discussion writes and 80 reorders: storing every version whole, and replacing the
+    outermost changed list on each write, both pass it more than twice over; what the changes
+    need stays within it.
     """
-    docs = await reference(200, discuss, [item()])
+    docs = await reference(writes, step, setup)
     limit = bound(docs)
     first = len(json.dumps(docs[0]))
     every_version_whole = sum(len(json.dumps(doc)) for doc in docs)

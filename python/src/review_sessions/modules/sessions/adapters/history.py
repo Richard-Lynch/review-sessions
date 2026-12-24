@@ -33,10 +33,26 @@ Known limits (each with a test in ``test_history_patch.py``):
   stay one. A kept patch of that kind counts its shifts toward the chain's checkpoint (A2.2).
 - Pairing a list with repeated values costs ``PAIR_COST`` per candidate pair in its changed
   middle (between the common prefix and suffix): the sum, over the new elements there, of how
-  often each occurs among the old. Past the list's encoded bytes the list is stored whole. Two
-  edits ``span`` elements apart in a list drawn at random from 125 short values stay a patch up
-  to a span of 250 of 1,000 (635 of 5,000); from four values, 50 (112). Any stored list may
-  repeat values: ``provided``, ``cleared``, labels, assignees, and anything in ``custom``.
+  often each occurs among the old. Past the list's encoded bytes the list is stored whole, so
+  the line moves with the list's bytes, and so with its values' length and how often each
+  repeats. For a list with repeats, any two edits further apart than the line, and most moves,
+  are stored as the whole list: an edit near the start plus an append, on 5,000 elements drawn
+  from 125 two-character values, stores the list (about 30 KB) where distinct values store two
+  operations (about 110 bytes). Two edits ``span`` elements apart stay a patch up to a span of
+  250 in 1,000 elements drawn at random from 125 two-character strings (635 in 5,000), and 50
+  in 1,000 drawn from four short scalars (112 in 5,000); other lengths and counts fall
+  elsewhere. Lists that can repeat: labels, assignees, external, acceptance, proof, changes,
+  files and anything under ``custom``. ``provided`` and ``cleared`` cannot (``presence_of``
+  refuses a duplicate), nor can the link lists (evidence, children, blockers, related,
+  depends_on). A list that passes the charge pays a further ``log2`` of its length in
+  time: pairing is a binary search per candidate pair, so a list of long ids each written
+  twice, which passes it easily, costs about ``2 * log2(n)`` steps per element.
+- One repeated value is enough: the charge counts every pair offered, one-to-one matches
+  included, so a single duplicate in an otherwise distinct list makes its middle cost
+  ``PAIR_COST`` per element. For elements under 8 encoded bytes with their separator (short
+  numbers and strings) that passes the list's bytes, and two distant edits store the list
+  whole: 1,000 numbers with one duplicate, the first and last changed, store about 4.9 KB where
+  distinct ones store two replaces of about 100 bytes.
 - A changed list without repeats costs time and memory in proportion to its length: one step
   over 100,000 distinct numbers with the first and last changed takes about 0.6 seconds and
   50 MB of allocations, against 0.3 seconds and 11 MB for 100,000 repeated ones.
@@ -162,7 +178,8 @@ def common(keys: list[str], pool: dict[str, list[int]]) -> list[tuple[int, int]]
 
     Hunt and Szymanski's method: each new element offers the old ones equal to it, latest
     first, and a longest run of increasing old indexes among the offers is the subsequence.
-    Its work and memory are in proportion to the pairs offered, which the caller has paid for.
+    For ``P`` pairs offered and ``L`` old elements it takes time ``O(P log L)`` (a binary search
+    per pair) and memory ``O(P)`` (a node per pair); the caller has paid for ``P`` first.
     """
     ends: list[int] = []  # ends[k]: the smallest old index ending a common run of k + 1
     tails: list[int] = []  # the node that run ends with
@@ -193,7 +210,7 @@ def matched(
     directly. When values repeat, equal elements that kept their order are paired first, by a
     longest common subsequence, so repeats that did not move stay in place; the rest of the
     equal ones pair in order, and move. That pairing first charges ``PAIR_COST`` per pair the
-    new elements are offered against the patch's budget, before any work in proportion to
+    new elements are offered against the patch's budget, before any work that grows with
     them: past the budget the caller replaces the list, so its work and memory stay a small
     multiple of the list's encoded size.
 
