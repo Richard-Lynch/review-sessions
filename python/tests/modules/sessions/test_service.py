@@ -782,6 +782,35 @@ async def test_note_writes_leave_no_trace_in_shared_history_or_version(flow: Flo
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "change", [{"action": "share"}, {"action": "edit", "comment": "Again."}, {"action": "archive"}]
+)
+async def test_a_note_change_reads_notes_seq_from_the_target_alone(
+    flow: Flow, change: dict[str, object]
+) -> None:
+    """One source at the port: the write's target carries notes_seq, the feedback input none."""
+    await flow.feedback(REVIEWER, item_id="S1", comment="My draft.", private=True)
+    (note,) = page(flow.session, REVIEWER, scope="private").events
+    request = FeedbackInput.model_validate(
+        {
+            "version": flow.session.version,
+            "retry_key": "one-source",
+            "revision": len(flow.session.revisions),
+            "item_id": "S1",
+            "comment_id": note.comment_id,
+            **change,
+        }
+    )
+    assert request.notes_seq is None
+    target = Target(
+        sid=flow.session.id, version=request.version, retry_key=request.retry_key, notes_seq=1
+    )
+    written = await ReviewService(flow.service).record_feedback(REVIEWER, target, request)
+    actions = [e.action for e in page(written, REVIEWER, scope="private").events]
+    assert actions == ["add", change["action"]]
+
+
+@pytest.mark.anyio
 async def test_editing_a_note_needs_the_notes_seq_you_read(flow: Flow) -> None:
     await flow.feedback(REVIEWER, item_id="S1", comment="My draft.", private=True)
     (note,) = page(flow.session, REVIEWER, scope="private").events
@@ -1557,8 +1586,30 @@ async def test_a_refused_sign_off_names_a_few_blockers_and_counts_the_rest(flow:
     with pytest.raises(InvalidError) as refused:
         await flow.sign(REVIEWER)
     text = str(refused.value)
-    assert f"And {blockers - 5} more: readiness lists them all." in text
+    assert f"And {blockers - 5} more: readiness lists its blockers and, under exceptions" in text
     assert len(text) < 2_000
+
+
+@pytest.mark.anyio
+async def test_a_second_signer_follows_the_refusal_to_every_blocking_item(flow: Flow) -> None:
+    """The refusal names where every blocking item is listed, after an earlier signer too."""
+    await flow.change("revise")
+    for n in range(12):
+        await flow.change("add_item", {"id": f"T{n}", "kind": "task", "title": f"Stop {n}"})
+    await flow.change("publish")
+    blocking = {b.item_id for b in readiness(flow.session).blockers}
+    assert len(blocking) > 5
+    owned = [DEFER_Q2 | {"item_id": item_id} for item_id in sorted(blocking)]
+    await flow.sign(REVIEWER, exceptions=owned)
+    await flow.change("member", {"id": READER.id, "role": "reviewer"})
+    with pytest.raises(InvalidError) as refused:
+        await flow.sign(READER)
+    text = str(refused.value)
+    assert "readiness lists its blockers and, under exceptions, what earlier signers" in text
+    # Following it: the readiness a second signer reads lists every item that blocks them.
+    seen = readiness(flow.session)  # as the readiness read serves it
+    listed = {b.item_id for b in seen.blockers} | {e.item_id for e in seen.exceptions}
+    assert listed == blocking
 
 
 ROLES: tuple[Role, ...] = ("owner", "editor", "reviewer", "reader")

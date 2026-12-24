@@ -59,7 +59,7 @@ class ReviewService:
         self, actor: Actor, target: Target, request: FeedbackInput
     ) -> Session:
         def apply(session: Session, at: datetime) -> None:
-            record(session, actor, request, at)
+            record(session, actor, request, at, target.notes_seq)
 
         return await self.sessions.write(actor, target, "feedback", request.payload(), apply)
 
