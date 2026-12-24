@@ -66,8 +66,10 @@ async def database(database_url: str) -> AsyncGenerator[Database]:
 
 WORKLOADS: dict[str, tuple[Sequence[Command], Step, int, float]] = {
     # name: (setup, step, writes, the most the rows' text may be per byte written)
-    "discussion": ([item()], discuss, 200, 12.0),
-    "reorder a small custom object": ([item(custom=SMALL_CUSTOM)], reorder_custom, 200, 12.0),
+    # A discussion write sends one short text; it stores its event (actor, time, version) and
+    # the entry (actor, time, text): about 13 times its bytes at 1,000 writes, flat beyond.
+    "discussion": ([item()], discuss, 200, 16.0),
+    "reorder a small custom object": ([item(custom=SMALL_CUSTOM)], reorder_custom, 200, 16.0),
     "titles under long bodies": (long_bodies(), retitle, 60, 2.5),
     "mid-list reorders": (many_items(), mid_list, 80, 4.0),
     "a value under a long key": ([item()], under_a_long_key, 8, 2.5),

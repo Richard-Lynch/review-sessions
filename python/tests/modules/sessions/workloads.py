@@ -6,6 +6,7 @@ the writes sent (each command as JSON) against the bytes the session's rows hold
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from uuid import uuid4
 
 from sqlalchemy import Text, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -71,7 +72,7 @@ async def run(
     """
     repo = SqlSessions(factory)
     service = Service(repo=repo, clock=TickingClock())
-    session = await service.create(OWNER, question(), "create")
+    session = await service.create(OWNER, question(), f"create-{uuid4()}")  # a new session
     sid = session.id
     written = 0
     before = len(session.model_dump_json().encode())

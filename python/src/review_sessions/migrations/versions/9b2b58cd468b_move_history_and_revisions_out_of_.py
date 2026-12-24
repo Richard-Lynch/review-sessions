@@ -129,32 +129,45 @@ class Session:
         self.rebuilt: JsonValue = None  # the same, replayed from the rows written
         self.history: list[JsonValue] = []
         self.revisions: list[JsonValue] = []  # as rebuilt, contents included
+        self.texts = {"history": "[]", "revisions": "[]"}  # the lists before, as JSON
         self.base = self.chain_bytes = self.chain_shift = 0
 
-    def extend(self, version: int, key: str, old: list[JsonValue], new: list[JsonValue]) -> None:
-        if len(new) < len(old) or encoded(new[: len(old)]) != encoded(old):
+    def extend(self, version: int, key: str, new: list[JsonValue]) -> None:
+        """``new`` starts with the list before, element for element as written.
+
+        ``json.dumps`` joins elements with ``", "``, so the earlier list's text without its
+        closing bracket is a prefix of the newer one's, followed by a separator or the end.
+        """
+        before, after = self.texts[key], encoded(new)
+        head = before[:-1]
+        follows = after[len(head) : len(head) + 1]
+        if not after.startswith(head) or (before != "[]" and follows not in {",", "]"}):
             fail(self.sid, version, f"its {key} does not extend the version before's")
+        self.texts[key] = after
 
     def convert(self, version: int, text: str) -> None:
         record = obj(json.loads(text))
         if not set(SPLIT) <= record.keys():
             fail(self.sid, version, "it is not a whole session")
         history, held = items(record["history"]), items(record["revisions"])
-        self.extend(version, "history", self.history, history)
-        self.extend(version, "revisions", self.revisions, held)
+        self.extend(version, "history", history)
+        self.extend(version, "revisions", held)
         doc = {key: value for key, value in record.items() if key not in SPLIT}
         self.write_history(version, doc, history, held)
         self.write_document(version, doc, len(history), len(held))
         # The session model fixes the order of these top-level keys: everything below them
         # must read back exactly, and the whole text too unless it is kept for downgrade.
         rebuilt = assemble(obj(self.rebuilt), history, held)
+        if encoded(rebuilt) == text:  # the usual case: the whole text, exactly
+            self.history, self.revisions = history, held
+            return
         if rebuilt.keys() != record.keys() or any(
             encoded(rebuilt[key]) != encoded(record[key]) for key in record
         ):
             fail(self.sid, version, "it does not rebuild to the text it was stored as")
-        if encoded(rebuilt) != text:
-            row = {"sid": self.sid, "version": version, "text": text}
-            self.connection.execute(sa.insert(texts).values(row))
+        # Not the text json.dumps writes (a row stored as jsonb): kept for downgrade.
+        row = {"sid": self.sid, "version": version, "text": text}
+        self.connection.execute(sa.insert(texts).values(row))
         self.history, self.revisions = history, held
 
     def write_history(
