@@ -5,7 +5,7 @@ on (version arbitration, retry receipts, private-note streams, recovery retentio
 here once, for both.
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from datetime import timedelta
 from uuid import uuid4
@@ -13,7 +13,7 @@ from uuid import uuid4
 import anyio
 import pytest
 from pydantic import JsonValue
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from review_sessions.modules.common.adapters.db import (
@@ -21,13 +21,18 @@ from review_sessions.modules.common.adapters.db import (
     make_session_factory,
     transaction,
 )
+from review_sessions.modules.sessions.adapters import history
 from review_sessions.modules.sessions.adapters.db import (
+    EventRow,
     MemberRow,
     NoteRow,
     RetryClaim,
     SessionRow,
     Snapshot,
+    Split,
     SqlSessions,
+    lists_digests,
+    session_at,
 )
 from review_sessions.modules.sessions.domain.feedback import Response
 from review_sessions.modules.sessions.domain.models import (
@@ -458,3 +463,121 @@ async def test_a_version_never_changes_the_history_or_revisions_before_it(
     latest = await repo.read("s")
     assert latest
     assert latest.model_dump_json() == versions[-1].model_dump_json()
+
+
+type Reencode = Callable[[JsonValue], JsonValue]
+
+
+def with_a_dropped_field(event: JsonValue) -> JsonValue:
+    """The event as a model that has since dropped a field would have written it."""
+    assert isinstance(event, dict)
+    return {**event, "legacy": None}
+
+
+def without_a_new_field(event: JsonValue) -> JsonValue:
+    """The event as a model from before its last field existed would have written it."""
+    assert isinstance(event, dict)
+    return dict(list(event.items())[:-1])
+
+
+async def written_by_an_older_model(
+    factory: async_sessionmaker[AsyncSession], sid: str, reencode: Reencode
+) -> None:
+    """The latest row's digest as an earlier model's encoding of the same events made it."""
+    async with transaction(factory) as db:
+        row = await db.scalar(
+            select(Snapshot).where(Snapshot.sid == sid).order_by(Snapshot.version.desc()).limit(1)
+        )
+        assert row
+        rebuilt = await session_at(db, sid, row.version)
+        assert rebuilt
+        split = Split.of(rebuilt)
+        history = [reencode(event) for event in split.history]
+        kept = (len(history), len(split.revisions))
+        _, digest = lists_digests(history, split.revisions, kept)
+        assert digest != row.lists_digest  # the encodings really differ
+        row.lists_digest = digest
+
+
+OLDER_MODELS = [
+    pytest.param(with_a_dropped_field, id="a field since dropped"),
+    pytest.param(without_a_new_field, id="a field since added"),
+]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("reencode", OLDER_MODELS)
+async def test_a_write_continues_a_session_an_older_model_encoded(
+    db_sessions: async_sessionmaker[AsyncSession], reencode: Reencode
+) -> None:
+    """A change in how stored events encode never stops a session taking writes (X2)."""
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    await written_by_an_older_model(db_sessions, "s", reencode)
+    after = following(versions[-1], "discuss")
+    await repo.append(after, "late", "late")
+    latest = await repo.read("s")
+    assert latest
+    assert latest.model_dump_json() == after.model_dump_json()
+    await repo.append(following(after, "discuss"), "later", "later")  # and the one after
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("reencode", OLDER_MODELS)
+async def test_a_changed_earlier_event_is_refused_whatever_model_encoded_it(
+    db_sessions: async_sessionmaker[AsyncSession], reencode: Reencode
+) -> None:
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    await written_by_an_older_model(db_sessions, "s", reencode)
+    after = following(versions[-1], "discuss")
+    after.history[1].action = "rewritten"
+    with pytest.raises(ValueError, match="never changes them"):
+        await repo.append(after, "late", "late")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("lost", ["a middle version", "an event"])
+async def test_a_missing_row_is_an_error_never_a_shorter_stream(
+    db_sessions: async_sessionmaker[AsyncSession], lost: str
+) -> None:
+    """A lost row stops the read with an error, never a stream that silently skips it (X5)."""
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    middle = len(versions) // 2
+    async with transaction(db_sessions) as db:
+        if lost == "a middle version":
+            await db.execute(
+                delete(Snapshot).where(Snapshot.sid == "s", Snapshot.version == middle)
+            )
+        else:
+            await db.execute(
+                delete(EventRow).where(EventRow.sid == "s", EventRow.position == middle)
+            )
+    with pytest.raises(RuntimeError, match=r"missing|shorter"):
+        _ = [stored async for stored in repo.versions("s")]
+    if lost == "a middle version":
+        with pytest.raises(RuntimeError, match="missing"):
+            _ = [stage async for stage in repo.stages("s")]
+
+
+@pytest.mark.integration
+async def test_a_patch_that_cannot_replay_stores_the_version_whole(
+    db_sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A generator that emits a bad index never fails the write: a checkpoint is stored (X6)."""
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    bad: JsonValue = [{"op": "remove", "path": "/content/items/999"}]
+    monkeypatch.setattr(history, "difference", lambda _old, _new: bad)
+    after = following(versions[-1], "discuss")
+    await repo.append(after, "late", "late")
+    latest = await repo.read("s")
+    assert latest
+    assert latest.model_dump_json() == after.model_dump_json()
+    async with db_sessions() as db:
+        row = await db.scalar(
+            select(Snapshot).where(Snapshot.sid == "s", Snapshot.version == after.version)
+        )
+        assert row
+        assert row.whole

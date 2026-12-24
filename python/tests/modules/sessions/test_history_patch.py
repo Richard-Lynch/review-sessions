@@ -7,17 +7,23 @@ a reordered object is replaced whole, and a scalar whose written form changed is
 
 import json
 import random
+import sys
+from collections.abc import Callable
 
 import pytest
 from pydantic import JsonValue
 
+from review_sessions.modules.sessions.adapters import history
 from review_sessions.modules.sessions.adapters.history import (
     MAX_DEPTH,
+    Edits,
     Patch,
     apply,
     delta,
     encoded,
+    list_operations,
     patch_bytes,
+    step,
 )
 
 
@@ -251,3 +257,161 @@ def test_an_edit_to_an_earlier_element_and_an_append_are_two_small_edits() -> No
     patch = roundtrip({"items": items}, {"items": adopted})
     assert patch_bytes(patch) < 200, patch
     assert [operation["path"] for operation in patch] == ["/items/3/children/0", "/items/200"]
+
+
+def ids(count: int, width: int, prefix: str) -> list[JsonValue]:
+    """``count`` distinct strings of exactly ``width`` characters each (``count`` fits in them)."""
+    return [f"{prefix}{n:0{width - 1}d}" for n in range(count)]
+
+
+TAIL = [
+    pytest.param(length, width, batch, id=f"{length}-long-{width}-wide-{batch}-at-once")
+    for length in (200, 1_000, 5_000)
+    for width in (8, 36)
+    for batch in (1, 20, 200)
+    if batch < length
+]
+
+
+def tail_cost(base: list[JsonValue], batch: list[JsonValue], *, adding: bool) -> int:
+    """The bytes a batch at the end of ``base`` costs as one operation per element."""
+    if adding:
+        ops: Patch = [
+            {"op": "add", "path": f"/xs/{len(base) + n}", "value": value}
+            for n, value in enumerate(batch)
+        ]
+    else:
+        ops = [{"op": "remove", "path": f"/xs/{len(base) - 1 - n}"} for n in range(len(batch))]
+    return patch_bytes(ops)
+
+
+@pytest.mark.parametrize(("length", "width", "batch"), TAIL)
+def test_a_batch_added_at_the_end_costs_what_it_adds(length: int, width: int, batch: int) -> None:
+    """Nothing shifts at the end, so the list's length and its elements' width do not count."""
+    base, extra = ids(length, width, "x"), ids(batch, width, "n")
+    patch = roundtrip({"xs": base}, {"xs": [*base, *extra]})
+    assert patch_bytes(patch) <= tail_cost(base, extra, adding=True), patch[:1]
+
+
+@pytest.mark.parametrize(("length", "width", "batch"), TAIL)
+def test_a_batch_removed_at_the_end_costs_what_it_removes(
+    length: int, width: int, batch: int
+) -> None:
+    base = ids(length, width, "x")
+    patch = roundtrip({"xs": base}, {"xs": base[: length - batch]})
+    assert patch_bytes(patch) <= tail_cost(base, base[length - batch :], adding=False), patch[:1]
+
+
+@pytest.mark.parametrize(
+    ("width", "batch", "edited"), [(8, 20, True), (36, 20, True), (8, 200, False)]
+)
+def test_a_batch_in_the_middle_is_charged_what_it_shifts(
+    width: int, batch: int, edited: bool
+) -> None:
+    """Each insert halfway along 5,000 elements shifts 2,500: kept while that fits the budget.
+
+    Twenty shift 50,000, under the 60,000 bytes that replacing 8-character ids costs; two
+    hundred shift 500,000, so the list is replaced.
+    """
+    base, extra = ids(5_000, width, "x"), ids(batch, width, "n")
+    new = [*base[:2_500], *extra, *base[2_500:]]
+    patch = roundtrip({"xs": base}, {"xs": new})
+    whole: Patch = [{"op": "replace", "path": "/xs", "value": new}]
+    assert (patch != whole) == edited, patch[:1]
+    _, shifted = apply(json.loads(encoded({"xs": base})), patch)
+    assert shifted == (batch * 2_500 if edited else 0)
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_the_generator_charges_what_the_applier_shifts(seed: int) -> None:
+    """Every insert, removal and move is charged the elements its replay moves, no more."""
+    rng = random.Random(seed)  # ruff: ignore[suspicious-non-cryptographic-random-usage] a seeded, repeatable test workload
+    old: list[JsonValue] = [f"v{n}" for n in range(rng.randint(0, 60))]
+    new = list(old)
+    for number in range(rng.randint(1, 6)):
+        kind = rng.choice(["append", "insert", "move", "remove", "swap"])
+        if kind == "append":
+            new.append(f"w{number}")
+        elif kind == "insert":
+            new.insert(rng.randrange(len(new) + 1), f"w{number}i")
+        elif kind == "move" and new:
+            new.insert(rng.randrange(len(new) + 1), new.pop(rng.randrange(len(new))))
+        elif kind == "remove" and new:
+            new.pop(rng.randrange(len(new)))
+        elif kind == "swap" and len(new) > 1:
+            a, b = rng.sample(range(len(new)), 2)
+            new[a], new[b] = new[b], new[a]
+    edits = Edits(sys.maxsize)
+    assert list_operations(old, new, "", edits, 0)
+    doc, shifted = apply(json.loads(encoded(old)), edits.patch)
+    assert doc == new
+    assert sys.maxsize - edits.work == shifted
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [{"op": "remove", "path": "/xs/9"}],  # past the end
+        [{"op": "add", "path": "/xs/x", "value": 1}],  # not an index
+        [{"op": "move", "from": "/xs/0", "path": "/ys/0"}],  # out of its list
+        [{"op": "copy", "from": "/xs/0", "path": "/xs/1"}],  # outside the stored format
+    ],
+)
+def test_a_patch_that_cannot_replay_is_no_patch(
+    monkeypatch: pytest.MonkeyPatch, bad: Patch
+) -> None:
+    """A generator fault never fails the write: the caller stores the version whole (X6)."""
+    monkeypatch.setattr(history, "difference", lambda _old, _new: bad)
+    assert step({"xs": [1], "ys": []}, {"xs": [], "ys": []}) == (None, 0)
+
+
+def repeating(length: int, values: list[JsonValue], seed: int) -> list[JsonValue]:
+    """``length`` elements drawn from ``values``, each repeated many times, in a fixed order."""
+    rng = random.Random(seed)  # ruff: ignore[suspicious-non-cryptographic-random-usage] a seeded, repeatable test workload
+    return [rng.choice(values) for _ in range(length)]
+
+
+def far_swap(xs: list[JsonValue]) -> list[JsonValue]:
+    """The tenth element and one halfway along swapped, picked so that they differ."""
+    new = list(xs)
+    other = next(n for n in range(len(xs) // 2, len(xs)) if encoded(xs[n]) != encoded(xs[10]))
+    new[10], new[other] = new[other], new[10]
+    return new
+
+
+def moved_across_removals(xs: list[JsonValue]) -> list[JsonValue]:
+    """The tenth element moved near the end, past three removed from near the end."""
+    new = list(xs)
+    value = new.pop(10)
+    del new[-30:-27]
+    new.insert(len(new) - 5, value)
+    return new
+
+
+def edit_and_append(xs: list[JsonValue]) -> list[JsonValue]:
+    return [*xs[:10], "edited", *xs[11:], "appended"]
+
+
+EDITED = [
+    pytest.param(far_swap, id="a far swap"),
+    pytest.param(moved_across_removals, id="a move across removals"),
+    pytest.param(edit_and_append, id="an edit and an append"),
+]
+REPEATS = [
+    pytest.param([f"{n:02x}" for n in range(125)], id="each value about eight times"),
+    pytest.param([True, None, 0, "a"], id="four values"),
+]
+
+
+@pytest.mark.parametrize("values", REPEATS)
+@pytest.mark.parametrize("edit", EDITED)
+def test_an_edit_to_a_list_with_repeats_costs_what_it_does_with_distinct_values(
+    edit: Callable[[list[JsonValue]], list[JsonValue]], values: list[JsonValue]
+) -> None:
+    """Equal elements that did not move are kept in place, so repeats never cost more (X8)."""
+    distinct: list[JsonValue] = ids(1_000, 4, "u")
+    repeated = repeating(1_000, values, 7)
+    unique = roundtrip({"xs": distinct}, {"xs": edit(distinct)})
+    patch = roundtrip({"xs": repeated}, {"xs": edit(repeated)})
+    assert len(patch) <= len(unique), patch[:4]
+    assert patch_bytes(patch) <= 2 * patch_bytes(unique), patch[:4]

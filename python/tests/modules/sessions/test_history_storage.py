@@ -32,6 +32,7 @@ from review_sessions.modules.sessions.domain.models import Command
 from tests.modules.sessions.workloads import (
     SMALL_CUSTOM,
     Step,
+    adopt_twenty,
     adopting,
     discuss,
     distant_swaps,
@@ -40,6 +41,7 @@ from tests.modules.sessions.workloads import (
     long_bodies,
     many_items,
     mid_list,
+    pooled,
     remove_and_readd,
     reorder_custom,
     reparent,
@@ -86,17 +88,30 @@ WORKLOADS: dict[str, tuple[Sequence[Command], Step, int, float]] = {
     "titles under long bodies": (long_bodies(), retitle, 60, 2.5),
     "mid-list reorders": (many_items(), mid_list, 80, 4.0),
     "a value under a long key": ([item()], under_a_long_key, 8, 2.5),
-    # A swap of two distant items, the first growing by discussion, is two moves (F1): about
-    # 4 times the bytes written at 100 writes and 3.5 at 1,000, where whole-item replacements
-    # stored 12 and 113 times.
-    "distant swaps, 100 writes": (many_items(), distant_swaps, 100, 8.0),
-    "distant swaps, 200 writes": (many_items(), distant_swaps, 200, 8.0),
-    # Adopting a child edits an earlier item and appends a new one: two small edits (F1). Each
-    # write stores its new item whole, about 1.6 KB: 8 to 16 times the bytes written, where
-    # rewriting the items between stored 146 times at 100 writes and 601 at 1,000.
-    "re-parenting adds, 50 writes": (adopting(), reparent, 50, 24.0),
-    "re-parenting adds, 150 writes": (adopting(), reparent, 150, 24.0),
+    # The list workloads (F1, X1): MARGINAL below holds what each further write stores.
+    "distant swaps": (many_items(), distant_swaps, 200, 8.0),
+    "re-parenting adds": (adopting(), reparent, 150, 24.0),
+    "batched adoption": (pooled(), adopt_twenty, 20, 32.0),  # 25.6: the setup's 400 items
     "the front of a long list": ([item()], front_of_a_long_list, 12, 1.0),
+}
+
+
+# For the list workloads, what each further write adds, per byte its command sent, over each half
+# of the run (``Stored.per_write``): its event, any revision and its patch; checkpoints are left
+# out, since one half may hold one and the other none, and A2.3 bounds them over the run. A plain
+# ratio over the whole run misleads at small counts: the setup's large commands dominate both
+# the bytes sent and the rows. The constants are the larger half measured on the fixed
+# generator, with a fifth or more to spare; a half may not exceed the one before by more than a
+# quarter, so the cost of a write does not grow with the run.
+#   distant swaps: 2.39 then 2.41 (a discussion entry and event, or two moves and an event).
+#   re-parenting adds: 15.2 then 15.1 (each write stores its new item whole and its event).
+#   batched adoption: 7.0 then 7.0 (twenty removals at the pool's end, the new item, the
+#   event), where charging each removal the list's length replaced the pool's list: 16.0 then
+#   9.0, shrinking with the list (X1).
+MARGINAL: dict[str, float] = {
+    "distant swaps": 3.0,
+    "re-parenting adds": 18.0,
+    "batched adoption": 8.5,
 }
 
 
@@ -108,6 +123,15 @@ async def test_storage_grows_with_what_is_written_and_reads_back_exactly(
     kept: list[str] = []
     result = await run(database.factory, writes, step, setup, kept)
     database.sids.append(result.sid)
+    if name in MARGINAL:
+        first = len(setup) + 2  # the version the first step made
+        half = writes // 2
+        blocks = [
+            result.per_write(first, first + half - 1),
+            result.per_write(first + half, first + 2 * half - 1),
+        ]
+        assert max(blocks) <= MARGINAL[name], blocks
+        assert blocks[1] <= 1.25 * blocks[0], blocks
     assert result.text <= ratio * result.written, result
     assert "fallback" not in result.causes, result  # every version has an exact patch
     assert result.documents <= result.bound, result  # A2.3

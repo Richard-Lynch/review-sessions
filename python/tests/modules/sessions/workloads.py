@@ -46,11 +46,35 @@ class Stored:
     patches: int  # every version's patch from the one before, encoded, stored or not
     causes: dict[str, int]  # how many versions are stored whole, by why, as counted here
     shift_checkpoints: int  # the bytes of the checkpoints the shift budget forced (A2.2)
+    # Measured on the reference's versions alone, never on the generator or the rows: per
+    # version, a replace of the smallest subtree holding every change; and the largest document.
+    smallest: int
+    widest: int
+    # The bytes each command sent; each version's document row, and its event and revision rows;
+    # and which versions are checkpoints.
+    sent: tuple[int, ...]
+    rows: tuple[int, ...]
+    lists: tuple[int, ...]
+    whole: tuple[bool, ...]
 
     @property
     def bound(self) -> int:
-        """A2.3: what the documents may hold at most."""
-        return 2 * self.patches + self.largest + self.shift_checkpoints
+        """A2.3: what the documents may hold at most, from sizes the generator never chose."""
+        return 2 * self.smallest + self.widest + self.shift_checkpoints
+
+    def per_write(self, first: int, last: int) -> float:
+        """What versions ``first`` to ``last`` add, per byte their commands sent.
+
+        Each adds its event, any revision and its patch. A checkpoint's document is left out:
+        checkpoints come every so many writes, so one block may hold one and the next none, and
+        A2.3 bounds them over the whole run. Versions count from 1, the creation, and command
+        ``n`` (from 0) makes version ``n + 2``.
+        """
+        held = sum(
+            self.lists[version - 1] + (0 if self.whole[version - 1] else self.rows[version - 1])
+            for version in range(first, last + 1)
+        )
+        return held / sum(self.sent[first - 2 : last - 1])
 
 
 async def stored(db: AsyncSession, sid: str) -> tuple[int, int, int, int]:
@@ -79,6 +103,50 @@ class Accounting:
     patches: int
     causes: dict[str, int]
     shift_checkpoints: int
+    smallest: int
+    widest: int
+    rows: tuple[int, ...]
+    lists: tuple[int, ...]
+    whole: tuple[bool, ...]
+
+
+def least(old: JsonValue, new: JsonValue, path: str = "") -> dict[str, JsonValue]:
+    """A replace of the smallest subtree of ``new`` that holds every difference from ``old``.
+
+    What any generator's patch costs at most, whatever it does inside that subtree: it is
+    found here by descending while exactly one member or element differs, by written form.
+    """
+    while True:
+        if isinstance(old, dict) and isinstance(new, dict) and list(old) == list(new):
+            keys = [key for key in new if json.dumps(old[key]) != json.dumps(new[key])]
+            if len(keys) == 1:
+                token = keys[0].replace("~", "~0").replace("/", "~1")
+                old, new, path = old[keys[0]], new[keys[0]], f"{path}/{token}"
+                continue
+        elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+            places = [
+                n
+                for n, (a, b) in enumerate(zip(old, new, strict=True))
+                if json.dumps(a) != json.dumps(b)
+            ]
+            if len(places) == 1:
+                old, new, path = old[places[0]], new[places[0]], f"{path}/{places[0]}"
+                continue
+        return {"op": "replace", "path": path, "value": new}
+
+
+async def by_version(db: AsyncSession, sid: str, last: int) -> tuple[tuple[int, ...], ...]:
+    """Each version's document row, then its event and revision rows, as text."""
+    documents, lists = [0] * last, [0] * last
+    for column, table, into in (
+        (Snapshot.version, Snapshot, documents),
+        (EventRow.position, EventRow, lists),
+        (RevisionRow.version, RevisionRow, lists),
+    ):
+        size = func.octet_length(func.cast(table.data, type_=Text()))
+        for version, held in await db.execute(select(column, size).where(table.sid == sid)):
+            into[version - 1] += held
+    return tuple(documents), tuple(lists)
 
 
 def unescaped(token: str) -> str:
@@ -150,7 +218,7 @@ async def accounted(db: AsyncSession, sid: str, versions: Sequence[Session]) -> 
     query = select(Snapshot).where(Snapshot.sid == sid).order_by(Snapshot.version)
     rows = list(await db.scalars(query))
     assert [row.version for row in rows] == [version.version for version in versions]
-    documents = patches = shift_checkpoints = 0
+    documents = patches = shift_checkpoints = smallest = widest = 0
     causes: dict[str, int] = {}
     previous: JsonValue = None
     chain_bytes = chain_shift = 0
@@ -158,6 +226,7 @@ async def accounted(db: AsyncSession, sid: str, versions: Sequence[Session]) -> 
         doc = Split.of(version).doc
         text = json.dumps(doc)
         size = len(text)
+        widest = max(widest, size)
         documents += len(json.dumps(row.data))
         if previous is None:
             assert row.whole
@@ -169,6 +238,7 @@ async def accounted(db: AsyncSession, sid: str, versions: Sequence[Session]) -> 
             assert json.dumps(rebuilt) == text, f"version {row.version}: the patch is not exact"
             added = len(json.dumps(generated))
             patches += added
+            smallest += len(json.dumps([least(previous, doc)]))
             by_bytes = chain_bytes + added >= size
             by_shift = not by_bytes and chain_shift + shifted >= size
             assert row.whole == (by_bytes or by_shift), (row.version, by_bytes, by_shift)
@@ -186,7 +256,19 @@ async def accounted(db: AsyncSession, sid: str, versions: Sequence[Session]) -> 
             chain_bytes = chain_shift = 0
         assert (row.chain_bytes, row.chain_shift) == (chain_bytes, chain_shift), row.version
         previous = doc
-    return Accounting(documents, patches, causes, shift_checkpoints)
+    rows_bytes, lists_bytes = await by_version(db, sid, len(versions))
+    whole = tuple(row.whole for row in rows)
+    return Accounting(
+        documents,
+        patches,
+        causes,
+        shift_checkpoints,
+        smallest,
+        widest,
+        rows_bytes,
+        lists_bytes,
+        whole,
+    )
 
 
 async def held(memory: MemorySessions, sid: str) -> Session:
@@ -224,12 +306,12 @@ async def run(
     await reference.create(OWNER, question(), key)
     sid = session.id
     versions = [await held(memory, sid)]
-    written = 0
+    sent: list[int] = []
     before = len(session.model_dump_json().encode())
     commands = [*setup, *(None for _ in range(writes))]
     for number, planned in enumerate(commands):
         command = planned or step(number - len(setup), session)
-        written += len(command.model_dump_json().encode())
+        sent.append(len(command.model_dump_json().encode()))
         target = Target(sid=sid, version=session.version, retry_key=f"w{number}")
         session = await service.mutate(OWNER, target, command)
         await reference.mutate(OWNER, target, command)
@@ -247,7 +329,7 @@ async def run(
     return Stored(
         sid,
         len(commands),
-        written,
+        sum(sent),
         text,
         disk,
         checkpoints,
@@ -257,6 +339,12 @@ async def run(
         accounting.patches,
         accounting.causes,
         accounting.shift_checkpoints,
+        accounting.smallest,
+        accounting.widest,
+        tuple(sent),
+        accounting.rows,
+        accounting.lists,
+        accounting.whole,
     )
 
 
@@ -284,6 +372,36 @@ def adopting() -> list[Command]:
     children: list[JsonValue] = [f"i-{n}" for n in range(40)]
     parent = Command(action="add_item", data={"id": "root", "title": "Root", "children": children})
     return [*many_items(), parent]
+
+
+POOL = 400  # leaves under one parent, adopted twenty at a time from the end of its list
+
+
+def leaf(number: int) -> str:
+    """A leaf's id, sixteen characters.
+
+    Short enough that the leaves' list costs less to replace than twenty removals at its end
+    were once charged (twenty times the list's length).
+    """
+    return f"leaf-{number:011d}"
+
+
+def pooled() -> list[Command]:
+    """Four hundred leaves, then a parent of them all: one long list of short ids."""
+    leaves = [
+        Command(action="add_item", data={"id": leaf(n), "title": f"Leaf {n}"}) for n in range(POOL)
+    ]
+    children: list[JsonValue] = [leaf(n) for n in range(POOL)]
+    pool = Command(action="add_item", data={"id": "pool", "title": "Pool", "children": children})
+    return [*leaves, pool]
+
+
+def adopt_twenty(number: int, _: Session) -> Command:
+    """A new item adopting the pool's last twenty leaves: twenty removed together at its end."""
+    first = POOL - 20 * (number + 1)
+    children: list[JsonValue] = [leaf(n) for n in range(first, first + 20)]
+    data: dict[str, JsonValue] = {"id": f"box-{number}", "title": "Box", "children": children}
+    return Command(action="add_item", data=data)
 
 
 def reparent(number: int, _: Session) -> Command:
