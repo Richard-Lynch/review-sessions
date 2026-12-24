@@ -18,6 +18,7 @@ the upgrade added (listed in ``sessions_index_added``) for sessions older than
 ``sessions_index``: only a database that ran the unreleased first revision has those.
 """
 
+import bisect
 import hashlib
 import json
 import sys
@@ -100,7 +101,13 @@ class Edits:
 
     def __init__(self, budget: int) -> None:
         self.patch: Patch = []
-        self.left = budget
+        self.left = self.work = budget
+
+    def charge(self, work: int) -> None:
+        """Work that writes no bytes, such as moving list elements, under the same budget."""
+        self.work -= work
+        if self.work < 0:
+            raise OverBudgetError
 
     def add(self, operation: Operation) -> None:
         self.extend([operation])
@@ -133,30 +140,59 @@ def object_operations(
     return True
 
 
-def one_move(before: list[JsonValue], after: list[JsonValue], start: int) -> tuple[int, int] | None:
-    """Where one element moved from and to, if that is all that changed.
+def matched(
+    before: list[JsonValue], after: list[JsonValue]
+) -> tuple[dict[int, int], list[int], list[int]]:
+    """New elements that are old ones unchanged, by written form; and the rest of each side.
 
-    Past the common prefix and suffix, a single moved element is at one end of each side.
+    Returns the old index of each matched new index, then the unmatched old indexes and the
+    unmatched new indexes, each in order.
     """
-    if len(before) != len(after) or not before[1:]:  # one element cannot move
-        return None
-    last = start + len(before) - 1
-    pairs = zip(before[1:], after[:-1], strict=True)
-    if same(before[0], after[-1]) and all(same(a, b) for a, b in pairs):
-        return start, last
-    pairs = zip(before[:-1], after[1:], strict=True)
-    if same(before[-1], after[0]) and all(same(a, b) for a, b in pairs):
-        return last, start
-    return None
+    pool: dict[str, list[int]] = {}
+    for index in reversed(range(len(before))):
+        pool.setdefault(encoded(before[index]), []).append(index)
+    found: dict[int, int] = {}
+    for index, value in enumerate(after):
+        candidates = pool.get(encoded(value))
+        if candidates:
+            found[index] = candidates.pop()
+    used = set(found.values())
+    gone = [index for index in range(len(before)) if index not in used]
+    return found, gone, [index for index in range(len(after)) if index not in found]
+
+
+def increasing(ranks: list[int]) -> set[int]:
+    """The ranks in a longest increasing run of ``ranks`` (not adjacent): they need not move."""
+    tails: list[int] = []  # tails[k]: the index in ranks of the smallest end of a run of k + 1
+    ends: list[int] = []  # the same ends' ranks, for the search
+    links: list[int] = [-1] * len(ranks)
+    for index, rank in enumerate(ranks):
+        place = bisect.bisect_left(ends, rank)
+        if place:
+            links[index] = tails[place - 1]
+        if place == len(tails):
+            tails.append(index)
+            ends.append(rank)
+        else:
+            tails[place], ends[place] = index, rank
+    kept: set[int] = set()
+    index = tails[-1] if tails else -1
+    while index >= 0:
+        kept.add(ranks[index])
+        index = links[index]
+    return kept
 
 
 def list_operations(
     old: list[JsonValue], new: list[JsonValue], path: str, edits: Edits, depth: int
 ) -> bool:
-    """Edits past the common prefix and suffix, or ``False`` when they would move too much.
+    """Edits past the common prefix and suffix: in place, then removals, additions and moves.
 
-    Each insert or removal moves every element after it, so those edits are kept only while the
-    elements they move add up to no more than the list's length: replaying a patch is linear.
+    New elements that are old ones unchanged are kept: those in a longest run already in order
+    stay put and the rest move. The other elements are paired in order and edited in place, and
+    what is left over is removed or added. So a write's patch is in proportion to what changed,
+    whatever mix of reorder, edit, append and remove it holds. Each insert, removal or move is
+    charged the list's length, its work at most, so building the patch stays within the budget.
     """
     shortest = min(len(old), len(new))
     start = 0
@@ -166,22 +202,40 @@ def list_operations(
     while end < shortest - start and same(old[-1 - end], new[-1 - end]):
         end += 1
     before, after = old[start : len(old) - end], new[start : len(new) - end]
-    move = one_move(before, after, start)
-    if move is not None:
-        edits.add({"op": "move", "from": pointer(path, move[0]), "path": pointer(path, move[1])})
-        return True
-    if len(before) == len(after):
-        for offset, (a, b) in enumerate(zip(before, after, strict=True)):
-            if not same(a, b):
-                at = pointer(path, start + offset)
-                edits.extend(difference(a, b, at, edits.left, depth + 1))
-        return True
-    if (len(before) + len(after)) * end > max(len(old), len(new)):
-        return False
-    for offset in reversed(range(len(before))):
-        edits.add({"op": "remove", "path": pointer(path, start + offset)})
-    for offset, value in enumerate(after):
-        edits.add({"op": "add", "path": pointer(path, start + offset), "value": value})
+    found, gone, added = matched(before, after)
+    for old_index, new_index in zip(gone, added, strict=False):  # edited in place
+        at = pointer(path, start + old_index)
+        edits.extend(difference(before[old_index], after[new_index], at, edits.left, depth + 1))
+        found[new_index] = old_index
+    kept = set(found.values())
+    current = [index for index in range(len(before)) if index in kept]
+    length = len(old)
+    for old_index in reversed(gone[len(added) :]):
+        edits.charge(length)
+        edits.add({"op": "remove", "path": pointer(path, start + old_index)})
+        length -= 1
+    order = [found.get(new_index, -1 - new_index) for new_index in range(len(after))]
+    still = increasing([token for token in order if token >= 0])
+    for place, token in enumerate(order):  # each in, after the one before it in ``after``
+        if token in still:
+            continue
+        edits.charge(length)
+        source = current.index(token) if token >= 0 else -1
+        if source >= 0:
+            current.pop(source)
+        to = current.index(order[place - 1]) + 1 if place else 0
+        current.insert(to, token)
+        if source < 0:  # a new element
+            value = after[place]
+            edits.add({"op": "add", "path": pointer(path, start + to), "value": value})
+            length += 1
+            continue
+        move: Operation = {
+            "op": "move",
+            "from": pointer(path, start + source),
+            "path": pointer(path, start + to),
+        }
+        edits.add(move)
     return True
 
 
@@ -314,8 +368,6 @@ def delta(old: JsonValue, new: JsonValue) -> Patch | None:
 
 
 # --- end of frozen patch code ---
-
-
 COLUMNS = [
     ("whole", sa.Boolean()),
     ("base", sa.Integer()),
