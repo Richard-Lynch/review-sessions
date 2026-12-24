@@ -1423,6 +1423,18 @@ def test_every_paged_route_publishes_the_cursor_bound(http: Http) -> None:
     assert bounds == dict.fromkeys(bounds, MAX_CURSOR)
 
 
+def test_the_item_search_takes_the_bound_and_refuses_past_it(http: Http) -> None:
+    """Not only published: the item search accepts MAX_CURSOR and refuses one past it."""
+    items = f"{API}/{http.sid}/items"
+    assert (
+        ok(http.client.get(items, params={"cursor": MAX_CURSOR}, headers=ADA)).json()["items"] == []
+    )
+    refused = http.client.get(items, params={"cursor": MAX_CURSOR + 1}, headers=ADA)
+    assert refused.status_code == 422
+    assert refused.json()["detail"].startswith("Invalid request: query.cursor: ")
+    assert f"{MAX_CURSOR}" in refused.json()["detail"]
+
+
 def test_the_module_docstring_points_at_the_documented_status_sets() -> None:
     """It names the sets rather than copying them, so it cannot list fewer than a route does."""
     doc = rest_module.__doc__ or ""

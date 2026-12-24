@@ -165,6 +165,9 @@ PLAIN_FRACTION = -6
 def canonical(value: object) -> str:
     """Digest input: the JSON Canonicalization Scheme (RFC 8785), which any client reproduces.
 
+    Test vectors for a second client: docs/examples/digest-vectors.json (input, canonical text
+    and digest; a test holds them to this function).
+
     No whitespace; strings as UTF-8 with only the required escapes; object keys sorted by
     their UTF-16 code units (as JavaScript sorts, which differs from code point order for
     characters beyond U+FFFF); numbers written as ECMAScript writes them (``1.0`` is ``1``,
