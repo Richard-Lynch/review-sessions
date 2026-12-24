@@ -9,6 +9,8 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from review_sessions.modules.sessions.domain.models import Identifier
+
 TOKEN_SHAPE = re.compile(r"[A-Za-z0-9._~+/=-]{16,512}")
 
 
@@ -17,7 +19,7 @@ class TokenActor(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    id: str = Field(min_length=1, max_length=128, pattern=r"^[^\s\x00/?#%\\]+$")
+    id: Identifier  # the domain's own rule, so a bad entry fails here, naming the setting
     kind: Literal["human", "agent"]
 
 

@@ -110,6 +110,19 @@ def test_startup_fails_with_a_malformed_mapping(
         assert secret not in str(failed.value)
 
 
+@pytest.mark.parametrize("actor_id", [".", "..", "a\\u0001b", "a\\u001fb", "a\\u007fb"])
+def test_startup_refuses_an_actor_id_the_domain_refuses_and_names_the_setting(
+    monkeypatch: pytest.MonkeyPatch, actor_id: str
+) -> None:
+    """The settings check holds the domain's identifier rule, so startup fails naming it."""
+    entry = f'{{"token": "test-token-long-enough-1", "id": "{actor_id}", "kind": "human"}}'
+    monkeypatch.setenv("REVIEW_SESSIONS_ACTOR_TOKENS", f"[{entry}]")
+    with pytest.raises(ValidationError) as failed:
+        create_app()
+    assert "actor_tokens" in str(failed.value)
+    assert "test-token-long-enough-1" not in str(failed.value)
+
+
 def test_tokens_never_appear_in_the_settings_repr() -> None:
     assert not any(token in repr(app_settings()) for token in TOKENS)
 
