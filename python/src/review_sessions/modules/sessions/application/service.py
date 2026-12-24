@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Generator
+from collections.abc import Awaitable, Generator
 from contextlib import aclosing, contextmanager
 from datetime import datetime
 from hashlib import sha256
@@ -120,6 +120,26 @@ class Package(Model):
 
 def digest(data: object) -> str:
     return sha256(dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+FINGERPRINT = "v2:"  # marks a receipt whose input kept its key order
+
+
+def fingerprint(data: object) -> str:
+    """A write's input as a retry receipt names it: key order counts, as it does in content."""
+    return FINGERPRINT + sha256(dumps(data, allow_nan=False).encode()).hexdigest()
+
+
+def matches(stored: str, data: object) -> bool:
+    """Is ``data`` the input this receipt names?
+
+    A receipt stored before key order counted is bare hex over key-sorted input; it is compared
+    that way, so a retry made before the change still replays. A ``v2:`` receipt is compared only
+    with the order-keeping hash.
+    """
+    if stored.startswith(FINGERPRINT):
+        return stored == fingerprint(data)
+    return stored == digest(data)
 
 
 def scoped(actor: Actor, retry_key: str) -> str:
@@ -649,9 +669,20 @@ class Service:
             members={actor.id: "owner"},
             history=[Event(actor=actor, at=at, action="create", version=1)],
         )
-        fingerprint = digest(["create", content.model_dump(mode="json")])
+        data: JsonValue = ["create", content.model_dump(mode="json")]
+        prior = await self.repo.receipt(session.id, retry)
+        if prior is not None:
+            if not matches(prior[0], data):
+                msg = "Retry key was used with different input"
+                raise RetryKeyReusedError(msg)
+            return await self.receipted(actor, prior[1])
         try:
-            stored = await self.repo.append(sized(session), retry, fingerprint, create=True)
+            stored = await self.repo.append(sized(session), retry, fingerprint(data), create=True)
+        except RetryKeyReusedError:
+            raced = await self.repo.receipt(session.id, retry)  # one committed meanwhile
+            if raced is None or not matches(raced[0], data):
+                raise
+            stored = raced[1]
         except StaleVersionError as error:
             # An import (a restore or a move) took this ID first: nothing was kept, and the
             # same key would derive the same ID forever, so only a new retry key can succeed.
@@ -694,8 +725,9 @@ class Service:
         whole(payload)  # refused before anything, a kept recovery included, can hold it
         encoded(payload)
         retry = scoped(actor, target.retry_key)
-        fingerprint = digest([target.version, operation, payload])
-        replay = await self.replay(actor, current, retry, fingerprint)
+        data: JsonValue = [target.version, operation, payload]
+        replay = await self.replay(actor, current, retry, data)
+        identity = fingerprint(data)
         if replay is not None:
             return replay
         operation, action = admit(actor, current, operation, payload)
@@ -718,12 +750,14 @@ class Service:
             bounded_notes(mine, added)
             if not added or not same_shared(current, session):
                 break
+            noted = self.note_only(actor, target, mine, added, retry, identity)
             try:
-                await self.note_only(actor, target, mine, added, retry, fingerprint)
-                return await self.seen(current, actor)
-            except NotesChangedError:
+                return await self.settled(
+                    actor, current, retry, data, self.shown(noted, actor, current)
+                )
+            except NotesChangedError as error:
                 if target.notes_seq is not None or attempt == NOTE_ATTEMPTS:
-                    raise
+                    return await self.replayed(actor, current, retry, data, error)
             attempt += 1
             current = await self.load(actor, target.sid)
         if current.version != target.version:
@@ -740,14 +774,51 @@ class Service:
             )
         )
         notes = NoteAppend(actor.id, len(mine), added) if added else None
+        stored = self.repo.append(sized(session), retry, identity, notes=notes)
         try:
-            stored = await self.repo.append(sized(session), retry, fingerprint, notes=notes)
+            return await self.settled(
+                actor, current, retry, data, self.shown(stored, actor, current)
+            )
         except StaleVersionError:
             await self.keep(actor, target, operation, payload, at)
-        return await self.seen(stored, actor)
+
+    async def shown(
+        self, append: Awaitable[Session | None], actor: Actor, current: Session
+    ) -> Session:
+        """What the actor sees after ``append``: its snapshot, or ``current`` if it stores none."""
+        stored = await append
+        return await self.seen(current if stored is None else stored, actor)
+
+    async def settled(
+        self, actor: Actor, current: Session, retry: str, data: JsonValue, write: Awaitable[Session]
+    ) -> Session:
+        """``write``'s result, or the replay of a matching write that committed meanwhile.
+
+        If the repository refuses ``write`` as reusing its key, what committed under that key is
+        checked with the same rule as before the append. The repository compares receipts as
+        exact strings, so a receipt stored before key order counted, committed between this
+        write's ``replay`` and its append, is only matched here.
+        """
+        try:
+            return await write
+        except RetryKeyReusedError as error:
+            return await self.replayed(actor, current, retry, data, error)
+
+    async def replayed(
+        self, actor: Actor, current: Session, retry: str, data: JsonValue, error: Exception
+    ) -> Session:
+        """The replay of a write that committed under this key meanwhile, else ``error``.
+
+        A note-only resend that names ``notes_seq`` and races its twin finds its notes changed
+        by that very twin: what committed under its key decides, as for a refused append.
+        """
+        replay = await self.replay(actor, current, retry, data)
+        if replay is None:
+            raise error
+        return replay
 
     async def replay(
-        self, actor: Actor, current: Session, retry: str, fingerprint: str
+        self, actor: Actor, current: Session, retry: str, data: JsonValue
     ) -> Session | None:
         """What an earlier write under this retry key returned, if there was one."""
         prior = await self.repo.receipt(current.id, retry)
@@ -755,7 +826,7 @@ class Service:
         committed = prior[0] if prior else noted
         if committed is None:
             return None
-        if committed != fingerprint:
+        if not matches(committed, data):
             msg = "Retry key was used with different input"
             raise RetryKeyReusedError(msg)
         return await self.seen(prior[1] if prior else current, actor)
@@ -865,9 +936,9 @@ class Service:
         check_package(parsed)
         retry = scoped(actor, retry_key)
         # The raw input, not the parsed model: defaults with ID or clock factories differ per call.
-        fingerprint = digest(["import", package])
+        data: JsonValue = ["import", package]
         prior = await self.repo.receipt(parsed.id, retry)
-        if prior and prior[0] == fingerprint:
+        if prior and matches(prior[0], data):
             return await self.receipted(actor, prior[1])
         event = Event(actor=actor, at=self.clock.now(), action="import", version=parsed.version + 1)
         earlier = inert(parsed, actor)
@@ -884,9 +955,14 @@ class Service:
         )
         try:
             stored = await self.repo.append(
-                sized(session), retry, fingerprint, create=True, earlier=earlier
+                sized(session), retry, fingerprint(data), create=True, earlier=earlier
             )
             return await self.seen(stored, actor)
+        except RetryKeyReusedError:
+            raced = await self.repo.receipt(parsed.id, retry)  # one committed meanwhile
+            if raced is None or not matches(raced[0], data):
+                raise
+            return await self.receipted(actor, raced[1])
         except StaleVersionError as error:
             msg = "Session ID collision: a session with this ID already exists"
             raise IdCollisionError(msg) from error

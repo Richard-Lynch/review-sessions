@@ -1442,3 +1442,25 @@ def test_the_module_docstring_points_at_the_documented_status_sets() -> None:
     assert "``WRITE``" in doc
     assert not re.search(r"\b[45]\d\d\b", doc)
     assert set(rest_module.READ) | set(rest_module.WRITE) <= set(RECOVERY)
+
+
+def test_a_resend_with_reordered_keys_is_a_reused_retry_key(http: Http) -> None:
+    """Key order in a free-form field is part of the input a retry key names."""
+    data = {"id": "T1", "kind": "task", "title": "x", "custom": {"a": 1, "b": 2}}
+    body = {"version": http.version, "retry_key": http.key(), "command": {"action": "add_item"}}
+    url = f"{API}/{http.sid}/change"
+    first = http.client.post(
+        url, json=body | {"command": {"action": "add_item", "data": data}}, headers=ADA
+    )
+    assert first.status_code == 200
+    again = http.client.post(
+        url, json=body | {"command": {"action": "add_item", "data": data}}, headers=ADA
+    )
+    assert again.json() == first.json()
+    reordered = data | {"custom": {"b": 2, "a": 1}}
+    refused = http.client.post(
+        url, json=body | {"command": {"action": "add_item", "data": reordered}}, headers=ADA
+    )
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Retry key was used with different input"
+    assert refused.json()["recovery"].startswith("Send this input under a new retry key")

@@ -136,7 +136,7 @@ the lift. A test keeps both files identical to what the journey test sends.
    ```
 
    A comment with `"private": true` is a note only cleo can read. A note-only
-   write leaves the session `version` alone. Editing or archiving a note sends `notes_seq`, the
+   write leaves the session `version` alone. Sharing, editing or archiving a note sends `notes_seq`, the
    number of events in your own note stream as you read it, and a stale value gets 409.
 5. **Look in the web reviewer.** Open the web address `make urls` gives, paste cleo's token and
    open the session. Q1 shows "change" with the quoted text highlighted in its thread, and Q2
