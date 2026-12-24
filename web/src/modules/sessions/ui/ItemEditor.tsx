@@ -32,6 +32,18 @@ export function ItemEditor({
   const [source, setSource] = useState(item?.body ?? '');
   const [preview, setPreview] = useState(false);
   const [clashes, setClashes] = useState<string[]>([]);
+  // What this editor's saves sent whose answer never came (each field's latest): such a save may
+  // have landed, so a reload showing that value is the reader's own, not someone else's change.
+  const [unanswered, setUnanswered] = useState<Record<string, unknown>>({});
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  /** A field someone else changed: moved since editing began, to neither `sending` nor a value
+   * this editor sent that went unanswered. */
+  const theirs = (k: string, ...sending: unknown[]) =>
+    !same(item?.[k], baseline?.[k]) &&
+    !sending.some((v) => same(item?.[k], v)) &&
+    !(k in unanswered && same(item?.[k], unanswered[k]));
+  // A clash already shown is reconciled with the item as it is now (a reload may show it was ours).
+  const standing = clashes.filter((k) => theirs(k));
   const [pending, setPending] = useState(false);
   // Typed input: any field that differs from where editing began (checked on every change).
   const [changed, setChanged] = useState(false);
@@ -63,15 +75,9 @@ export function ItemEditor({
           close();
           return;
         }
-        // A clash is a field someone else changed: it moved since editing began, and not to the
-        // value sent now (a save of the reader's own that landed, whose answer was lost).
-        const theirs = Object.keys(data).filter(
-          (k) =>
-            JSON.stringify(item?.[k]) !== JSON.stringify(baseline?.[k]) &&
-            JSON.stringify(item?.[k]) !== JSON.stringify(data[k]),
-        );
-        if (theirs.some((k) => !clashes.includes(k))) {
-          setClashes(theirs);
+        const moved = Object.keys(data).filter((k) => theirs(k, data[k]));
+        if (moved.some((k) => !standing.includes(k))) {
+          setClashes(moved);
           return;
         }
         setPending(true);
@@ -79,6 +85,7 @@ export function ItemEditor({
           if (!alive.current) return;
           setPending(false);
           if (ok) close();
+          else setUnanswered((now) => ({ ...now, ...data }));
         });
       }}
     >
@@ -88,14 +95,14 @@ export function ItemEditor({
           {frozen}
         </p>
       )}
-      {clashes.length > 0 && (
+      {standing.length > 0 && (
         <div className="notice" role="alert">
           <p>
-            Someone else changed {clashes.join(', ')} since you started editing. Save again to
+            Someone else changed {standing.join(', ')} since you started editing. Save again to
             replace their values with yours, or cancel to keep theirs.
           </p>
           <ul>
-            {clashes.map((k) => (
+            {standing.map((k) => (
               <li key={k}>
                 {k} is now: {JSON.stringify(item?.[k])}
               </li>

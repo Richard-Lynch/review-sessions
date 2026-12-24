@@ -94,3 +94,55 @@ test('a save that landed but whose answer was lost is not reported as someone el
   expect(screen.queryByText(/Someone else changed/)).toBeNull();
   expect(save).toHaveBeenCalledTimes(2);
 });
+
+test('a clash notice already shown goes once a reload shows the reader’s own lost-answer save', async () => {
+  const before = item('hours', 'Hours copy');
+  const save = vi.fn(() => Promise.resolve(false));
+  const close = vi.fn();
+  const { rerender } = render(<ItemEditor item={before} save={save} close={close} />);
+  const title = screen.getByLabelText('Title');
+  await userEvent.clear(title);
+  await userEvent.type(title, 'Mine');
+  // Another client saved first: the first press shows the clash and sends nothing.
+  rerender(<ItemEditor item={{ ...before, title: 'Theirs' }} save={save} close={close} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  expect(screen.getByText(/Someone else changed title/)).toBeInTheDocument();
+  expect(save).not.toHaveBeenCalled();
+  // Save again replaces theirs: it lands, but the answer is lost; the reload shows "Mine".
+  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  expect(save).toHaveBeenCalledTimes(1);
+  rerender(<ItemEditor item={{ ...before, title: 'Mine' }} save={save} close={close} />);
+  expect(screen.queryByText(/Someone else changed/)).toBeNull();
+});
+
+test('the reader’s own landed value is not blamed on someone else when the field is edited again', async () => {
+  const before = item('hours', 'Hours copy');
+  const save = vi.fn(() => Promise.resolve(false));
+  const close = vi.fn();
+  const { rerender } = render(<ItemEditor item={before} save={save} close={close} />);
+  const title = screen.getByLabelText('Title');
+  await userEvent.clear(title);
+  await userEvent.type(title, 'Opening hours');
+  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  rerender(<ItemEditor item={{ ...before, title: 'Opening hours' }} save={save} close={close} />);
+  await userEvent.clear(title);
+  await userEvent.type(title, 'Opening Hours');
+  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  expect(screen.queryByText(/Someone else changed/)).toBeNull();
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+test('a change by someone else after the reader’s lost-answer save is still reported', async () => {
+  const before = item('hours', 'Hours copy');
+  const save = vi.fn(() => Promise.resolve(false));
+  const close = vi.fn();
+  const { rerender } = render(<ItemEditor item={before} save={save} close={close} />);
+  const title = screen.getByLabelText('Title');
+  await userEvent.clear(title);
+  await userEvent.type(title, 'Opening hours');
+  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  rerender(<ItemEditor item={{ ...before, title: 'Gallery times' }} save={save} close={close} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  expect(screen.getByText(/Someone else changed title/)).toBeInTheDocument();
+  expect(save).toHaveBeenCalledTimes(1);
+});
