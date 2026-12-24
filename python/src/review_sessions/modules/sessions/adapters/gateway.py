@@ -256,8 +256,8 @@ CONFLICT_RECOVERY: tuple[tuple[type[ConflictError], str], ...] = (
     (
         NotesChangedError,
         (
-            "Re-read your private notes, then re-apply the change with the notes_seq you read and a"
-            " new retry key."
+            "Re-read your private notes, then re-apply the change under the same retry key with the"
+            " notes_seq you read."
         ),
     ),
     (
@@ -286,19 +286,25 @@ CONFLICT_RECOVERY: tuple[tuple[type[ConflictError], str], ...] = (
     (
         RetryKeyReusedError,
         (
-            "A write under this retry key already committed. Re-read the session first: if your"
-            " change is there, it landed and there is nothing to do. To get its result, resend"
-            " under the same key the same input exactly as first sent, keys in the same order."
-            " Use a new retry key only for a change you mean as a different write, after"
-            " re-reading."
+            "A write under this retry key already committed: find out whether it was this one"
+            " before any new write. Re-read the session; after a create, resend the original"
+            " create (its content, under this key), which returns its session, or list your"
+            " sessions; after an import, read the session with the package's ID. If your change"
+            " is there, it landed and there is nothing to do. If it is not, the session's history"
+            " lists every committed change with its actor and version: find your own write there."
+            " To get the committed write's result, resend under this key the input exactly as the"
+            " attempt that committed sent it: its `version` included (after a version conflict,"
+            " the version you re-applied it at) and keys in the same order. Use a new retry key"
+            " only for a change you mean as a different write, after re-reading."
         ),
     ),
     (
         IdCollisionError,
         (
-            "A session with this ID already exists. If it is your own earlier import, it landed:"
-            " read that session instead of importing again. Importing under a new package ID"
-            " makes a second session."
+            "A session with this ID already exists: read it. If it is your own earlier import, it"
+            " landed and there is nothing to import again. If it is not, and you mean a separate"
+            " session, give the package a new ID: importing under a new package ID makes a second"
+            " session."
         ),
     ),
 )

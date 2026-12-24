@@ -1,11 +1,11 @@
-"""Where a client ends when it follows our texts after a reordered resend.
+"""Where a client ends when it follows our texts after a refused retry.
 
 https://github.com/Richard-Lynch/review-sessions/issues/37: an honest retry whose as-sent input
 arrives with its keys in another order is refused as reusing its key (the comparison rule is
-the owner's choice and these tests do not change it). A client that follows the recovery texts
-literally, through a real MCP client session (and REST for import), re-reads first and ends with
-one item and one session. The tests that send a new key anyway record where that still leads:
-evidence, not a specification.
+the owner's choice and these tests do not change it). The texts' properties are checked on what
+is served, and the client below picks its next step from the served text, so a text that offers
+a new key before the re-read leads it to a second item. The tests that send a new key anyway
+record where that still leads: evidence, not a specification.
 """
 
 from collections.abc import AsyncIterator, Callable
@@ -29,6 +29,17 @@ from tests.modules.sessions.test_rest import ADA, API
 pytestmark = pytest.mark.anyio
 type MCP = Client[StreamableHttpTransport]
 type Connect = Callable[[Actor], MCP]
+
+REUSED = "Retry key was used with different input"
+STALE = "Version conflict: your change was kept for recovery. Refresh and re-apply it."
+WRITE_TOOLS = {
+    "sessions_create_session",
+    "sessions_import_package",
+    "sessions_change_session",
+    "sessions_apply_action",
+    "sessions_record_feedback",
+    "sessions_sign_revision",
+}
 
 
 @pytest.fixture
@@ -69,28 +80,43 @@ def connect(app: FastAPI) -> Connect:
     return client
 
 
-REUSED_NEXT = (
-    "A write under this retry key already committed. Re-read the session first: if your"
-    " change is there, it landed and there is nothing to do. To get its result, resend under the"
-    " same key the same input exactly as first sent, keys in the same order. Use a new retry key"
-    " only for a change you mean as a different write, after re-reading."
-)
-REUSED = f"Retry key was used with different input Next: {REUSED_NEXT}"
-COLLIDE_NEXT = (
-    "A session with this ID already exists. If it is your own earlier import, it landed: read"
-    " that session instead of importing again. Importing under a new package ID makes a second"
-    " session."
-)
-STALE = (
-    "Version conflict: your change was kept for recovery. Refresh and re-apply it. Next: Reload"
-    " the session and re-apply your change on the latest version under the same retry key,"
-    " which settles its kept copy."
-)
-FIX = "Next: Fix the request as the detail says, then send it again."
+def rereads_first(text: str) -> bool:
+    """Whether a text sends the client to re-read before it mentions any new retry key."""
+    reread = text.find("Re-read")
+    renew = text.find("new retry key")
+    return reread >= 0 and (renew < 0 or reread < renew)
+
+
+def says_reread_first(recovery: str) -> None:
+    """The reused-key text's properties, as served."""
+    assert "Send this input under a new retry key" not in recovery  # the old offer
+    assert rereads_first(recovery)
+    assert "exactly as the attempt that committed sent it" in recovery
+    assert "`version` included" in recovery
+    assert "after a create" in recovery
+    assert "list your sessions" in recovery
+    assert "after an import" in recovery
+    assert "find your own write" in recovery
+
+
+def says_read_the_session(recovery: str) -> None:
+    """The collision text's properties, as served."""
+    assert "read it" in recovery
+    assert "own earlier import" in recovery
+    assert "If it is not, and you mean a separate session" in recovery
+    assert "makes a second session" in recovery
+
+
+def detail(answer: str) -> str:
+    return answer.split(" Next: ", 1)[0]
+
+
+def recovery(answer: str) -> str:
+    return answer.split(" Next: ", 1)[1]
 
 
 class Agent:
-    """An MCP client that does what each answer's text says, and keeps the answers."""
+    """An MCP client that keeps every answer (``"ok"`` or the tool error's text)."""
 
     def __init__(self, client: MCP) -> None:
         self.client = client
@@ -108,11 +134,12 @@ class Agent:
         assert isinstance(body, dict)
         return body
 
+    async def create(self, key: str, content: Data | None = None) -> Data:
+        args: Data = {"content": content or guide().model_dump(mode="json"), "retry_key": key}
+        return await self.call("sessions_create_session", args)
+
     async def start(self, key: str) -> int:
-        made = await self.call(
-            "sessions_create_session",
-            {"content": guide().model_dump(mode="json"), "retry_key": key},
-        )
+        made = await self.create(key)
         self.sid = str(made["id"])
         return int(str(made["version"]))
 
@@ -124,12 +151,21 @@ class Agent:
         return await self.call("sessions_get_session", {"sid": self.sid})
 
     async def renew(self, version: int, key: str, command: Data) -> None:
-        """After a reused-key answer, skip the re-read and send a new key at the version read;
-        if stale, reload and re-apply on the latest version under that same new key."""
+        """Send ``command`` under a new key at the version read; if stale, reload and re-apply
+        it on the latest version under that same new key."""
         if await self.change(version, key, command):
             return
         now = await self.latest()
         await self.change(int(str(now["version"])), key, command)
+
+    async def recover(
+        self, version: int, command: Data, landed: Callable[[list[Data]], bool]
+    ) -> None:
+        """Do what the last answer's text says first: re-read and stop if the change landed;
+        if the text offers a new key first (or the change is not there), send it under one."""
+        if rereads_first(self.answers[-1]) and landed(await self.items()):
+            return
+        await self.renew(version, "k-new", command)
 
     async def items(self) -> list[Data]:
         content = (await self.latest())["content"]
@@ -138,13 +174,28 @@ class Agent:
         assert isinstance(found, list)
         return [item for item in found if isinstance(item, dict)]
 
+    async def link(self, version: int, key: str) -> Data:
+        data: Data = {"id": "A", "relation": "related", "target": "B"}
+        return await self.change(version, key, {"action": "link", "data": data})
+
+    async def two_items(self, version: int) -> int:
+        for key in ("A", "B"):
+            item: Data = {"id": key, "kind": "task", "title": key}
+            made = await self.change(version, key, {"action": "add_item", "data": item})
+            version = int(str(made["version"]))
+        return version
+
+
+def titled(title: str) -> Callable[[list[Data]], bool]:
+    return lambda items: any(item.get("title") == title for item in items)
+
 
 @pytest.mark.parametrize("reordered", [True, False])
 async def test_an_add_item_without_an_id_ends_as_one_item(
     connect: Connect, reordered: bool
 ) -> None:
-    """C1. With the keys reordered, a client that follows the text re-reads, finds its item and
-    stops; resending the input exactly as first sent under the same key returns the first result."""
+    """C1. With the keys reordered, a client that follows the served text re-reads, finds its
+    item and stops; resending the input exactly as first sent returns the first result."""
     async with connect(OWNER) as client:
         agent = Agent(client)
         version = await agent.start("c1")
@@ -155,11 +206,29 @@ async def test_an_add_item_without_an_id_ends_as_one_item(
             assert not reordered  # the same order replays
             assert [i["title"] for i in await agent.items()] == ["Buy"]
             return
-        assert agent.answers == ["ok", "ok", REUSED]
-        assert [i["title"] for i in await agent.items()] == ["Buy"]  # it landed: nothing to do
+        assert detail(agent.answers[-1]) == REUSED
+        await agent.recover(version, {"action": "add_item", "data": again}, titled("Buy"))
+        assert [i["title"] for i in await agent.items()] == ["Buy"]
+        says_reread_first(recovery(agent.answers[2]))
         first = await agent.change(version, "k", {"action": "add_item", "data": data})
         assert first["version"] == version + 1  # exactly as first sent: the first result
         assert [i["title"] for i in await agent.items()] == ["Buy"]
+
+
+async def test_an_add_item_without_an_id_under_a_new_key_anyway_is_added_twice(
+    connect: Connect,
+) -> None:
+    """Evidence for the owner's choice: skipping the re-read still makes a second item."""
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        version = await agent.start("c1-anyway")
+        data: Data = {"kind": "task", "title": "Buy"}
+        await agent.change(version, "k", {"action": "add_item", "data": data})
+        swapped: Data = {"title": "Buy", "kind": "task"}
+        await agent.change(version, "k", {"action": "add_item", "data": swapped})
+        await agent.renew(version, "k-new", {"action": "add_item", "data": swapped})
+        assert [detail(a) for a in agent.answers] == ["ok", "ok", REUSED, STALE, "ok", "ok"]
+        assert [i["title"] for i in await agent.items()] == ["Buy", "Buy"]
 
 
 async def test_an_add_item_with_an_id_ends_at_a_duplicate_id_refusal(connect: Connect) -> None:
@@ -172,12 +241,14 @@ async def test_an_add_item_with_an_id_ends_at_a_duplicate_id_refusal(connect: Co
         swapped: Data = {"title": "Buy", "id": "T1", "kind": "task"}
         await agent.change(version, "k", {"action": "add_item", "data": swapped})
         await agent.renew(version, "k-new", {"action": "add_item", "data": swapped})
-        assert agent.answers == ["ok", "ok", REUSED, STALE, "ok", f"Duplicate ID {FIX}"]
+        details = [detail(a) for a in agent.answers]
+        assert details == ["ok", "ok", REUSED, STALE, "ok", "Duplicate ID"]
         assert [i["id"] for i in await agent.items()] == ["T1"]
 
 
 async def test_a_patch_item_is_applied_again_as_a_new_version(connect: Connect) -> None:
-    """The patch is idempotent, so the content ends the same, but one more version is written."""
+    """A new key anyway: the patch is idempotent, so the content ends the same, but one more
+    version is written."""
     async with connect(OWNER) as client:
         agent = Agent(client)
         version = await agent.start("c1-patch")
@@ -192,41 +263,87 @@ async def test_a_patch_item_is_applied_again_as_a_new_version(connect: Connect) 
         swapped: Data = {"body": "B", "title": "Sell", "id": "T1"}
         await agent.change(version, "k", {"action": "patch_item", "data": swapped})
         await agent.renew(version, "k-new", {"action": "patch_item", "data": swapped})
-        assert agent.answers == ["ok", "ok", "ok", REUSED, STALE, "ok", "ok"]
+        details = [detail(a) for a in agent.answers]
+        assert details == ["ok", "ok", "ok", REUSED, STALE, "ok", "ok"]
         items = await agent.items()
         assert [(i["title"], i["body"]) for i in items] == [("Sell", "B")]
         assert (await agent.latest())["version"] == version + 2  # the patch, then the reapply
 
 
 async def test_a_link_with_an_explicit_null_ends_at_already_linked(connect: Connect) -> None:
+    """A new key anyway, after an explicit null made the resend other input."""
     async with connect(OWNER) as client:
         agent = Agent(client)
-        version = await agent.start("i3")
-        for key in ("A", "B"):
-            item: Data = {"id": key, "kind": "task", "title": key}
-            version = int(
-                str(
-                    (await agent.change(version, key, {"action": "add_item", "data": item}))[
-                        "version"
-                    ]
-                )
-            )
+        version = await agent.two_items(await agent.start("i3"))
         link: Data = {"id": "A", "relation": "related", "target": "B"}
         await agent.change(version, "k", {"action": "link", "data": link})
         nulled: Data = {**link, "position": None}
         await agent.change(version, "k", {"action": "link", "data": nulled})
         await agent.renew(version, "k-new", {"action": "link", "data": nulled})
-        assert agent.answers[-5:] == ["ok", REUSED, STALE, "ok", f"Already linked {FIX}"]
+        details = [detail(a) for a in agent.answers[-5:]]
+        assert details == ["ok", REUSED, STALE, "ok", "Already linked"]
         related = [i.get("related") for i in await agent.items() if i["id"] == "A"]
         assert related == [["B"]]
+
+
+async def test_a_retry_at_the_version_re_read_is_refused_and_at_its_own_replays(
+    connect: Connect,
+) -> None:
+    """The version is part of the input: after the re-read the text asks for, resending at the
+    newer version is other input, and resending at the version the write was sent at replays."""
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        version = await agent.two_items(await agent.start("w2"))
+        made = await agent.link(version, "k")
+        assert made["version"] == version + 1
+        assert await agent.link(version + 1, "k") == {}
+        assert detail(agent.answers[-1]) == REUSED
+        assert (await agent.link(version, "k"))["version"] == version + 1
+
+
+async def test_after_a_version_conflict_the_attempt_that_committed_is_the_re_applied_one(
+    connect: Connect,
+) -> None:
+    """A stale attempt re-applied at the new version under the same key commits there; that
+    re-applied attempt is the one a retry resends, and the stale one is other input."""
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        version = await agent.two_items(await agent.start("w2-stale"))
+        other: Data = {"id": "C", "kind": "task", "title": "C"}
+        await agent.change(version, "other", {"action": "add_item", "data": other})
+        assert await agent.link(version, "k") == {}
+        assert detail(agent.answers[-1]) == STALE
+        assert (await agent.link(version + 1, "k"))["version"] == version + 2
+        assert await agent.link(version, "k") == {}
+        assert detail(agent.answers[-1]) == REUSED
+        assert (await agent.link(version + 1, "k"))["version"] == version + 2
+
+
+async def test_a_create_whose_answer_was_lost_is_found_by_resending_it(connect: Connect) -> None:
+    """A create's answer is lost and the client resends it changed: the text says how to find
+    the session without its ID, and resending the original create returns it."""
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        content = guide().model_dump(mode="json")
+        await agent.create("lost", content)  # its answer never reaches the client
+        changed = content | {"title": "Gallery audio guide, retitled"}
+        assert await agent.create("lost", changed) == {}
+        assert detail(agent.answers[-1]) == REUSED
+        says_reread_first(recovery(agent.answers[-1]))
+        found = await agent.create("lost", content)
+        listed = await agent.call("sessions_list_sessions", {})
+        sessions = listed["sessions"]
+        assert isinstance(sessions, list)
+        ids = [s["id"] for s in sessions if isinstance(s, dict)]
+        assert ids == [found["id"]]
 
 
 @pytest.mark.parametrize("reordered", [True, False])
 def test_an_import_resent_reordered_ends_as_one_session(
     client: TestClient, reordered: bool
 ) -> None:
-    """C2. After a reordered package resend, a client that follows either text reads the
-    session its first import made and stops: one session, no second import."""
+    """C2. After a reordered package resend, the served texts send the client to read the
+    session its first import made: one session, no second import."""
     body = {"content": guide().model_dump(mode="json"), "retry_key": "c2-create"}
     sid = client.post(API, json=body, headers=ADA).json()["id"]
     package = client.get(f"{API}/{sid}/package", headers=ADA).json() | {"id": "C2-copy-0001"}
@@ -238,60 +355,51 @@ def test_an_import_resent_reordered_ends_as_one_session(
         assert resent.status_code == 200
         assert resent.json() == first.json()  # the same order replays
         return
-    assert (resent.status_code, resent.json()) == (
-        409,
-        {
-            "detail": "Retry key was used with different input",
-            "recovery": REUSED_NEXT,
-        },
-    )
-    landed = client.get(f"{API}/C2-copy-0001", headers=ADA)  # re-read: it landed
-    assert landed.status_code == 200
+    assert (resent.status_code, resent.json()["detail"]) == (409, REUSED)
+    says_reread_first(resent.json()["recovery"])
     original = {"package": package, "retry_key": "k"}  # exactly as first sent: the first result
     assert client.post(f"{API}/import", json=original, headers=ADA).json() == first.json()
-    # A client that skips the re-read and sends a new key meets the collision, which says the same.
+    # A client that sends a new key without reading first meets the collision text.
     new_key = client.post(
         f"{API}/import", json={"package": again, "retry_key": "k-new"}, headers=ADA
     )
-    assert (new_key.status_code, new_key.json()) == (
-        409,
-        {
-            "detail": "Session ID collision: a session with this ID already exists",
-            "recovery": COLLIDE_NEXT,
-        },
-    )
-    assert client.get(f"{API}/C2-copy-0001", headers=ADA).json() == landed.json()
-    copies = [
-        s["id"]
-        for s in client.get(API, headers=ADA).json()["sessions"]
-        if s["id"].startswith("C2-")
-    ]
+    assert new_key.status_code == 409
+    says_read_the_session(new_key.json()["recovery"])
+    listed = client.get(API, headers=ADA).json()["sessions"]
+    copies = [s["id"] for s in listed if s["id"].startswith("C2-")]
     assert copies == ["C2-copy-0001"]
 
 
-async def test_every_mcp_retry_key_says_a_retry_resends_the_input_as_first_sent(
+def retry_key_descriptions(node: object) -> list[object]:
+    """Every ``retry_key`` property's description anywhere in a JSON schema, nested ones too."""
+    found: list[object] = []
+    if isinstance(node, dict):
+        properties = node.get("properties")
+        if isinstance(properties, dict) and isinstance(properties.get("retry_key"), dict):
+            found.append(properties["retry_key"].get("description"))
+        for value in node.values():
+            found += retry_key_descriptions(value)
+    elif isinstance(node, list):
+        for value in node:
+            found += retry_key_descriptions(value)
+    return found
+
+
+async def test_every_mcp_write_tool_says_a_retry_resends_the_committed_input(
     connect: Connect,
 ) -> None:
     async with connect(OWNER) as client:
         tools = await client.list_tools()
-    found = {
-        tool.name: tool.input_schema["properties"]["retry_key"].get("description")
-        for tool in tools
-        if "retry_key" in tool.input_schema.get("properties", {})
-    }
-    assert found
-    assert set(found.values()) == {RETRY_KEY}
-    assert "exactly as first sent" in RETRY_KEY
+    found = {tool.name: retry_key_descriptions(tool.input_schema) for tool in tools}
+    found = {name: descriptions for name, descriptions in found.items() if descriptions}
+    assert set(found) == WRITE_TOOLS
+    assert {d for descriptions in found.values() for d in descriptions} == {RETRY_KEY}
+    assert "`version` included" in RETRY_KEY
 
 
-def test_every_rest_retry_key_says_a_retry_resends_the_input_as_first_sent(
+def test_every_rest_retry_key_says_a_retry_resends_the_committed_input(
     client: TestClient,
 ) -> None:
-    schemas = client.get("/openapi.json").json()["components"]["schemas"]
-    found = {
-        name: schema["properties"]["retry_key"].get("description")
-        for name, schema in schemas.items()
-        if "retry_key" in schema.get("properties", {})
-    }
+    found = retry_key_descriptions(client.get("/openapi.json").json()["components"]["schemas"])
     assert found
-    assert set(found.values()) == {RETRY_KEY}
+    assert set(found) == {RETRY_KEY}

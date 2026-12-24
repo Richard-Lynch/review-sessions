@@ -69,8 +69,9 @@ type NonBlank = Annotated[str, Field(min_length=1), AfterValidator(_not_blank)]
 
 
 RETRY_KEY = (
-    "Reuse it to retry the same write, resending the same input exactly as first sent (the same"
-    " key order inside free-form fields, item data and a package)."
+    "Reuse it to retry the same write, resending the input exactly as the attempt that committed"
+    " sent it: its `version` included (after a version conflict, the version it was re-applied"
+    " at) and the same key order inside free-form fields, item data and a package."
 )
 
 

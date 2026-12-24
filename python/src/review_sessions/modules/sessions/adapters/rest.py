@@ -114,7 +114,7 @@ def build_router(gateway: Gateway) -> APIRouter:  # ruff: ignore[complex-structu
 
     @router.post("", responses=VIEW_WRITE)
     async def create_session(bearer: Bearer, body: CreateInput) -> SessionView:
-        """A new draft you own. The same retry key returns the same session."""
+        """A new draft you own. The same retry key and content return the same session."""
         return await gateway.create_session(caller(bearer), body)
 
     @router.post("/import", responses=VIEW_WRITE)

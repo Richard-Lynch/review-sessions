@@ -144,12 +144,17 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   an `IdCollisionError`.
 - Their recovery texts never send a client into a new write before it has checked whether its
   first one landed (https://github.com/Richard-Lynch/review-sessions/issues/37). A reused key's
-  says: re-read the session, and if the change is there there is nothing to do; resend the same
-  input exactly as first sent, keys in the same order, under the same key to get its result; and
-  use a new key only for a change meant as a different write, after re-reading. A collision's
-  says that if the session is the client's own earlier import, it landed and should be read, and
-  that a new package ID makes a second session. Every interface's retry-key description says
-  that a retry resends the same input exactly as first sent.
+  says: re-read the session (after a create, resend the original create, which returns its
+  session, or list your sessions; after an import, read the package's ID); if the change is
+  there there is nothing to do, and if not, find your own write in the history. Resend, under
+  the same key, the input exactly as the attempt that committed sent it, its `version` included
+  (after a version conflict, the version it was re-applied at) and keys in the same order, to
+  get its result; use a new key only for a change meant as a different write, after re-reading.
+  A collision's says to read the session: if it is the client's own earlier import it landed;
+  if not, a separate session takes a new package ID, which makes a second session. A
+  notes-changed refusal is re-applied under the same key with the `notes_seq` read. Every
+  interface's retry-key description says a retry resends the input as the committed attempt sent
+  it, `version` included.
 - "Same input" is the JSON value sent, not its bytes (whitespace between tokens is read away;
   `1` and `1.0` stay different values), and a write's fingerprint keeps key order: so what is taken as sent keeps its key
   order, and what the service parses into fields does not. The table below places every kind

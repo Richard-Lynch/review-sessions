@@ -181,7 +181,7 @@ def build_mcp_server(gateway: Gateway) -> FastMCP:  # ruff: ignore[complex-struc
 
     @server.tool(annotations=_WRITE)
     async def create_session(content: Content, retry_key: RetryKey) -> SessionView:
-        """Create a draft you own; the same retry key returns the same session."""
+        """Create a draft you own; the same retry key and content return the same session."""
         body = CreateInput(content=content, retry_key=retry_key)
         return await guard(gateway.create_session(caller(), body))
 
