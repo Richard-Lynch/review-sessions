@@ -23,6 +23,7 @@ import json
 import sys
 from collections.abc import Sequence
 from datetime import datetime
+from typing import NoReturn
 
 import sqlalchemy as sa
 from alembic import context, op
@@ -367,7 +368,7 @@ texts = sa.table(
 )
 
 
-def fail(sid: str, version: int, why: str) -> None:
+def fail(sid: str, version: int, why: str) -> NoReturn:
     msg = f"Cannot move history out of session {sid!r} at version {version}: {why}"
     raise RuntimeError(msg)
 
@@ -445,20 +446,21 @@ class Session:
         self.texts[key] = after
 
     def convert(self, version: int, text: str) -> None:
-        record = obj(json.loads(text))
-        if not set(SPLIT) <= record.keys():
+        parsed = json.loads(text)
+        if not isinstance(parsed, dict) or not set(SPLIT) <= parsed.keys():
             fail(self.sid, version, "it is not a whole session")
+        record = obj(parsed)
         history, held = items(record["history"]), items(record["revisions"])
         self.extend(version, "history", history)
         self.extend(version, "revisions", held)
         doc = {key: value for key, value in record.items() if key not in SPLIT}
         self.write_history(version, doc, history, held)
         self.write_document(version, doc, history, held)
+        self.read_back(version)
         # The session model fixes the order of these top-level keys: everything below them
         # must read back exactly, and the whole text too unless it is kept for downgrade.
-        rebuilt = assemble(obj(self.rebuilt), history, held)
+        rebuilt = assemble(obj(self.rebuilt), self.history, self.revisions)
         if encoded(rebuilt) == text:  # the usual case: the whole text, exactly
-            self.history, self.revisions = history, held
             return
         if rebuilt.keys() != record.keys() or any(
             encoded(rebuilt[key]) != encoded(record[key]) for key in record
@@ -472,7 +474,40 @@ class Session:
             .where(snapshots.c.sid == self.sid, snapshots.c.version == version)
             .values(lists_digest=None)
         )
-        self.history, self.revisions = history, held
+
+    def read_back(self, version: int) -> None:
+        """This version as the application will read it: from the rows just written.
+
+        Only what this version added is read, so the check stays linear in the session: the
+        document replayed from its row, its new events and revisions, each in its place.
+        """
+        row = self.connection.execute(
+            sa.select(snapshots.c.data, snapshots.c.whole).where(
+                snapshots.c.sid == self.sid, snapshots.c.version == version
+            )
+        ).one()
+        if row.whole:
+            self.rebuilt = json.loads(encoded(row.data))
+        else:
+            self.rebuilt, _ = apply(self.rebuilt, [obj(op) for op in items(row.data)])
+        added = sa.select(events.c.position, events.c.data).where(
+            events.c.sid == self.sid, events.c.position > len(self.history)
+        )
+        for event in self.connection.execute(added.order_by(events.c.position)):
+            if event.position != len(self.history) + 1:
+                fail(self.sid, version, "its history was not written in order")
+            self.history.append(event.data)
+        content = obj(self.rebuilt).get("content")
+        new = sa.select(revisions).where(
+            revisions.c.sid == self.sid, revisions.c.number > len(self.revisions)
+        )
+        for held in self.connection.execute(new.order_by(revisions.c.number)):
+            if held.number != len(self.revisions) + 1 or held.version != version:
+                fail(self.sid, version, "its revisions were not written in order")
+            data = dict(obj(held.data))
+            if data.get("content") is None:
+                data["content"] = json.loads(encoded(content))
+            self.revisions.append(data)
 
     def write_history(
         self,
@@ -506,13 +541,11 @@ class Session:
         whole = (
             patch is None or self.chain_bytes + added >= size or self.chain_shift + shifted >= size
         )
-        if whole:
+        if whole:  # the document is replayed from the row written, in read_back
             self.base, self.chain_bytes, self.chain_shift = version, 0, 0
-            self.rebuilt = json.loads(encoded(doc))
         else:
             self.chain_bytes += added
             self.chain_shift += shifted
-            self.rebuilt, _ = apply(self.rebuilt, list(patch or []))
         values = {
             "data": doc if whole else list(patch or []),
             "whole": whole,

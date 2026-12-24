@@ -5,17 +5,19 @@ text, and the index, exactly as they were before the upgrade.
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
+import sqlalchemy
 from alembic import command
-from sqlalchemy import Connection, create_engine, text
+from sqlalchemy import Connection, Insert, TableClause, create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from conftest import alembic_config, scratch_database
 from review_sessions.modules.common.adapters.db import make_engine, make_session_factory
 from review_sessions.modules.sessions.adapters.db import SqlSessions
 from review_sessions.modules.sessions.domain.models import Session
+from tests.conftest import NOW
 from tests.modules.sessions.test_repository_contract import EDITS, following, snapshot
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
@@ -153,45 +155,92 @@ async def test_after_the_upgrade_a_write_continues_each_session_and_never_rewrit
 VERSION = text("SELECT version_num FROM alembic_version")
 
 
-@pytest.mark.parametrize(
-    ("broken", "reason"),
-    [("rewritten history", "does not extend"), ("not a whole session", "not a whole session")],
+REVISION = "9b2b58cd468b"
+TABLES = text(
+    "SELECT table_name, column_name, is_nullable FROM information_schema.columns "
+    "WHERE table_schema = 'public' ORDER BY table_name, column_name"
 )
-def test_upgrade_stops_on_a_version_it_cannot_move_and_changes_nothing(
-    worker_id: str, broken: str, reason: str
-) -> None:
-    """Any version that would not read back exactly stops the upgrade, in its one transaction."""
+
+
+def state(url: str) -> tuple[object, ...]:
+    """What a refused upgrade must leave alone, read through a fresh connection."""
+    engine = create_engine(url)
+    with engine.connect() as connection:
+        found = (
+            connection.scalar(VERSION),
+            [tuple(row) for row in connection.execute(TEXTS)],
+            [tuple(row) for row in connection.execute(INDEX)],
+            [tuple(row) for row in connection.execute(TABLES)],
+        )
+    engine.dispose()
+    return found
+
+
+def broken_texts(broken: str) -> tuple[list[str], bool]:
+    """Three versions of one session, the third broken; and whether it has an index row."""
     versions = sessions("broken")[:3]
     texts = [json.dumps(version.model_dump(mode="json")) for version in versions]
     record = json.loads(texts[2])
     if broken == "rewritten history":
         record["history"][0]["action"] = "rewritten"
-    else:
+    elif broken == "no history key":
         del record["history"]
+    elif broken == "not an object":
+        record = [record]
+    else:  # older than the index, and no history to date it by
+        texts = [json.dumps({**json.loads(t), "history": []}) for t in texts]
+        return texts, False
     texts[2] = json.dumps(record)
+    return texts, True
+
+
+@pytest.mark.parametrize(
+    ("broken", "reason"),
+    [
+        ("rewritten history", "does not extend"),
+        ("no history key", "not a whole session"),
+        ("not an object", "not a whole session"),
+        ("older than the index, with no history", "has no history"),
+    ],
+)
+def test_upgrade_stops_on_a_version_it_cannot_move_and_changes_nothing(
+    worker_id: str, broken: str, reason: str
+) -> None:
+    """Any version that would not read back exactly stops the upgrade, in its one transaction."""
+    texts, indexed = broken_texts(broken)
     with scratch_database(f"history_stop_{worker_id}") as url:
         config = alembic_config(url)
         command.upgrade(config, BEFORE)
         engine = create_engine(url)
         with engine.begin() as connection:
-            add = text("INSERT INTO sessions_index (sid, created_at) VALUES (:sid, :at)")
-            connection.execute(add, {"sid": "broken", "at": versions[0].history[0].at})
+            if indexed:
+                add = text("INSERT INTO sessions_index (sid, created_at) VALUES (:sid, :at)")
+                connection.execute(add, {"sid": "broken", "at": NOW})
             for number, data in enumerate(texts, 1):
                 row = {"sid": "broken", "version": number, "key": f"k{number}", "digest": "d"}
                 connection.execute(INSERT, {**row, "data": data})
+        engine.dispose()
+        before = state(url)
         with pytest.raises(RuntimeError, match=reason):
             command.upgrade(config, "heads")
-        with engine.connect() as connection:
-            assert connection.scalar(VERSION) == BEFORE
-            assert [row[2] for row in connection.execute(TEXTS)] == texts
-        engine.dispose()
+        assert state(url) == before
+        assert before[0] == BEFORE
 
 
+@pytest.mark.parametrize(
+    "direction",
+    [f"{BEFORE}:{REVISION}", f"{REVISION}:{BEFORE}"],
+    ids=["upgrade", "downgrade"],
+)
 def test_offline_sql_refuses_a_database_that_holds_sessions(
-    worker_id: str, capsys: pytest.CaptureFixture[str]
+    worker_id: str, capsys: pytest.CaptureFixture[str], direction: str
 ) -> None:
-    """``alembic upgrade --sql`` cannot rebuild and compare versions: its SQL stops on any."""
-    command.upgrade(alembic_config("postgresql+psycopg://offline/app"), f"{BEFORE}:heads", sql=True)
+    """Offline SQL cannot rebuild and compare versions: either way, its SQL stops on any."""
+    offline = alembic_config("postgresql+psycopg://offline/app")
+    if direction.startswith(BEFORE):
+        command.upgrade(offline, direction, sql=True)
+    else:
+        command.downgrade(offline, direction, sql=True)
     rendered = capsys.readouterr().out
     start = rendered.index("DO $$")
     guard = rendered[start : rendered.index("END $$", start) + len("END $$")]
@@ -207,3 +256,55 @@ def test_offline_sql_refuses_a_database_that_holds_sessions(
         with pytest.raises(DBAPIError, match="converted online only"), engine.begin() as connection:
             connection.execute(text(guard))
         engine.dispose()
+
+
+class Corrupting:
+    """An insert into one table whose rows are changed on the way in."""
+
+    def __init__(self, statement: Insert, change: Callable[[dict[str, object]], dict[str, object]]):
+        self.statement, self.change = statement, change
+
+    def values(self, row: dict[str, object]) -> Insert:
+        return self.statement.values(self.change(row))
+
+
+def nulled(row: dict[str, object]) -> dict[str, object]:
+    data = row["data"]
+    assert isinstance(data, dict)
+    return {**row, "data": {**data, "content": None}}
+
+
+def shifted(row: dict[str, object]) -> dict[str, object]:
+    position = row["position"]
+    assert isinstance(position, int)
+    return {**row, "position": position + 1}
+
+
+@pytest.mark.parametrize(
+    ("table", "change", "reason"),
+    [
+        ("sessions_revisions", nulled, "does not rebuild"),
+        ("sessions_events", shifted, "not written in order"),
+    ],
+    ids=["a revision's content dropped", "events out of place"],
+)
+def test_the_upgrade_checks_the_rows_it_wrote_not_the_record_it_read(
+    seeded: tuple[str, dict[str, list[str]], list[tuple[object, ...]]],
+    monkeypatch: pytest.MonkeyPatch,
+    table: str,
+    change: Callable[[dict[str, object]], dict[str, object]],
+    reason: str,
+) -> None:
+    url, _, _ = seeded
+    before = state(url)
+    real = sqlalchemy.insert
+
+    def insert(target: TableClause) -> Insert | Corrupting:
+        statement = real(target)
+        return Corrupting(statement, change) if target.name == table else statement
+
+    monkeypatch.setattr(sqlalchemy, "insert", insert)
+    with pytest.raises(RuntimeError, match=reason):
+        command.upgrade(alembic_config(url), "heads")
+    monkeypatch.undo()
+    assert state(url) == before  # earlier sessions had converted: all of it rolled back
