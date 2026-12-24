@@ -1012,7 +1012,13 @@ test('a card hidden by the filters with unsent text is named in a visible notice
   expect(screen.queryByRole('textbox', { name: 'Comment on Q1' })).toBeNull(); // out of view
   const notice = screen.getByRole('region', { name: 'Unsent text out of view' });
   expect(notice).toHaveTextContent('Q1');
+  // Announced: it appears inside a live region that was there before it.
+  expect(notice.closest('[role="status"]')).not.toBeNull();
   await user().click(within(notice).getByRole('button', { name: 'Show all cards' }));
-  expect(screen.getByRole('textbox', { name: 'Comment on Q1' })).toHaveValue('Keep me');
+  const box = screen.getByRole('textbox', { name: 'Comment on Q1' });
+  expect(box).toHaveValue('Keep me');
   expect(screen.queryByRole('region', { name: 'Unsent text out of view' })).toBeNull();
+  // Focus moves to the card shown, not to the page.
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement?.contains(box)).toBe(true);
 });

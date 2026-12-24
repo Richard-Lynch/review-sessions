@@ -1,6 +1,6 @@
 // The review page: progress, a search, combinable filters, the dependency graph and the cards.
 // Filter totals, the graph selection and the rows shown come from one `view`, so they agree.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Filter } from '../domain/review.ts';
 import { cardGraph, FILTERS, isDecision, rows, view } from '../domain/review.ts';
@@ -21,6 +21,15 @@ export function Review({ ws }: { ws: Workspace }) {
   // Cards holding unsent text: one the filters hide is named in a notice, never only in the
   // leave prompt.
   const [holding, setHolding] = useState<string[]>([]);
+  // A card shown from the unsent-text notice takes focus once it is in view (the notice goes).
+  const boxes = useRef(new Map<string, HTMLDivElement>());
+  const reveal = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = reveal.current;
+    if (id === undefined) return;
+    reveal.current = undefined;
+    boxes.current.get(id)?.focus();
+  });
   const all = rows(ws.session);
   const { visible, totals } = view(all, query, chosen, selected);
   const graph = cardGraph(all);
@@ -116,20 +125,38 @@ export function Review({ ws }: { ws: Workspace }) {
         Showing {String(visible.length)} of {String(all.length)} cards
         {selected ? ` near ${selected}` : ''}.
       </p>
-      {unseen.length > 0 && (
-        <section className="notice" aria-label="Unsent text out of view">
-          <p>
-            Unsent text is kept on {unseen.map((r) => r.card.id).join(', ')}, hidden by the filters.
-          </p>
-          <button type="button" onClick={reset}>
-            Show all cards
-          </button>
-        </section>
-      )}
+      {/* Always mounted, so the notice is announced when it appears. */}
+      <div role="status">
+        {unseen.length > 0 && (
+          <section className="notice" aria-label="Unsent text out of view">
+            <p>
+              Unsent text is kept on {unseen.map((r) => r.card.id).join(', ')}, hidden by the
+              filters.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                reveal.current = unseen[0]?.card.id;
+                reset();
+              }}
+            >
+              Show all cards
+            </button>
+          </section>
+        )}
+      </div>
       {keptList}
       {/* Hidden, not unmounted: a filtered-out card keeps its unsaved draft. */}
       {all.map((r) => (
-        <div key={r.card.id} hidden={!visible.includes(r)}>
+        <div
+          key={r.card.id}
+          hidden={!visible.includes(r)}
+          tabIndex={-1}
+          ref={(el) => {
+            if (el) boxes.current.set(r.card.id, el);
+            else boxes.current.delete(r.card.id);
+          }}
+        >
           <DraftScope id={r.card.id} holding={setHolding}>
             <CardView
               row={r}

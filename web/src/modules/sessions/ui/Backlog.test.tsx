@@ -954,7 +954,13 @@ test('an item not shown with unsent text is named in a visible notice that shows
   await choose(/· Lifts/);
   expect(screen.queryByRole('textbox', { name: 'Comment on I1' })).toBeNull(); // out of view
   const notice = screen.getByRole('region', { name: 'Unsent text out of view' });
+  // Announced: it appears inside a live region that was there before it.
+  expect(notice.closest('[role="status"]')).not.toBeNull();
   await user().click(within(notice).getByRole('button', { name: 'Show I1' }));
-  expect(screen.getByRole('textbox', { name: 'Comment on I1' })).toHaveValue('Keep me');
+  const box = screen.getByRole('textbox', { name: 'Comment on I1' });
+  expect(box).toHaveValue('Keep me');
   expect(screen.queryByRole('region', { name: 'Unsent text out of view' })).toBeNull();
+  // Focus moves to the item shown, not to the page.
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement?.contains(box)).toBe(true);
 });

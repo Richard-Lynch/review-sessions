@@ -436,6 +436,15 @@ export function Backlog({ ws }: { ws: Workspace }) {
     if (id !== undefined) setVisited((all) => (all.includes(id) ? all : [...all, id]));
     then?.();
   };
+  // An item shown from the unsent-text notice takes focus once it is in view (its button goes).
+  const boxes = useRef(new Map<string, HTMLDivElement>());
+  const reveal = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = reveal.current;
+    if (id === undefined) return;
+    reveal.current = undefined;
+    boxes.current.get(id)?.focus();
+  });
   const [creating, setCreating] = useState(false);
   // Focus returns to New item when the editor it opened closes, if it was still in the editor;
   // with New item gone (the session left draft meanwhile), the backlog's heading takes it.
@@ -627,34 +636,46 @@ export function Backlog({ ws }: { ws: Workspace }) {
         </div>
       )}
       {held && <p role="alert">{held}</p>}
-      {(() => {
-        const unseen = items.filter((i) => i.id !== current?.id && holding.includes(i.id));
-        return (
-          unseen.length > 0 && (
-            <section className="notice" aria-label="Unsent text out of view">
-              <p>Unsent text is kept on an item not shown now:</p>
-              <div className="actions">
-                {unseen.map((i) => (
-                  <button
-                    key={i.id}
-                    type="button"
-                    onClick={() => {
-                      choose(i.id);
-                    }}
-                  >
-                    Show {itemName(i)}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )
-        );
-      })()}
+      {/* Always mounted, so the notice is announced when it appears. */}
+      <div role="status">
+        {(() => {
+          const unseen = items.filter((i) => i.id !== current?.id && holding.includes(i.id));
+          return (
+            unseen.length > 0 && (
+              <section className="notice" aria-label="Unsent text out of view">
+                <p>Unsent text is kept on an item not shown now:</p>
+                <div className="actions">
+                  {unseen.map((i) => (
+                    <button
+                      key={i.id}
+                      type="button"
+                      onClick={() => {
+                        reveal.current = i.id;
+                        choose(i.id);
+                      }}
+                    >
+                      Show {itemName(i)}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )
+          );
+        })()}
+      </div>
       {visited.map((id) => {
         const item = items.find((i) => i.id === id);
         return (
           item && (
-            <div key={id} hidden={id !== current?.id}>
+            <div
+              key={id}
+              hidden={id !== current?.id}
+              tabIndex={-1}
+              ref={(el) => {
+                if (el) boxes.current.set(id, el);
+                else boxes.current.delete(id);
+              }}
+            >
               <DraftScope id={id} holding={setHolding}>
                 <Details ws={ws} item={item} run={run} send={send} onEditing={setEditorOpen} />
               </DraftScope>
