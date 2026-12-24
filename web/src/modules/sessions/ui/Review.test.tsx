@@ -7,6 +7,8 @@ import type { FeedbackInput, Session } from '../domain/schemas.ts';
 import { Refusal } from '../ports/SessionsApi.ts';
 import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { content, event, museum, museumRound2, ROUTE_R1, ROUTE_R2 } from '../test/museum.ts';
+import type { Drafts } from './drafts.ts';
+import { DraftsContext } from './drafts.ts';
 import { Harness } from './Harness.tsx';
 import { Review } from './Review.tsx';
 
@@ -878,3 +880,61 @@ test('pressing an answer again after someone else changed it never claims a save
   const keys = api.calls.filter((c) => c.method === 'feedback').map((c) => c.args[1]);
   expect(new Set(keys.map((k) => JSON.stringify(k))).size).toBe(keys.length - 1);
 });
+
+/** Renders Review with the page's draft count, as the leave prompt reads it. */
+function showCounting(session: Session) {
+  const typed = new Set<string>();
+  const drafts: Drafts = {
+    report(id, now) {
+      if (now) typed.add(id);
+      else typed.delete(id);
+    },
+    any: () => typed.size > 0,
+  };
+  const api = fakeSessionsApi(session);
+  render(
+    <DraftsContext.Provider value={drafts}>
+      <Harness api={api} initial={session} View={Review} />
+    </DraftsContext.Provider>,
+  );
+  const card = (id: string) => screen.getByRole('complementary', { name: `Feedback on ${id}` });
+  return { drafts, card };
+}
+
+const ownNote = () =>
+  museum({
+    feedback: {
+      events: [event(1, { item_id: 'Q2', comment: 'Mine alone', private: true })],
+      impacts: [],
+      signatures: [],
+      blockers: [],
+    },
+  });
+
+test.each([
+  ['Archive', 'Comment archived'],
+  ['Share a copy', 'Shared copy posted'],
+])(
+  'pressing %s with a comment edit open leaves the edit visible, read-only, with a way to close it',
+  async (press, saved) => {
+    const { drafts, card } = showCounting(ownNote());
+    const thread = within(card('Q2')).getByRole('list', { name: 'Comments on Q2' });
+    await userEvent.click(within(thread).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(thread).getByLabelText('Edit comment'), ' and more');
+    await userEvent.click(within(thread).getByRole('button', { name: press }));
+    await screen.findByText(saved);
+    // No hidden draft: whatever the leave prompt counts is on screen.
+    expect(drafts.any()).toBe(true);
+    const kept = within(thread).getByRole('region', { name: 'Not sent: Edit comment' });
+    expect(within(kept).getByRole('textbox')).toHaveValue('Mine alone and more');
+    // No box without controls: every editable box left has its Save edit and Cancel.
+    for (const box of within(thread).queryAllByLabelText('Edit comment')) {
+      if (box.hasAttribute('readonly')) continue;
+      const li = box.closest('li');
+      if (!li) throw new Error('no thread item');
+      expect(within(li).getByRole('button', { name: 'Save edit' })).toBeInTheDocument();
+    }
+    await userEvent.click(within(kept).getByRole('button', { name: 'Cancel' }));
+    expect(drafts.any()).toBe(false);
+  },
+);

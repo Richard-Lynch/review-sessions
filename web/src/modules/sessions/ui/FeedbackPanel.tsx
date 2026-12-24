@@ -13,7 +13,7 @@ import { CHOICES } from '../domain/schemas.ts';
 import type { Workspace } from './context.ts';
 import { useDraft } from './drafts.ts';
 import type { Keep } from './KeptText.tsx';
-import { KeptText, NO_LONGER_OPEN } from './KeptText.tsx';
+import { KeptText, NO_LONGER_OPEN, NOT_SENT } from './KeptText.tsx';
 
 type Post = (intent: string, input: Partial<FeedbackInput>, saved: string) => Promise<boolean>;
 
@@ -44,12 +44,27 @@ function ThreadView({
   const { root } = thread;
   const mine = root.actor.id === ws.session.actor.id && !root.imported;
   const open = ws.session.state === 'published';
+  // An edit left open when its comment is archived or shared can no longer be saved: its text
+  // stays in view, read-only, with Cancel, rather than as a hidden draft or a box without Save.
+  const unsent = edit !== undefined && edit !== thread.text;
+  const cancel = () => {
+    setEdit(undefined);
+  };
   if (thread.archived) {
     return (
       <li className="thread archived">
         <small>
           {root.actor.id} archived a comment from R{String(root.revision)}
         </small>
+        {unsent && (
+          <KeptText
+            label="Edit comment"
+            text={edit}
+            reason={`That comment was archived, so this edit can no longer be saved. ${NOT_SENT}`}
+            dismiss={cancel}
+            dismissLabel="Cancel"
+          />
+        )}
       </li>
     );
   }
@@ -81,17 +96,20 @@ function ThreadView({
           )}
         </blockquote>
       )}
-      {edit === undefined ? (
+      {edit === undefined || (thread.shared && !unsent) ? (
         <p>{thread.text}</p>
-      ) : !open ? (
-        // The revision moved on while this edit was open: the text stays, read-only, and Cancel.
+      ) : !open || thread.shared ? (
+        // The revision moved on, or a copy was shared, while this edit was open: the text stays,
+        // read-only, and Cancel.
         <KeptText
           label="Edit comment"
           text={edit}
-          reason={NO_LONGER_OPEN}
-          dismiss={() => {
-            setEdit(undefined);
-          }}
+          reason={
+            open
+              ? `A copy of this note was shared, so this edit can no longer be saved; edit the shared copy instead. ${NOT_SENT}`
+              : NO_LONGER_OPEN
+          }
+          dismiss={cancel}
           dismissLabel="Cancel"
         />
       ) : (
