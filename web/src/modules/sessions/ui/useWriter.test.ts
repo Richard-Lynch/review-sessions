@@ -384,3 +384,43 @@ test('a busy note made during a held read survives a clear made after it, then t
   });
   expect(saysBusy(result.current)).toBe(true);
 });
+
+test.each([
+  ['landed', 'saved', () => Promise.resolve()],
+  [
+    'sent with no answer',
+    'unknown',
+    () => Promise.reject(new NetworkError('/s', new TypeError('x'))),
+  ],
+  [
+    'refused as a stale version',
+    'refused',
+    () => Promise.reject(new Refusal(409, 'Version conflict: moved on.', 'Reload.')),
+  ],
+  ['refused as invalid', 'refused', () => Promise.reject(new Refusal(422, 'Invalid', 'Fix it.'))],
+] as const)('a write that was %s is reported as %s', async (_row, expected, work) => {
+  const { result } = writer();
+  let sent = '';
+  await act(async () => {
+    sent = await result.current.send('a', { id: 'A', version: 1 }, 'x', work);
+  });
+  expect(sent).toBe(expected);
+});
+
+test('a write never sent because the writer was busy is reported as busy', async () => {
+  const { result } = writer();
+  const a = heldRead();
+  let first: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    first = result.current.read(a.work);
+  });
+  let sent = '';
+  await act(async () => {
+    sent = await result.current.send('a', { id: 'A', version: 1 }, 'x', land);
+  });
+  expect(sent).toBe('busy');
+  await act(async () => {
+    a.release();
+    await first;
+  });
+});

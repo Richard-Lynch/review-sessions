@@ -38,6 +38,13 @@ export type Outcome =
   | { kind: 'conflict'; message: string; recovery: string }
   | { kind: 'failed'; message: string; recovery: string; status?: number };
 
+/**
+ * What became of a write: `saved`; `unknown` (no answer came, so it may have landed); `refused`
+ * (the server answered no, so it did not land); `busy` (another request held the writer, so it
+ * was never sent).
+ */
+export type Sent = 'saved' | 'unknown' | 'refused' | 'busy';
+
 export interface Writer {
   outcome: Outcome;
   busy: boolean;
@@ -62,6 +69,8 @@ export interface Writer {
     work: (stamp: Write) => Promise<unknown>,
     saved?: string,
   ): Promise<boolean>;
+  /** `write`, saying what became of it: see `Sent`. */
+  send(...args: Parameters<Writer['write']>): Promise<Sent>;
   clear(): void;
 }
 
@@ -140,7 +149,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
     }
   }, []);
 
-  return {
+  const writer: Omit<Writer, 'write'> = {
     outcome,
     busy: outcome.kind === 'working',
     // A read queues behind the request in flight (opening the index while a reload runs still
@@ -160,12 +169,12 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
         end();
       }
     },
-    write: async (slotName, base, input, work, saved = 'Saved') => {
+    send: async (slotName, base, input, work, saved = 'Saved') => {
       // Refused by the lock: nothing is sent, so no stamp is made or kept. It says so, rather than
       // doing nothing: every write control is covered here, whichever forgets to disable itself.
       if (lock.current) {
         setRefused(BUSY);
-        return false;
+        return 'busy';
       }
       setRefused(undefined); // this write is sent: an earlier refusal is answered by it
       const end = begin();
@@ -202,7 +211,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
                 ? `${sentence(saved)} Your earlier attempt here may also have been saved: reload to check.`
                 : saved,
           });
-          return true;
+          return 'saved';
         }
         if (result.kind === 'unknown') {
           kept.current.set(slot, { input: text, stamp, unknown: true });
@@ -212,7 +221,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
           kept.current.delete(slot);
         }
         show(result, 'Not saved', retried);
-        return false;
+        return result.kind === 'unknown' ? 'unknown' : 'refused';
       } finally {
         end();
       }
@@ -225,6 +234,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
       setRefused(undefined);
     },
   };
+  return { ...writer, write: async (...args) => (await writer.send(...args)) === 'saved' };
 }
 
 /** A kept stamp: `unknown` while the outcome is; otherwise the server kept it after a stale
