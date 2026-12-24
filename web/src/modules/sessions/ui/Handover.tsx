@@ -191,10 +191,15 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
     ...again.send,
   ];
   const complete = exceptions.every((e) => e.owner && e.reason.trim() && e.date && e.scope.trim());
+  // Counted per item, not per exception: an item an earlier signer excepted is covered once this
+  // signer approves one of its exceptions whose owner is a member (or writes a draft for it, which
+  // takes it out of `earlier`). An exception whose owner has left covers nothing by itself.
+  const approvedItems = new Set(again.send.map((e) => e.item_id));
+  const leftEarlier = [...new Set(earlier.map((e) => e.item_id))].filter(
+    (item_id) => !approvedItems.has(item_id),
+  );
   const uncovered = readiness
-    ? items.filter((i) => !drafted.has(i.item_id)).length +
-      again.uncovered.length +
-      earlier.filter((e) => !member(e)).length
+    ? items.filter((i) => !drafted.has(i.item_id)).length + leftEarlier.length
     : blockers.length;
   // Sign waits for readiness: without it, what blocks signing is not known.
   const ready = readiness !== undefined && uncovered === 0 && complete;
@@ -427,10 +432,10 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
         !failed && <p>Checking readiness…</p>
       ) : earlier.length === 0 ? (
         <p>Nothing blocks signing this revision.</p>
-      ) : signs && !mine && again.uncovered.length > 0 ? (
+      ) : signs && !mine && leftEarlier.length > 0 ? (
         <p>
           Only earlier signers&apos; exceptions cover this revision: approve each one above to sign
-          ({String(again.uncovered.length)} left).
+          ({String(leftEarlier.length)} left).
         </p>
       ) : signs && !mine ? (
         <p>Every blocker is covered by an exception you approved.</p>

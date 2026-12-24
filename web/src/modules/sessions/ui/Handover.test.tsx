@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 
-import type { Session } from '../domain/schemas.ts';
+import type { Readiness, Session } from '../domain/schemas.ts';
 import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { event, museum, museumRound2 } from '../test/museum.ts';
 import { Handover } from './Handover.tsx';
@@ -557,5 +557,49 @@ test('an earlier exception whose owner has left can be replaced by one this sign
   await screen.findByText('Signed revision 2');
   expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
     { item_id: 'Q1', owner: 'cleo', reason: 'Replacement', date: '2026-04-01', scope: 'Q1' },
+  ]);
+});
+
+/** A Handover whose readiness carries `exceptions` from earlier signers, and nothing else blocking. */
+function earlierExceptions(exceptions: Readiness['exceptions']) {
+  const session = museumRound2();
+  session.members = { editor: 'reviewer', cleo: 'owner' };
+  const api = fakeSessionsApi(session);
+  const base = api.readiness.bind(api);
+  api.readiness = async (id, number) => ({
+    ...(await base(id, number)),
+    ready: true,
+    blockers: [],
+    exceptions,
+  });
+  render(<Harness api={api} initial={session} View={Handover} />);
+  return api;
+}
+
+const exception = (owner: string, approver: string, reason: string) => ({
+  item_id: 'Q1',
+  owner,
+  reason,
+  date: '2026-03-01',
+  scope: 'Q1',
+  approved_by: { id: approver, kind: 'human' },
+});
+
+test('an item with an exception whose owner left is covered once its member-owned exception is approved', async () => {
+  // An earlier signer excepted Q1 for ada, who has left; a later one replaced it with cleo's.
+  const api = earlierExceptions([
+    exception('ada', 'dev', 'Theirs'),
+    exception('cleo', 'bea', 'Replacement'),
+  ]);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  const sign = screen.getByRole('button', { name: 'Sign revision 2' });
+  expect(sign).toBeDisabled();
+  await user().click(within(earlier).getByRole('checkbox', { name: /owned by cleo/ }));
+  expect(sign).toBeEnabled();
+  expect(screen.queryByText(/left\)/)).toBeNull();
+  await user().click(sign);
+  await screen.findByText('Signed revision 2');
+  expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
+    { item_id: 'Q1', owner: 'cleo', reason: 'Replacement', date: '2026-03-01', scope: 'Q1' },
   ]);
 });
