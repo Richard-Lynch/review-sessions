@@ -230,14 +230,14 @@ test('a later page asked for while a reload re-reads the first page never leaves
     });
   };
   render(<Harness api={api} initial={session} View={History} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Load later history' }));
+  await user().click(await screen.findByRole('button', { name: 'Load later history' }));
   await screen.findByText(/v2 · add_item/);
   hold = true;
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(held.has(0)).toBe(true);
   });
-  await userEvent.click(screen.getByRole('button', { name: 'Load later history' }));
+  await user().click(screen.getByRole('button', { name: 'Load later history' }));
   held.get(0)?.();
   held.get(2)?.();
   await screen.findByText(/v1 · create/);
