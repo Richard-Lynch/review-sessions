@@ -1481,3 +1481,61 @@ def test_a_typed_command_resent_with_its_data_keys_reordered_replays(http: Http)
     )
     assert again.status_code == 200
     assert again.json() == first.json()
+
+
+def resend(http: Http, key: str, command: dict[str, object]) -> Response:
+    """One change at the tracked version under ``key``, without tracking its result."""
+    body = {"version": http.version, "retry_key": key, "command": command}
+    return http.client.post(f"{API}/{http.sid}/change", json=body, headers=ADA)
+
+
+def test_a_replace_resent_reordered_replays_but_not_inside_an_items_custom(http: Http) -> None:
+    """Replace's content is parsed, but an echoed item's free-form ``custom`` is as sent."""
+    http.action("revise")
+    http.change("add_item", {"id": "T1", "kind": "task", "title": "x", "custom": {"a": 1, "b": 2}})
+    content = ok(http.client.get(f"{API}/{http.sid}", headers=ADA)).json()["content"]
+    content["cards"][0]["body"] = "Changed once."
+    first = resend(http, "replace", {"action": "replace", "data": content})
+    assert first.status_code == 200
+    cards = [{key: card[key] for key in reversed(list(card))} for card in content["cards"]]
+    reordered = {key: content[key] for key in reversed(list(content))} | {"cards": cards}
+    again = resend(http, "replace", {"action": "replace", "data": reordered})
+    assert again.status_code == 200
+    assert again.json() == first.json()
+    items = [item | {"custom": {"b": 2, "a": 1}} for item in content["items"]]
+    refused = resend(http, "replace", {"action": "replace", "data": content | {"items": items}})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Retry key was used with different input"
+
+
+def test_an_item_command_resent_with_its_own_keys_swapped_is_409_over_rest(http: Http) -> None:
+    """An item command's ``data`` is as sent over REST too (see issue 37 for the client cost)."""
+    data = {"id": "T2", "kind": "task", "title": "y"}
+    assert resend(http, "add-order", {"action": "add_item", "data": data}).status_code == 200
+    swapped = {"title": "y", "id": "T2", "kind": "task"}
+    refused = resend(http, "add-order", {"action": "add_item", "data": swapped})
+    assert refused.status_code == 409
+
+
+def test_an_action_route_resent_with_its_data_keys_reordered_replays(http: Http) -> None:
+    """POST /{sid}/{action} declares ``data`` free-form but parses it as the change route does."""
+    url = f"{API}/{http.sid}/member"
+    body = {"version": http.version, "retry_key": "action-order"}
+    first = http.client.post(
+        url, json=body | {"data": {"id": EDITOR.id, "role": "editor"}}, headers=ADA
+    )
+    assert first.status_code == 200
+    swapped = {"data": {"role": "editor", "id": EDITOR.id}}
+    again = http.client.post(url, json=swapped | body, headers=ADA)
+    assert again.status_code == 200
+    assert again.json() == first.json()
+
+
+def test_a_typed_command_sent_with_an_explicit_null_is_other_input(http: Http) -> None:
+    """A parsed command keeps only the fields sent: an explicit null is not an omitted key."""
+    http.change("add_item", {"id": "T3", "kind": "task", "title": "a"})
+    http.change("add_item", {"id": "T4", "kind": "task", "title": "b"})
+    link = {"id": "T3", "relation": "related", "target": "T4"}
+    assert resend(http, "link", {"action": "link", "data": link}).status_code == 200
+    refused = resend(http, "link", {"action": "link", "data": link | {"position": None}})
+    assert refused.status_code == 409

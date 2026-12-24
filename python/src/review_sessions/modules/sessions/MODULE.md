@@ -142,21 +142,29 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   same input returns the same result; other input is a `RetryKeyReusedError` (a
   `ConflictError`). Keys are stored as per-actor digests. An import whose session ID is in use is
   an `IdCollisionError`.
-- "Same input" is the input as parsed: a write's fingerprint keeps key order, so what is
-  taken as sent keeps its order and what is parsed into fields does not. The table below
-  places every kind of write input. Resending input from the first column with its keys
-  reordered (a package's top-level keys included) is other input; before this rule it
-  replayed. Resending input from the second with its keys reordered is the same request.
-  A receipt stored before key order counted is still matched by its key-sorted form, also
-  when it commits between a write's check and its append.
+- "Same input" is the JSON value sent, not its bytes (whitespace between tokens is read away;
+  `1` and `1.0` stay different values), and a write's fingerprint keeps key order: so what is taken as sent keeps its key
+  order, and what the service parses into fields does not. The table below places every kind
+  of write input. Resending input from the first column with its keys reordered (a package's
+  top-level keys included) is other input; before this rule it replayed. Resending input from
+  the second with its keys reordered is the same request. So a client must resend as-sent
+  input in the same serialisation it first sent; whether an honest retry should be held to
+  that is https://github.com/Richard-Lynch/review-sessions/issues/37. A receipt stored before
+  key order counted is still matched by its key-sorted form, also when it commits between a
+  write's check and its append.
 
 | Taken as sent: key order counts | Typed: key order does not count |
 | --- | --- |
-| a free-form field anywhere: an item's `custom`, a project's `fields`, a form's `definitions` and `answers` | a create's content (cards and references; a create carries no items) |
-| an item command's `data` (`add_item`, `patch_item`), over every interface | a feedback write, a private note included, with its anchor |
-| a whole package on import | a sign-off with its exception records |
-| any command's `data` when a `Command` is passed straight to the port's `mutate` | a command's `action` |
-| | over REST and MCP, the `data` of `member`, the lifecycle actions, `replace` (but its items' free-form fields are as sent), `reorder_items`, `archive_item` and `restore_item`, `toggle_task`, `discuss`, `link` and `unlink`, which `adapters/commands.py` parses into fields |
+| a free-form field anywhere: an item's `custom`, a project's `fields`, a form's `definitions` and `answers` | the request envelope: a REST body's own keys and an MCP tool's arguments, even around a package that is itself as sent |
+| an item command's `data` (`add_item`, `patch_item`), over every interface | a create's content (cards and references; a create carries no items) |
+| a whole package on import | a feedback write, a private note included, with its anchor |
+| any command's `data` when a `Command` is passed straight to the port's `mutate`; no interface does this, since REST and MCP always parse it through `adapters/commands.py` | a sign-off with its exception records |
+| | a command's own keys (`action`, `data`) |
+| | over REST and MCP, the `data` of `member`, the lifecycle actions, `replace` (but its items' free-form fields are as sent), `reorder_items`, `archive_item` and `restore_item`, `toggle_task`, `discuss`, `link` and `unlink`, which `adapters/commands.py` parses into fields; the same through `POST /{sid}/{action}` and `sessions_apply_action`, whose `data` is declared free-form but parsed the same way |
+
+A typed command's `data` still differs by presence: it keeps only the fields sent, so an
+explicit `null` and an omitted key are other input. A create's content, a feedback write and a
+sign-off dump every field, so for them the two are the same request.
 
 - Creating and importing claim the session ID in the same transaction: a collision writes nothing.
 - A create's session ID is a version-5 UUID derived from its actor and retry key, so a retry

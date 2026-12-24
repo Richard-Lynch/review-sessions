@@ -992,3 +992,28 @@ async def test_mcp_resends_replay_and_a_reordered_one_is_a_reused_key(connect: C
                 "sessions_change_session",
                 call | {"command": {"action": "add_item", "data": reordered}},
             )
+
+
+@pytest.mark.anyio
+async def test_mcp_a_typed_command_resent_with_its_keys_reordered_replays(connect: Connect) -> None:
+    """Over MCP the arguments and a parsed command's ``data`` are typed: order is not input."""
+    async with connect(OWNER) as ada:
+        made = await view(
+            ada,
+            "sessions_create_session",
+            {"content": guide().model_dump(mode="json"), "retry_key": "typed"},
+        )
+        call: Data = {
+            "sid": made.id,
+            "version": made.version,
+            "retry_key": "member-order",
+            "command": {"action": "member", "data": {"id": "dev.reader", "role": "reader"}},
+        }
+        first = await view(ada, "sessions_change_session", call)
+        swapped: Data = {
+            "command": {"data": {"role": "reader", "id": "dev.reader"}, "action": "member"},
+            "retry_key": "member-order",
+            "version": made.version,
+            "sid": made.id,
+        }
+        assert await view(ada, "sessions_change_session", swapped) == first

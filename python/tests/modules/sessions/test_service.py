@@ -2165,3 +2165,29 @@ async def test_a_typed_command_reordered_through_the_port_is_a_reused_key(flow: 
         await flow.service.mutate(
             OWNER, target, Command.model_validate({"action": "member", "data": swapped})
         )
+
+
+@pytest.mark.anyio
+async def test_a_private_note_resent_with_typed_keys_reordered_is_the_same_request(
+    flow: Flow,
+) -> None:
+    """The note-only path (its own receipt) replays a typed reorder as a shared comment does."""
+    version = flow.session.version
+    body = flow.session.content.cards[0].body[:4]
+    anchor = {"field": "body", "start": 0, "end": 4, "quote": body}
+    fields: dict[str, object] = {"item_id": "Q1", "comment": "x", "private": True, "anchor": anchor}
+    first = await flow.send(REVIEWER, fields, "private-typed")
+    flow.session = flow.session.model_copy(update={"version": version})
+    reordered = {key: anchor[key] for key in reversed(list(anchor))}
+    fields = {key: fields[key] for key in reversed(list(fields))} | {"anchor": reordered}
+    assert await flow.send(REVIEWER, fields, "private-typed") == first
+
+
+@pytest.mark.anyio
+async def test_a_feedback_write_with_an_explicit_null_is_the_same_request(flow: Flow) -> None:
+    """Feedback dumps every field, so an explicit null and an omitted key are the same input."""
+    version = flow.session.version
+    first = await flow.feedback(REVIEWER, key="nulls", item_id="Q1", comment="x")
+    flow.session = flow.session.model_copy(update={"version": version})
+    again = await flow.feedback(REVIEWER, key="nulls", item_id="Q1", comment="x", choice=None)
+    assert again == first
