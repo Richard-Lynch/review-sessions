@@ -6,7 +6,6 @@ records, for every create the service made, which session its key made; a sessio
 not its key's derivation could never be found that way, so it gets no record, as before.
 """
 
-import logging
 from collections.abc import Iterator
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -81,8 +80,13 @@ async def seed(url: str) -> dict[str, str]:
     - ``made``: a create under OWNER and ``k-made``, at the ID its key derives;
     - ``odd``: a version 1 that looks created (first event a create, not imported, a plain key)
       at an ID that is not its key's derivation: no retry could ever have found it;
-    - ``one``: an import of a one-version package (a plain key, first event a create, imported);
+    - ``one``: an import of a one-version package (version 1 under ``"<key>:1"``, as every import
+      stores it, since the import adds its own event as a later version);
     - ``many``: an import of a package of several versions (version 1 under ``"<key>:1"``);
+    - ``imported``: written directly, a version 1 under a plain key at its key's derivation whose
+      first event is a create marked ``imported``: only the ``imported`` test excludes it;
+    - ``colon``: written directly, a version 1 under a key with a colon, at that key's derivation,
+      whose first event is a create not imported: only the colon test excludes it;
     - ``taken``: an import at the ID EDITOR's create under ``k-taken`` would have derived.
 
     Returns:
@@ -103,9 +107,33 @@ async def seed(url: str) -> dict[str, str]:
         many = await target.import_package(READER, several, "many")
         aimed = {**single, "id": old_derivation(EDITOR, "k-taken")}
         taken = await target.import_package(READER, aimed, "taken")
+        imported = await written(repo, scoped(OWNER, "k-imported"), imported=True)
+        colon = await written(repo, scoped(OWNER, "k-colon") + ":1", imported=False)
     finally:
         await engine.dispose()
-    return {"made": made, "odd": odd, "one": one.id, "many": many.id, "taken": taken.id}
+    return {
+        "made": made,
+        "odd": odd,
+        "one": one.id,
+        "many": many.id,
+        "taken": taken.id,
+        "imported": imported,
+        "colon": colon,
+    }
+
+
+async def written(repo: SqlSessions, retry: str, *, imported: bool) -> str:
+    """A version 1 under ``retry`` at that key's derivation, its first event a create."""
+    sid = str(uuid5(NAMESPACE_URL, "review-session:" + retry))
+    content = question()
+    first = Event(
+        actor=OWNER, at=TickingClock().now(), action="create", version=1, imported=imported
+    )
+    session = Session(
+        id=sid, title=content.title, content=content, members={OWNER.id: "owner"}, history=[first]
+    )
+    await repo.append(service_module.sized(session), retry, "d", create=True)
+    return sid
 
 
 def rows(url: str, query: TextClause) -> list[tuple[object, ...]]:
@@ -145,23 +173,19 @@ async def seeded(before: str) -> tuple[str, dict[str, str]]:
 
 
 @pytest.fixture
-async def upgraded(
-    seeded: tuple[str, dict[str, str]], caplog: pytest.LogCaptureFixture
-) -> tuple[str, dict[str, str]]:
+async def upgraded(seeded: tuple[str, dict[str, str]]) -> tuple[str, dict[str, str]]:
     url, ids = seeded
-    with caplog.at_level(logging.INFO):
-        command.upgrade(alembic_config(url), "heads")
+    command.upgrade(alembic_config(url), "heads")
     return url, ids
 
 
 async def test_the_upgrade_records_each_create_the_service_made_and_nothing_else(
-    seeded: tuple[str, dict[str, str]], caplog: pytest.LogCaptureFixture
+    seeded: tuple[str, dict[str, str]],
 ) -> None:
     """One receipt, for ``made``; ``odd``, the imports and every session row stay as they were."""
     url, ids = seeded
     rows = stored(url)
-    with caplog.at_level(logging.INFO):
-        command.upgrade(alembic_config(url), "heads")
+    command.upgrade(alembic_config(url), "heads")
     command.check(alembic_config(url))
     key = scoped(OWNER, "k-made")
     assert [(retry, sid) for retry, sid, _ in receipts(url)] == [(key, ids["made"])]
@@ -170,12 +194,14 @@ async def test_the_upgrade_records_each_create_the_service_made_and_nothing_else
 
 
 async def test_the_upgrade_says_how_many_rows_it_skipped_and_names_none(
-    upgraded: tuple[str, dict[str, str]], caplog: pytest.LogCaptureFixture
+    seeded: tuple[str, dict[str, str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A skip is never silent; its line carries counts only, no session ID or key."""
-    _, ids = upgraded
-    upgrading = caplog.get_records("setup")  # the upgrade ran while the fixture set up
-    said = [r.getMessage() for r in upgrading if "create receipt" in r.getMessage()]
+    """A skip is never silent: with no logging set up, as on the migration command, the counts
+    reach stderr; the line carries counts only, no session ID or key."""
+    url, ids = seeded
+    capsys.readouterr()
+    command.upgrade(alembic_config(url), "heads")
+    said = [line for line in capsys.readouterr().err.splitlines() if "create receipt" in line]
     assert said == [
         "Recorded 1 create receipt; skipped 1 session whose ID is not its retry key's derivation"
     ]

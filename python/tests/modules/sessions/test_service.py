@@ -1856,9 +1856,8 @@ async def test_a_create_receipt_from_before_the_change_replays_and_refuses(
 ) -> None:
     content = guide()
     first = await service.create(OWNER, content, "old")
-    as_before(repo, first.id, "old", ["create", content.model_dump(mode="json")])
     # A retry finds its create through the create's receipt, which holds the same digest.
-    repo.creates[scoped(OWNER, "old")] = repo.receipts[first.id, scoped(OWNER, "old")]
+    created_before(repo, first.id, "old", ["create", content.model_dump(mode="json")])
     assert await service.create(OWNER, content, "old") == first
     changed = content.model_copy(update={"title": "Something else"})
     with pytest.raises(RetryKeyReusedError, match="different input"):
@@ -1947,15 +1946,42 @@ async def test_a_write_refused_as_reused_with_no_receipt_to_read_is_still_refuse
         await flow.service.mutate(OWNER, target, task({"b": 2, "a": 1}))
 
 
+def created_before(repo: MemorySessions, sid: str, key: str, data: JsonValue) -> None:
+    """Rewrite the create receipt under ``key`` to the form stored before key order counted."""
+    as_before(repo, sid, key, data)
+    repo.creates[scoped(OWNER, key)] = repo.receipts[sid, scoped(OWNER, key)]
+
+
+def created_hidden_once(monkeypatch: pytest.MonkeyPatch, repo: MemorySessions) -> list[None]:
+    """The service's first create-receipt read sees nothing, as when another create commits
+    between it and the append; returns a list that gains an entry per append attempted."""
+    real, append = repo.created, repo.append_create
+    reads: list[None] = []
+    appended: list[None] = []
+
+    async def created(retry: str) -> tuple[str, Session] | None:
+        reads.append(None)
+        return None if len(reads) == 1 else await real(retry)
+
+    async def append_create(snapshot: Session, retry: str, digest: str) -> Session:
+        appended.append(None)
+        return await append(snapshot, retry, digest)
+
+    monkeypatch.setattr(repo, "created", created)
+    monkeypatch.setattr(repo, "append_create", append_create)
+    return appended
+
+
 @pytest.mark.anyio
 async def test_a_create_racing_a_receipt_from_before_the_change_replays(
     service: Service, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     content = guide()
     first = await service.create(OWNER, content, "race")
-    as_before(repo, first.id, "race", ["create", content.model_dump(mode="json")])
-    hidden_once(monkeypatch, repo)
+    created_before(repo, first.id, "race", ["create", content.model_dump(mode="json")])
+    appended = created_hidden_once(monkeypatch, repo)
     assert await service.create(OWNER, content, "race") == first
+    assert appended == [None]  # the append ran and was refused; the re-read decided
 
 
 @pytest.mark.anyio
@@ -2020,11 +2046,12 @@ async def test_a_create_racing_a_receipt_for_other_input_is_still_refused(
 ) -> None:
     content = guide()
     first = await service.create(OWNER, content, "race-other")
-    as_before(repo, first.id, "race-other", ["create", content.model_dump(mode="json")])
-    hidden_once(monkeypatch, repo)
+    created_before(repo, first.id, "race-other", ["create", content.model_dump(mode="json")])
+    appended = created_hidden_once(monkeypatch, repo)
     changed = content.model_copy(update={"title": "Something else"})
     with pytest.raises(RetryKeyReusedError, match="different input"):
         await service.create(OWNER, changed, "race-other")
+    assert appended == [None]
 
 
 @pytest.mark.anyio
@@ -2033,8 +2060,7 @@ async def test_a_create_refused_as_reused_with_no_receipt_to_read_is_still_refus
 ) -> None:
     content = guide()
     first = await service.create(OWNER, content, "race-gone")
-    as_before(repo, first.id, "race-gone", ["create", content.model_dump(mode="json")])
-    repo.creates[scoped(OWNER, "race-gone")] = repo.receipts[first.id, scoped(OWNER, "race-gone")]
+    created_before(repo, first.id, "race-gone", ["create", content.model_dump(mode="json")])
     receipts_gone(monkeypatch, repo)
     with pytest.raises(RetryKeyReusedError, match="different input"):
         await service.create(OWNER, content, "race-gone")

@@ -347,6 +347,11 @@ only creates whose ID is their key's derivation, and counts the rest it skips), 
 session; nothing is lost or changed, and the first session stays under its ID. A downgrade is
 an operator's deliberate act, never something the service does.
 
+Known limit, an old server across the upgrade: stop the old server before upgrading. A server
+still on the old code after the upgrade has run keeps creating at derived IDs with no receipt,
+so once the new code serves, a retry of such a create makes a second session. Stop, migrate,
+start: nothing goes wrong.
+
 ## Rules
 
 `make lint` enforces them: domain < ports < application < adapters inside the module; no framework

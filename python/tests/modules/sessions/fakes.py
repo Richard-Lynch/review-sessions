@@ -75,6 +75,9 @@ class MemorySessions:
                 return made[1].model_copy(deep=True)
             msg = "Retry key was used with different input"
             raise RetryKeyReusedError(msg)
+        if self.snapshots.get(snapshot.id):
+            msg = "Another writer committed this version first"
+            raise StaleVersionError(msg)
         # Atomic only because ``append`` never suspends: a racing create cannot slip in between.
         stored = await self.append(snapshot, retry, digest, create=True)
         self.creates[retry] = (digest, stored.model_copy(deep=True))

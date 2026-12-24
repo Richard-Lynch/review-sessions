@@ -26,7 +26,7 @@ from review_sessions.modules.sessions.adapters.db import (
     SqlSessions,
 )
 from review_sessions.modules.sessions.application.service import Service, scoped
-from review_sessions.modules.sessions.domain.models import Actor, RetryKeyReusedError
+from review_sessions.modules.sessions.domain.models import Actor, RetryKeyReusedError, Session
 from review_sessions.modules.sessions.ports.outbound import Repository
 from tests.modules.sessions.fakes import MemorySessions
 from tests.modules.sessions.museum import EDITOR, OWNER, READER, TickingClock, question
@@ -115,10 +115,16 @@ async def test_two_creates_racing_on_one_key_make_one_session(database_url: str)
     key = f"race-{uuid4()}"
     made: list[str] = []
     try:
-        first, second = await asyncio.gather(
-            *(started(SqlSessions(f)).create(OWNER, question(), key) for f in factories)
+        results = await asyncio.gather(
+            *(started(SqlSessions(f)).create(OWNER, question(), key) for f in factories),
+            return_exceptions=True,
         )
-        made = [first.id, second.id]
+        sessions = [r for r in results if isinstance(r, Session)]
+        made = [r.id for r in sessions]
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+        first, second = sessions
         assert first.id == second.id
         assert first == second
     finally:

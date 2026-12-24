@@ -10,12 +10,14 @@ found its session by deriving the ID again. Creates now take a random ID
 through ``sessions_creates``, which maps the scoped key to the session its create made.
 
 Upgrade records every create the service made before: a version 1 whose first history event is
-a ``create`` this server recorded (not ``imported``), under a plain scoped key (an import of
-several versions stores its version 1 under ``"<key>:1"``), and whose session ID is that key's
-derivation, the only way a retry could ever have found it. A session that passes the first
+a ``create`` this server recorded (not ``imported``), under a plain scoped key (every import
+stores its version 1 under ``"<key>:1"``, a one-version package included, since the import adds
+its own event as a later version), and whose session ID is that key's derivation, the only way a
+retry could ever have found it. Either of the first two tests alone excludes every import the
+service wrote; both stay, for rows written otherwise. A session that passes the first
 tests but not the last could never have been found by a retry, so it gets no row, as before;
-the upgrade says how many it recorded and skipped, and names none. Offline SQL cannot derive
-IDs, so it refuses a database that holds any session.
+the upgrade prints to stderr how many it recorded and skipped, and names none. Offline SQL
+cannot derive IDs, so it refuses a database that holds any session.
 
 Downgrade drops the table and changes nothing else. A create made after the upgrade has a
 random ID, so after a downgrade a retry of it derives an ID that does not exist and makes a
@@ -23,9 +25,13 @@ second session; upgrading again does not record it either (its ID is not its key
 derivation, so it is counted as skipped), and a retry then makes a second session too. Nothing
 is lost or changed. A downgrade is an operator's deliberate act, never something the service
 does.
+
+Stop the old server before upgrading. A server still on the old code after this revision has
+run keeps creating at derived IDs with no receipt, so once the new code serves, a retry of such
+a create makes a second session. Stop, migrate, start: nothing goes wrong.
 """
 
-import logging
+import sys
 from collections.abc import Sequence
 from uuid import NAMESPACE_URL, uuid5
 
@@ -36,8 +42,6 @@ revision: str = "f1a281d1352e"
 down_revision: str | Sequence[str] | None = "9b2b58cd468b"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
-
-log = logging.getLogger(__name__)
 
 # Each version 1 that a create of this server may have made, with its key and digest.
 CANDIDATES = sa.text(
@@ -79,14 +83,15 @@ def record(connection: sa.Connection) -> None:
     ]
     if made:
         connection.execute(sa.insert(creates), made)
-    log.info(
-        "Recorded %d create receipt%s; skipped %d session%s whose ID is not its retry key's"
-        " derivation",
-        len(made),
-        "" if len(made) == 1 else "s",
-        len(rows) - len(made),
-        "" if len(rows) - len(made) == 1 else "s",
+    skipped = len(rows) - len(made)
+    said = (
+        f"Recorded {len(made)} create receipt{'' if len(made) == 1 else 's'}; skipped"
+        f" {skipped} session{'' if skipped == 1 else 's'} whose ID is not its retry key's"
+        " derivation"
     )
+    # Nothing configures logging on the migration command, so the counts go to stderr, where a
+    # skip is always seen (as migrations/reset.py reports).
+    print(said, file=sys.stderr)  # ruff: ignore[print] the migration's own report
 
 
 def upgrade() -> None:

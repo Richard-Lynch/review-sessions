@@ -869,8 +869,9 @@ class SqlSessions:
             # First: a racing create under this key took another (random) ID, so the checks in
             # ``refused``, which look up this snapshot's ID, would never find it.
             made = await self.created(retry)
-            if made is None:
-                return await self.refused(snapshot, retry, digest, None, error)
+            if made is None:  # no create holds the key: the ID itself is taken
+                msg = "Another writer committed this version first"
+                raise StaleVersionError(msg) from error
             if made[0] != digest:
                 msg = "Retry key was used with different input"
                 raise RetryKeyReusedError(msg) from error
