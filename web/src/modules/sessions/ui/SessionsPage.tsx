@@ -1,7 +1,7 @@
 // The sessions module's page: connect with a token (kept in memory only), then the index or one
 // session's workspace, with a stable #session=<id> link that a reload restores.
 import type { KeyboardEvent } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { Session } from '../domain/schemas.ts';
 import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
@@ -212,28 +212,40 @@ export function Connected({
   const [leaving, setLeaving] = useState<{
     go: () => void;
     back: Element | null;
-    places: string[];
     stay?: () => void;
   }>();
+  // The places are read live while the prompt is open: a save that lands, or a sent form that
+  // clears, leaves the list at once. The page behind the prompt is inert meanwhile, so nothing
+  // new can be typed into it.
+  const subscribeDrafts = useCallback(
+    (listener: () => void) => drafts.subscribe(listener),
+    [drafts],
+  );
+  const draftsVersion = useCallback(() => drafts.version(), [drafts]);
+  useSyncExternalStore(subscribeDrafts, draftsVersion);
+  const places = leaving ? drafts.places() : [];
   const stay = useRef<HTMLButtonElement>(null);
+  // Where focus goes once the prompt has closed with Stay: only then is the page no longer inert.
+  const returnTo = useRef<Element | null>(null);
   function leave(go: () => void, onStay?: () => void) {
     if (!drafts.any()) {
       go();
       return;
     }
-    setLeaving({
-      go,
-      back: document.activeElement,
-      places: drafts.places(),
-      ...(onStay ? { stay: onStay } : {}),
-    });
+    setLeaving({ go, back: document.activeElement, ...(onStay ? { stay: onStay } : {}) });
   }
   useEffect(() => {
-    if (leaving) stay.current?.focus();
+    if (leaving) {
+      stay.current?.focus();
+      return;
+    }
+    const back = returnTo.current;
+    returnTo.current = null;
+    if (back instanceof HTMLElement && back.isConnected) back.focus();
   }, [leaving]);
   function stayHere() {
     leaving?.stay?.();
-    if (leaving?.back instanceof HTMLElement) leaving.back.focus();
+    returnTo.current = leaving?.back ?? null;
     setLeaving(undefined);
   }
   function discardAndLeave() {
@@ -302,7 +314,8 @@ export function Connected({
   return (
     <DraftsContext value={drafts}>
       <div aria-busy={writer.busy}>
-        <div className="line">
+        {/* While the leave prompt is open only the prompt can be used: the rest is inert. */}
+        <div className="line" inert={leaving !== undefined}>
           <button
             type="button"
             onClick={() => {
@@ -343,13 +356,19 @@ export function Connected({
               <strong>Leave with unsaved input?</strong>
             </p>
             <div id="leave-why">
-              <p>Something typed has not been saved. Leaving discards it; nothing is sent.</p>
-              <p>Unsaved input is in:</p>
-              <ul aria-label="Unsaved input">
-                {leaving.places.map((place) => (
-                  <li key={place}>{place}</li>
-                ))}
-              </ul>
+              {places.length > 0 ? (
+                <>
+                  <p>Something typed has not been saved. Leaving discards it; nothing is sent.</p>
+                  <p>Unsaved input is in:</p>
+                  <ul aria-label="Unsaved input">
+                    {places.map((place) => (
+                      <li key={place}>{place}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>Nothing unsaved is left now: leaving discards nothing.</p>
+              )}
             </div>
             <div className="actions">
               <button type="button" ref={stay} onClick={stayHere}>
@@ -361,52 +380,54 @@ export function Connected({
             </div>
           </div>
         )}
-        <Status
-          outcome={writer.outcome}
-          refused={writer.refused}
-          dismiss={writer.dismiss}
-          reload={reload}
-        />
-        {session ? (
-          <SessionView
-            key={session.id}
-            api={api}
-            writer={writer}
-            session={session}
-            update={setSession}
-            loaded={current.loaded}
+        <div inert={leaving !== undefined}>
+          <Status
+            outcome={writer.outcome}
+            refused={writer.refused}
+            dismiss={writer.dismiss}
+            reload={reload}
           />
-        ) : wanted && writer.outcome.kind === 'failed' ? (
-          // The link did not open: the failure stays in view above, with a way on.
-          <p>
-            {/* leave-guard: not asked. The linked session never opened: nothing typed is in view. */}
-            <button type="button" onClick={index}>
-              Open the session list
-            </button>
-          </p>
-        ) : wanted ? (
-          <p className="muted">Opening the linked session…</p>
-        ) : (
-          <SessionIndex
-            key={listing}
-            api={api}
-            writer={writer}
-            open={(next) => {
-              // leave-guard: asked by the index first when its other form holds text (`ask`).
-              if (listing === listed.current) open(next);
-            }}
-            ask={leave}
-            choose={(id) => {
-              // Leaving the index discards both of its forms' input: ask first.
-              leave(() => {
-                void writer.read(async () => {
-                  const next = await api.read(id);
-                  if (listing === listed.current) open(next);
+          {session ? (
+            <SessionView
+              key={session.id}
+              api={api}
+              writer={writer}
+              session={session}
+              update={setSession}
+              loaded={current.loaded}
+            />
+          ) : wanted && writer.outcome.kind === 'failed' ? (
+            // The link did not open: the failure stays in view above, with a way on.
+            <p>
+              {/* leave-guard: not asked. The linked session never opened: nothing typed is in view. */}
+              <button type="button" onClick={index}>
+                Open the session list
+              </button>
+            </p>
+          ) : wanted ? (
+            <p className="muted">Opening the linked session…</p>
+          ) : (
+            <SessionIndex
+              key={listing}
+              api={api}
+              writer={writer}
+              open={(next) => {
+                // leave-guard: asked by the index first when its other form holds text (`ask`).
+                if (listing === listed.current) open(next);
+              }}
+              ask={leave}
+              choose={(id) => {
+                // Leaving the index discards both of its forms' input: ask first.
+                leave(() => {
+                  void writer.read(async () => {
+                    const next = await api.read(id);
+                    if (listing === listed.current) open(next);
+                  });
                 });
-              });
-            }}
-          />
-        )}
+              }}
+            />
+          )}
+        </div>
       </div>
     </DraftsContext>
   );

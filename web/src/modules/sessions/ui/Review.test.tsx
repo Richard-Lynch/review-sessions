@@ -907,6 +907,8 @@ function showCounting(session: Session) {
     },
     any: () => typed.size > 0,
     places: () => [],
+    subscribe: () => () => undefined,
+    version: () => 0,
   };
   const api = fakeSessionsApi(session);
   render(
