@@ -382,7 +382,7 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
               : listed.some((e) => e.item_id === item_id && member(e))
                 ? // True for both causes: the earlier owner is a member again, or another signer
                   // has since signed with an exception of their own for the item.
-                  `An earlier signer's exception for ${item_id} can be approved above, so this exception is not sent. ${NOT_SENT}`
+                  `An earlier signer's exception for ${item_id} can be approved below, under Exceptions earlier signers approved, so this exception is not sent. ${NOT_SENT}`
                 : `${item_id} no longer blocks signing, so this exception is not sent. ${NOT_SENT}`
           }
           dismiss={() => {

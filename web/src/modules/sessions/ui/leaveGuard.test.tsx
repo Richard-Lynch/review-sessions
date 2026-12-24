@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { Session } from '../domain/schemas.ts';
+import { Refusal } from '../ports/SessionsApi.ts';
 import type { Fake } from '../test/fakeSessionsApi.ts';
 import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { item, museum, museumRound2 } from '../test/museum.ts';
@@ -552,7 +553,7 @@ test('the address changing while the prompt is open keeps focus for Stay, and sa
   // One prompt, saying where Discard and leave goes now, and announced (polite).
   expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
   expect(prompt).toHaveTextContent(
-    'You asked to go somewhere else meanwhile: Discard and leave now goes to the linked session.',
+    'You asked to go somewhere else meanwhile: Discard and leave now goes to the linked session G2.',
   );
   expect(prompt.querySelector('[aria-live="polite"]')).toHaveTextContent('now goes to the linked');
   await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
@@ -622,4 +623,164 @@ test('a save that lands behind the open prompt is said in the prompt, politely',
       'Behind this prompt: Saved SIGNS',
     );
   });
+});
+
+type Kind = 'create' | 'importPackage';
+
+/** Sends a held create or import from the index, with the other form typed if `other`. */
+async function sendHeld(api: Fake, kind: Kind, other: boolean) {
+  const { create, pack } = await index(api);
+  if (kind === 'create') {
+    if (other) await pasteInto(pack, 'not yet');
+    const release = hold(api, 'create');
+    await user().type(within(create).getByLabelText('Title'), 'Held title');
+    await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+    return release;
+  }
+  if (other) await user().type(within(create).getByLabelText('Title'), 'Half typed');
+  await pasteInto(pack, await copyOf(api));
+  const release = hold(api, 'importPackage');
+  await user().click(within(pack).getByRole('button', { name: 'Import package' }));
+  return release;
+}
+
+const twoSessions = () =>
+  fakeSessionsApi(museum({ role: 'owner' }), museum({ id: 'G2', title: 'Shop guide' }));
+
+test.each<Kind>(['create', 'importPackage'])(
+  'a held %s answered after the reader left for a link never opens what was made',
+  async (kind) => {
+    const api = twoSessions();
+    const release = await sendHeld(api, kind, false);
+    await goTo('#session=G2');
+    await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+    // The link's read waits behind the write in flight; the write's answer comes first.
+    await release();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Shop guide' }),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#session=G2');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  },
+);
+
+test.each<Kind>(['create', 'importPackage'])(
+  'a held %s answered after Discard and leave to a listed session asks nothing and leaves no prompt',
+  async (kind) => {
+    const api = twoSessions();
+    const release = await sendHeld(api, kind, true);
+    await user().click(screen.getByRole('link', { name: 'Shop guide' }));
+    await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+    await release();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Shop guide' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.querySelector('[inert]')).toBeNull();
+    expect(window.location.hash).toBe('#session=G2');
+  },
+);
+
+test.each<Kind>(['create', 'importPackage'])(
+  'a held %s answered after Disconnect leaves the address alone, and what was made is listed later',
+  async (kind) => {
+    const api = fakeSessionsApi(museum({ role: 'owner' }));
+    const release = await sendHeld(api, kind, false);
+    await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+    await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+    expect(await screen.findByRole('form', { name: 'Connect' })).toBeInTheDocument();
+    const address = window.location.hash;
+    await release();
+    expect(window.location.hash).toBe(address);
+    expect(window.location.hash).not.toContain('session=');
+    // Connecting again shows the index, where what was made is listed, not the made session.
+    await user().type(screen.getByLabelText('Access token'), 'secret');
+    await user().keyboard('{Enter}');
+    const name = kind === 'create' ? 'Held title' : 'Visitor guide';
+    await vi.waitFor(() => {
+      expect(screen.getAllByRole('link', { name }).length).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  },
+);
+
+test('each link that replaces the destination is named in the prompt and announced', async () => {
+  await open(
+    fakeSessionsApi(
+      museum(),
+      museum({ id: 'G2', title: 'Shop guide' }),
+      museum({ id: 'G3', title: 'Cafe guide' }),
+      museum({ id: 'G4', title: 'Garden guide' }),
+    ),
+  );
+  await typeComment();
+  await goTo('#session=G2');
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  const live = () => prompt.querySelector('[aria-live="polite"]');
+  expect(live()).toHaveTextContent('Discard and leave goes to the linked session G2.');
+  await goTo('#session=G3');
+  expect(live()).toHaveTextContent('Discard and leave now goes to the linked session G3.');
+  await goTo('#session=G4');
+  expect(live()).toHaveTextContent('Discard and leave now goes to the linked session G4.');
+  await user().click(within(prompt).getByRole('button', { name: 'Discard and leave' }));
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Garden guide' }),
+  ).toBeInTheDocument();
+});
+
+test('a save that fails behind the open prompt is said in it with what to do next', async () => {
+  const draft: Session = museum({
+    state: 'draft',
+    role: 'editor',
+    content: { ...museum().content, items: [item('i1', 'Signs', { key: 'SIGNS' })] },
+  });
+  const api = fakeSessionsApi(draft);
+  let land: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const real = api.change.bind(api);
+  api.change = async (...args) => {
+    await held;
+    return real(...args);
+  };
+  await open(api);
+  await user().click(screen.getByRole('tab', { name: 'Backlog' }));
+  const backlog = screen.getByRole('tabpanel', { name: 'Backlog' });
+  await user().click(within(backlog).getByRole('button', { name: /^SIGNS · Signs/ }));
+  await user().click(within(backlog).getByRole('button', { name: 'Edit item' }));
+  const editor = within(backlog).getByRole('form', { name: 'Edit SIGNS' });
+  await user().type(within(editor).getByLabelText('Title'), ' again');
+  api.failNext(
+    new Refusal(
+      500,
+      'Unexpected error. Error id: 7c1e',
+      'Try again; if it persists, tell the operator.',
+    ),
+    'change',
+  );
+  await user().click(within(editor).getByRole('button', { name: 'Save item' }));
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  const prompt = screen.getByRole('alertdialog');
+  await act(async () => {
+    land();
+    await held;
+  });
+  await vi.waitFor(() => {
+    expect(prompt.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Behind this prompt: Not saved: Unexpected error. Error id: 7c1e. Try again; if it persists, tell the operator.',
+    );
+  });
+  expect(prompt).toHaveTextContent('Your input is kept');
+});
+
+test('a prompt opened by the index’s own answer does not repeat that answer as news', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const { create, pack } = await index(api);
+  await user().type(within(create).getByLabelText('Title'), 'Half typed');
+  await pasteInto(pack, await copyOf(api));
+  await user().click(within(pack).getByRole('button', { name: 'Import package' }));
+  // The import landed ("Package imported"), and its answer asked about New session.
+  const prompt = await screen.findByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  expect(prompt).not.toHaveTextContent('Behind this prompt');
 });

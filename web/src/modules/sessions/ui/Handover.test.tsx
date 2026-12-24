@@ -660,7 +660,7 @@ test('a replacement whose form goes when the owner returns stays in view, and si
   );
   // Why it is not sent: the item still blocks, and the earlier exception can be approved again.
   expect(kept).toHaveTextContent(
-    "An earlier signer's exception for Q1 can be approved above, so this exception is not sent.",
+    "An earlier signer's exception for Q1 can be approved below, under Exceptions earlier signers approved, so this exception is not sent.",
   );
   expect(kept).not.toHaveTextContent('no longer blocks signing');
   expect(screen.queryByRole('group', { name: 'Exception for Q1' })).toBeNull();
@@ -737,7 +737,7 @@ test('an exception typed for a blocker that another signer has since excepted sa
   const kept = await screen.findByRole('region', { name: 'Not sent: Exception for Q1' });
   // Nobody left: the reason names what is true, an earlier exception that can be approved.
   expect(kept).toHaveTextContent(
-    "An earlier signer's exception for Q1 can be approved above, so this exception is not sent.",
+    "An earlier signer's exception for Q1 can be approved below, under Exceptions earlier signers approved, so this exception is not sent.",
   );
   expect(kept).not.toHaveTextContent(/member again|no longer blocks/);
   expect(screen.getByRole('checkbox', { name: /owned by cleo/ })).toBeInTheDocument();
