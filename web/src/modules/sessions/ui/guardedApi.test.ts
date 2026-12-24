@@ -97,7 +97,7 @@ test('a read the old connection answers after the resume is asked again over the
   await expect(late).resolves.toMatchObject({ title: 'Read with the new token' });
 });
 
-test('a read answered while the connection is lapsed waits, then is asked over the new one', async () => {
+test('a read answered while the connection is lapsed is refused here at once, as not connected', async () => {
   const first = fakeSessionsApi();
   const guard = guarded(first);
   const release = holdRead(first);
@@ -105,15 +105,9 @@ test('a read answered while the connection is lapsed waits, then is asked over t
   first.failNext(rejected(), 'list');
   await expect(guard.api.list(0)).rejects.toMatchObject({ status: 401 });
   release(museum({ title: 'Read with the old token' }));
-  let settled = false;
-  void late.then(() => {
-    settled = true;
-  });
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(settled).toBe(false);
-  guard.resume(fakeSessionsApi(museum({ title: 'Read with the new token' })));
-  await expect(late).resolves.toMatchObject({ title: 'Read with the new token' });
+  // Not passed on, and not held until a token comes: it settles now, refused here.
+  await expect(late).rejects.toBeInstanceOf(NotConnected);
+  expect(sent(first, 'read')).toBe(1);
 });
 
 test('a write is never sent again: its own answer is passed on as it came', async () => {

@@ -5,9 +5,9 @@
 // (Reconnect.tsx) and `resume` carries on over it.
 //
 // Answers keep to the connection they were sent on. A 401 from an earlier connection never lapses
-// a later one. A read answered while the connection is lapsed, or by an earlier connection after
-// the switch, is not passed on: it is asked again over the current connection once there is one,
-// so nothing the old token read is shown. A write is never sent again: its own answer is passed
+// a later one. A read answered while the connection is lapsed is not passed on and is refused
+// here at once; one answered by an earlier connection after the switch is asked again over the
+// current connection, so nothing the old token read is shown. A write is never sent again: its own answer is passed
 // on as it came, because it says whether the write landed.
 import type { SessionsApi } from '../ports/SessionsApi.ts';
 import { Refusal } from '../ports/SessionsApi.ts';
@@ -30,6 +30,9 @@ export interface Guard {
   readonly api: SessionsApi;
   /** Whether the server has refused the current connection's token. */
   lapsed(): boolean;
+  /** Whether the server has ever accepted the current connection's token (answered it with
+   * anything but a 401); a token checked by Reconnect was. */
+  accepted(): boolean;
   /** Calls `listener` after every change of `lapsed()`; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
   /** Carries on over `next`, a connection whose read of the open session the page checked. */
@@ -39,24 +42,25 @@ export interface Guard {
 export function guarded(first: SessionsApi): Guard {
   let current = first;
   let lapsed = false;
+  let accepted = false;
   const listeners = new Set<() => void>();
-  // Settles when the connection is current again: a read answered while lapsed waits on it.
-  let whenResumed: Promise<void> = Promise.resolve();
-  let settle = (): void => undefined;
 
   const notify = () => {
     for (const listener of listeners) listener();
   };
   /** Whether an answer that came over `on` may be passed on. */
   const live = (on: SessionsApi) => on === current && !lapsed;
+  /** An answer over `on` that is not a 401 shows its token was accepted. */
+  function answered(on: SessionsApi, error?: unknown) {
+    if (on !== current) return;
+    if (error === undefined || (error instanceof Refusal && error.status !== 401)) accepted = true;
+  }
   function lapse(on: SessionsApi, error: unknown) {
+    answered(on, error);
     if (!(error instanceof Refusal) || error.status !== 401 || error instanceof NotConnected)
       return;
     if (!live(on)) return;
     lapsed = true;
-    whenResumed = new Promise((resolve) => {
-      settle = resolve;
-    });
     notify();
   }
   /** The connection to send on now; refused here while lapsed. */
@@ -70,20 +74,25 @@ export function guarded(first: SessionsApi): Guard {
       const on = connection();
       try {
         const value = await call(on);
+        answered(on);
         if (live(on)) return value;
       } catch (error) {
         lapse(on, error);
         if (live(on) || on === current) throw error;
       }
-      // Answered over a connection that has lapsed or been replaced: ask the current one.
-      await whenResumed;
+      // Answered over a connection that has lapsed or been replaced. While lapsed it is refused
+      // here at once (nothing waits for a token that may never come, so the writer is not held);
+      // once replaced it is asked again over the current connection.
+      if (lapsed) throw new NotConnected();
     }
   }
 
   async function write<T>(call: (on: SessionsApi) => Promise<T>): Promise<T> {
     const on = connection();
     try {
-      return await call(on);
+      const value = await call(on);
+      answered(on);
+      return value;
     } catch (error) {
       lapse(on, error);
       throw error;
@@ -111,6 +120,7 @@ export function guarded(first: SessionsApi): Guard {
   return {
     api,
     lapsed: () => lapsed,
+    accepted: () => accepted,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -120,7 +130,7 @@ export function guarded(first: SessionsApi): Guard {
     resume(next) {
       current = next;
       lapsed = false;
-      settle();
+      accepted = true;
       notify();
     },
   };

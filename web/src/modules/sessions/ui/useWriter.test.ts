@@ -424,3 +424,72 @@ test('a write never sent because the writer was busy is reported as busy', async
     await first;
   });
 });
+
+/** A write's work that records its stamp, then answers as `answer` says. */
+function recorded(sent: Write[], answer: () => Promise<void>) {
+  return async (w: Write) => {
+    sent.push(w);
+    await answer();
+  };
+}
+const lost = () => Promise.reject(new NetworkError('/api', new Error('answer lost')));
+const landed = () => Promise.resolve();
+
+test('a press refused here while the connection is lapsed leaves the kept stamp as it was', async () => {
+  const { result } = writer();
+  const sent: Write[] = [];
+  await act(() =>
+    result.current.write('Q1:draft', { id: 'A', version: 1 }, 'c', recorded(sent, lost)),
+  );
+  // Lapsed: refused here, nothing sent (the guard's own refusal, a 401).
+  const local = () =>
+    Promise.reject(new Refusal(401, 'Not connected', 'Reconnect with a token to carry on.'));
+  await act(() =>
+    result.current.write('Q1:draft', { id: 'A', version: 2 }, 'c', async () => {
+      await local();
+    }),
+  );
+  await act(() =>
+    result.current.write('Q1:draft', { id: 'A', version: 2 }, 'c', recorded(sent, landed)),
+  );
+  // The kept write is sent again under its own key: if the first landed, it is not written twice.
+  expect(sent).toEqual([
+    { version: 1, retry_key: 'key-1' },
+    { version: 1, retry_key: 'key-1' },
+  ]);
+});
+
+test('a retry of a kept write that the server answers 401 keeps the stamp for after reconnecting', async () => {
+  const { result } = writer();
+  const sent: Write[] = [];
+  const rejected = () =>
+    Promise.reject(new Refusal(401, 'Not authenticated', 'Send a valid bearer token.'));
+  await act(() =>
+    result.current.write('Q1:draft', { id: 'A', version: 1 }, 'c', recorded(sent, lost)),
+  );
+  await act(() =>
+    result.current.write('Q1:draft', { id: 'A', version: 2 }, 'c', recorded(sent, rejected)),
+  );
+  await act(() =>
+    result.current.write('Q1:draft', { id: 'A', version: 2 }, 'c', recorded(sent, landed)),
+  );
+  expect(sent.map((w) => w.retry_key)).toEqual(['key-1', 'key-1', 'key-1']);
+  expect(sent[2]).toEqual({ version: 1, retry_key: 'key-1' });
+});
+
+test('a 401 with nothing kept keeps nothing: the next press is a new attempt', async () => {
+  const { result } = writer();
+  const sent: Write[] = [];
+  const rejected = () =>
+    Promise.reject(new Refusal(401, 'Not authenticated', 'Send a valid bearer token.'));
+  await act(() =>
+    result.current.write('Q1:draft', { id: 'A', version: 1 }, 'c', recorded(sent, rejected)),
+  );
+  await act(() =>
+    result.current.write('Q1:draft', { id: 'A', version: 1 }, 'c', recorded(sent, landed)),
+  );
+  expect(sent).toEqual([
+    { version: 1, retry_key: 'key-1' },
+    { version: 1, retry_key: 'key-2' },
+  ]);
+});
