@@ -65,10 +65,13 @@ The actor comes only from the trusted application context, never from a body. Ro
 
 | Operation | owner | editor | reviewer | reader | non-member |
 | --- | --- | --- | --- | --- | --- |
-| read, list, read a version | yes | yes | yes | yes | no |
+| read, list | yes | yes | yes | yes | no |
 | edit content and items, publish, revise | yes | yes | no | no | no |
 | archive, reopen, export a package | yes | no | no | no | no |
 | change membership | owner (see below) | no | no | no | no |
+
+An earlier version of a session is read internally (by an import and the owner's package), not
+served: no REST route or MCP tool reads a stored version.
 
 Membership is explicit: nobody joins a session without an owner's grant, and nobody changes their
 own membership. A human owner grants any role to anyone. An agent owner (an agent that opened the

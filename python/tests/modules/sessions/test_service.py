@@ -43,7 +43,7 @@ from review_sessions.modules.sessions.application.feedback import (
     store,
 )
 from review_sessions.modules.sessions.application.reviews import ReviewService
-from review_sessions.modules.sessions.application.service import Service
+from review_sessions.modules.sessions.application.service import Service, scoped
 from review_sessions.modules.sessions.domain.backlog import presence
 from review_sessions.modules.sessions.domain.decisions import (
     MAX_VALUE,
@@ -73,6 +73,7 @@ from review_sessions.modules.sessions.domain.models import (
     Entry,
     Event,
     Item,
+    RetryKeyReusedError,
     Role,
     Session,
 )
@@ -89,6 +90,7 @@ from tests.modules.sessions.conftest import (
     TOKEN,
     guide,
 )
+from tests.modules.sessions.fakes import MemorySessions
 
 
 class Flow:
@@ -1704,3 +1706,61 @@ def test_more_than_one_authorization_header_has_no_actor_even_with_one_token() -
     for values in ([secret, secret], [secret, TOKEN[REVIEWER.id]]):
         with pytest.raises(UnauthenticatedError, match="2 Authorization headers"):
             tokens.actor([authorization(value) for value in values])
+
+
+def task(custom: dict[str, JsonValue]) -> Command:
+    return Command.model_validate(
+        {"action": "add_item", "data": {"id": "T1", "kind": "task", "title": "x", "custom": custom}}
+    )
+
+
+def sorted_hash(target: Target, command: Command) -> str:
+    """A receipt as stored before key order counted: bare hex over key-sorted input."""
+    data = [target.version, "change", command.model_dump(mode="json")]
+    return hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+async def written_before_the_change(
+    flow: Flow, repo: MemorySessions, key: str, custom: dict[str, JsonValue]
+) -> Target:
+    """Write under ``key`` and rewrite its receipt to the earlier, key-sorted form."""
+    target = flow.target(key)
+    first = await flow.service.mutate(OWNER, target, task(custom))
+    retry = scoped(OWNER, key)
+    _, snapshot = repo.receipts[flow.session.id, retry]
+    repo.receipts[flow.session.id, retry] = (sorted_hash(target, task(custom)), snapshot)
+    flow.session = first
+    return target
+
+
+@pytest.mark.anyio
+async def test_a_retry_with_reordered_keys_is_refused_as_reused(
+    flow: Flow, repo: MemorySessions
+) -> None:
+    """Key order is part of a retry's identity, so a v2 receipt never falls back to the sorted
+    hash (here the stored hex and the reordered resend's sorted hash are the same digits)."""
+    target = flow.target("same")
+    await flow.service.mutate(OWNER, target, task({"a": 1, "b": 2}))
+    stored, _ = repo.receipts[flow.session.id, scoped(OWNER, "same")]
+    assert stored == "v2:" + sorted_hash(target, task({"b": 2, "a": 1}))
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(OWNER, target, task({"b": 2, "a": 1}))
+
+
+@pytest.mark.anyio
+async def test_a_receipt_from_before_the_change_still_replays_an_exact_resend(
+    flow: Flow, repo: MemorySessions
+) -> None:
+    """Its keys were not sorted on the wire; the earlier receipt holds the sorted hash."""
+    target = await written_before_the_change(flow, repo, "old", {"b": 2, "a": 1})
+    again = await flow.service.mutate(OWNER, target, task({"b": 2, "a": 1}))
+    assert again == flow.session
+
+
+@pytest.mark.anyio
+async def test_a_receipt_from_before_the_change_still_refuses_different_input(
+    flow: Flow, repo: MemorySessions
+) -> None:
+    target = await written_before_the_change(flow, repo, "old", {"b": 2, "a": 1})
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(OWNER, target, task({"b": 3, "a": 1}))

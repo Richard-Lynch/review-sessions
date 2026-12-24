@@ -122,6 +122,26 @@ def digest(data: object) -> str:
     return sha256(dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
+FINGERPRINT = "v2:"  # marks a receipt whose input kept its key order
+
+
+def fingerprint(data: object) -> str:
+    """A write's input as a retry receipt names it: key order counts, as it does in content."""
+    return FINGERPRINT + sha256(dumps(data, allow_nan=False).encode()).hexdigest()
+
+
+def matches(stored: str, data: object) -> bool:
+    """Is ``data`` the input this receipt names?
+
+    A receipt stored before key order counted is bare hex over key-sorted input; it is compared
+    that way, so a retry made before the change still replays. A ``v2:`` receipt is compared only
+    with the order-keeping hash.
+    """
+    if stored.startswith(FINGERPRINT):
+        return stored == fingerprint(data)
+    return stored == digest(data)
+
+
 def scoped(actor: Actor, retry_key: str) -> str:
     """The stored form of a retry key: per actor, and never the raw value."""
     if not retry_key.strip():
@@ -649,9 +669,15 @@ class Service:
             members={actor.id: "owner"},
             history=[Event(actor=actor, at=at, action="create", version=1)],
         )
-        fingerprint = digest(["create", content.model_dump(mode="json")])
+        data: JsonValue = ["create", content.model_dump(mode="json")]
+        prior = await self.repo.receipt(session.id, retry)
+        if prior is not None:
+            if not matches(prior[0], data):
+                msg = "Retry key was used with different input"
+                raise RetryKeyReusedError(msg)
+            return await self.receipted(actor, prior[1])
         try:
-            stored = await self.repo.append(sized(session), retry, fingerprint, create=True)
+            stored = await self.repo.append(sized(session), retry, fingerprint(data), create=True)
         except StaleVersionError as error:
             # An import (a restore or a move) took this ID first: nothing was kept, and the
             # same key would derive the same ID forever, so only a new retry key can succeed.
@@ -694,8 +720,9 @@ class Service:
         whole(payload)  # refused before anything, a kept recovery included, can hold it
         encoded(payload)
         retry = scoped(actor, target.retry_key)
-        fingerprint = digest([target.version, operation, payload])
-        replay = await self.replay(actor, current, retry, fingerprint)
+        data: JsonValue = [target.version, operation, payload]
+        replay = await self.replay(actor, current, retry, data)
+        identity = fingerprint(data)
         if replay is not None:
             return replay
         operation, action = admit(actor, current, operation, payload)
@@ -719,7 +746,7 @@ class Service:
             if not added or not same_shared(current, session):
                 break
             try:
-                await self.note_only(actor, target, mine, added, retry, fingerprint)
+                await self.note_only(actor, target, mine, added, retry, identity)
                 return await self.seen(current, actor)
             except NotesChangedError:
                 if target.notes_seq is not None or attempt == NOTE_ATTEMPTS:
@@ -741,13 +768,13 @@ class Service:
         )
         notes = NoteAppend(actor.id, len(mine), added) if added else None
         try:
-            stored = await self.repo.append(sized(session), retry, fingerprint, notes=notes)
+            stored = await self.repo.append(sized(session), retry, identity, notes=notes)
         except StaleVersionError:
             await self.keep(actor, target, operation, payload, at)
         return await self.seen(stored, actor)
 
     async def replay(
-        self, actor: Actor, current: Session, retry: str, fingerprint: str
+        self, actor: Actor, current: Session, retry: str, data: JsonValue
     ) -> Session | None:
         """What an earlier write under this retry key returned, if there was one."""
         prior = await self.repo.receipt(current.id, retry)
@@ -755,7 +782,7 @@ class Service:
         committed = prior[0] if prior else noted
         if committed is None:
             return None
-        if committed != fingerprint:
+        if not matches(committed, data):
             msg = "Retry key was used with different input"
             raise RetryKeyReusedError(msg)
         return await self.seen(prior[1] if prior else current, actor)
@@ -865,9 +892,9 @@ class Service:
         check_package(parsed)
         retry = scoped(actor, retry_key)
         # The raw input, not the parsed model: defaults with ID or clock factories differ per call.
-        fingerprint = digest(["import", package])
+        data: JsonValue = ["import", package]
         prior = await self.repo.receipt(parsed.id, retry)
-        if prior and prior[0] == fingerprint:
+        if prior and matches(prior[0], data):
             return await self.receipted(actor, prior[1])
         event = Event(actor=actor, at=self.clock.now(), action="import", version=parsed.version + 1)
         earlier = inert(parsed, actor)
@@ -884,7 +911,7 @@ class Service:
         )
         try:
             stored = await self.repo.append(
-                sized(session), retry, fingerprint, create=True, earlier=earlier
+                sized(session), retry, fingerprint(data), create=True, earlier=earlier
             )
             return await self.seen(stored, actor)
         except StaleVersionError as error:
