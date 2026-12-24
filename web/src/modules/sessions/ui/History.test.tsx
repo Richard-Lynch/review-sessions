@@ -1,5 +1,4 @@
 import { render, screen } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 
 import type { HistoryPage } from '../domain/schemas.ts';
@@ -7,6 +6,7 @@ import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { EDITOR, museum, museumRound2 } from '../test/museum.ts';
 import { Harness } from './Harness.tsx';
 import { History } from './History.tsx';
+import { user } from '../test/user.ts';
 
 const entry = (version: number, action: string): HistoryPage['events'][0] => ({
   actor: EDITOR,
@@ -34,7 +34,7 @@ test('history pages by cursor and impacts are counted', async () => {
   expect(screen.getByRole('region', { name: 'Impact of this revision' })).toHaveTextContent(
     'needs review: 1 · current: 1',
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Load later history' }));
+  await user().click(screen.getByRole('button', { name: 'Load later history' }));
   expect(await screen.findByText(/v6 · feedback/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Load later history' })).toBeNull();
 });
@@ -116,7 +116,7 @@ test('a reload retries a failed history load and clears the error', async () => 
   render(<Harness api={api} initial={session} View={History} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('History could not be loaded');
   // Nothing changed on the server: the same version comes back, and history is asked again.
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(screen.queryByText(/History could not be loaded/)).toBeNull();
   });
@@ -131,7 +131,7 @@ test('a reload that moves to another revision never leaves the old impacts stand
   // Someone publishes revision 3; its impacts fail to load.
   api.republish('G1', session.content);
   api.failNext(new Error('down'), 'impacts');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'The impact of this revision could not be loaded',
   );
@@ -175,10 +175,10 @@ test('Load later history asks for one cursor once, however often it is pressed',
   };
   render(<Harness api={api} initial={session} View={History} />);
   const more = await screen.findByRole('button', { name: 'Load later history' });
-  await userEvent.click(more);
+  await user().click(more);
   expect(more).toBeDisabled();
-  await userEvent.click(more);
-  await userEvent.click(more);
+  await user().click(more);
+  await user().click(more);
   release();
   await screen.findByText(/v6 · feedback/);
   expect(asked.filter((c) => c === 1)).toHaveLength(1);
@@ -198,13 +198,13 @@ test('after a reload the later history can be loaded again, and a failed page re
     return Promise.resolve({ events: [entry(6, 'feedback')], next_cursor: null });
   };
   render(<Harness api={api} initial={session} View={History} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Load later history' }));
+  await user().click(await screen.findByRole('button', { name: 'Load later history' }));
   await screen.findByRole('alert');
-  await userEvent.click(screen.getByRole('button', { name: 'Load later history' }));
+  await user().click(screen.getByRole('button', { name: 'Load later history' }));
   await screen.findByText(/v6 · feedback/);
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   const again = await screen.findByRole('button', { name: 'Load later history' });
-  await userEvent.click(again);
+  await user().click(again);
   await vi.waitFor(() => {
     expect(screen.getAllByText(/v6 · feedback/)).toHaveLength(1);
   });

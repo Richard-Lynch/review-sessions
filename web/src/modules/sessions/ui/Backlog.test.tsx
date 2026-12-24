@@ -1,5 +1,4 @@
 import { render, screen, within } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 
 import type { Session } from '../domain/schemas.ts';
@@ -8,6 +7,7 @@ import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { EDITOR, item, museum } from '../test/museum.ts';
 import { Backlog } from './Backlog.tsx';
 import { Harness } from './Harness.tsx';
+import { user } from '../test/user.ts';
 
 const EPIC_BODY = [
   '# Visitor guide epic',
@@ -77,27 +77,27 @@ function show(session: Session = epic()) {
   return api;
 }
 
-const choose = (name: RegExp) => userEvent.click(screen.getByRole('button', { name }));
+const choose = (name: RegExp) => user().click(screen.getByRole('button', { name }));
 
 test('the list, search and reset agree on the items shown', async () => {
   show();
   expect(screen.getByRole('heading', { name: 'Backlog · 3 of 3 items' })).toBeInTheDocument();
-  await userEvent.type(screen.getByRole('searchbox', { name: 'Search the backlog' }), 'route copy');
+  await user().type(screen.getByRole('searchbox', { name: 'Search the backlog' }), 'route copy');
   expect(screen.getByRole('heading', { name: 'Backlog · 1 of 3 items' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Reset backlog view' }));
+  await user().click(screen.getByRole('button', { name: 'Reset backlog view' }));
   expect(screen.getByRole('heading', { name: 'Backlog · 3 of 3 items' })).toBeInTheDocument();
 });
 
 test('hierarchy and dependency views list the same relationships as text', async () => {
   show();
-  await userEvent.click(screen.getByRole('button', { name: 'Hierarchy' }));
+  await user().click(screen.getByRole('button', { name: 'Hierarchy' }));
   expect(
     screen.getByRole('list', { name: 'Parents and children: relationships' }),
   ).toHaveTextContent('EPIC · Visitor guide contains ROUTE · Route copy');
-  await userEvent.click(screen.getByRole('button', { name: 'Dependencies' }));
+  await user().click(screen.getByRole('button', { name: 'Dependencies' }));
   const deps = screen.getByRole('list', { name: 'Dependencies: relationships' });
   expect(deps).toHaveTextContent('ROUTE · Route copy is blocked by HOURS · Hours copy');
-  await userEvent.click(
+  await user().click(
     within(screen.getByRole('list', { name: 'Dependencies: nodes' })).getByRole('button', {
       name: 'HOURS · Hours copy',
     }),
@@ -128,7 +128,7 @@ test('details show the safe preview, the score breakdown and the parent', async 
 test('toggling one task sends its index and line and leaves the rest of the text', async () => {
   const api = show();
   await choose(/EPIC · Visitor guide/);
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Draft the route' }));
+  await user().click(screen.getByRole('checkbox', { name: 'Draft the route' }));
   await screen.findByText('Task updated');
   expect(api.calls.at(-1)?.args[2]).toEqual({
     action: 'toggle_task',
@@ -142,8 +142,8 @@ test('toggling one task sends its index and line and leaves the rest of the text
 test('reparenting a child shows the affected records before and after', async () => {
   const api = show();
   await choose(/HOURS · Hours copy/);
-  await userEvent.selectOptions(screen.getByLabelText('New parent'), 'c1');
-  await userEvent.click(screen.getByRole('button', { name: 'Move item' }));
+  await user().selectOptions(screen.getByLabelText('New parent'), 'c1');
+  await user().click(screen.getByRole('button', { name: 'Move item' }));
   await screen.findByText('Item moved');
   expect(api.calls.at(-1)?.args[2]).toEqual({
     action: 'link',
@@ -152,42 +152,42 @@ test('reparenting a child shows the affected records before and after', async ()
   const compare = screen.getByRole('region', { name: 'Affected records' });
   expect(compare).toHaveTextContent('EPIC · Visitor guidechildren["c1","c2"]["c1"]');
   expect(compare).toHaveTextContent('ROUTE · Route copychildren[]["c2"]');
-  await userEvent.click(screen.getByRole('button', { name: 'Close comparison' }));
+  await user().click(screen.getByRole('button', { name: 'Close comparison' }));
   expect(screen.queryByRole('region', { name: 'Affected records' })).toBeNull();
 });
 
 test('the editor sends only changed fields, previews safely and keeps input on conflict', async () => {
   const api = show();
   await choose(/ROUTE · Route copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
   const form = screen.getByRole('form', { name: 'Edit ROUTE' });
   const title = within(form).getByLabelText('Title');
-  await userEvent.clear(title);
-  await userEvent.type(title, 'Route copy, step free');
-  await userEvent.clear(within(form).getByLabelText('Agent tokens'));
-  await userEvent.type(
+  await user().clear(title);
+  await user().type(title, 'Route copy, step free');
+  await user().clear(within(form).getByLabelText('Agent tokens'));
+  await user().type(
     within(form).getByLabelText('Acceptance criteria (one per line)'),
     'Lift named{Enter}Map optional',
   );
-  await userEvent.type(within(form).getByLabelText('Labels (comma separated)'), 'copy, access');
-  await userEvent.type(
+  await user().type(within(form).getByLabelText('Labels (comma separated)'), 'copy, access');
+  await user().type(
     within(form).getByLabelText('Markdown source'),
     '**Lift** <script>x()</script>',
   );
-  await userEvent.click(within(form).getByRole('button', { name: 'Preview' }));
+  await user().click(within(form).getByRole('button', { name: 'Preview' }));
   expect(within(form).getByLabelText('Preview')).toHaveTextContent('**Lift** <script>x()</script>');
   expect(form.querySelector('script')).toBeNull();
-  await userEvent.click(within(form).getByRole('button', { name: 'Edit source' }));
+  await user().click(within(form).getByRole('button', { name: 'Edit source' }));
 
   api.failNext(new Refusal(409, 'The item changed', 'Reload and compare.'), 'change');
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The item changed');
   expect(within(form).getByLabelText('Title')).toHaveValue('Route copy, step free');
   expect(within(form).getByLabelText('Markdown source')).toHaveValue(
     '**Lift** <script>x()</script>',
   );
 
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   await screen.findByText('Saved ROUTE');
   expect(api.calls.at(-1)?.args[2]).toEqual({
     action: 'patch_item',
@@ -206,21 +206,21 @@ test('the editor sends only changed fields, previews safely and keeps input on c
 test('an unchanged editor closes without a request; cancel closes too', async () => {
   const api = show();
   await choose(/HOURS · Hours copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Save item' }));
   expect(screen.queryByRole('form', { name: 'Edit HOURS' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Cancel' }));
   expect(api.calls.some((c) => c.method === 'change')).toBe(false);
 });
 
 test('a new item, archive and restore, and a discussion post', async () => {
   const api = show();
-  await userEvent.click(screen.getByRole('button', { name: 'New item' }));
+  await user().click(screen.getByRole('button', { name: 'New item' }));
   const form = screen.getByRole('form', { name: 'New item' });
-  await userEvent.type(within(form).getByLabelText('Title'), 'Signage');
-  await userEvent.type(within(form).getByLabelText('Active minutes'), '15');
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().type(within(form).getByLabelText('Title'), 'Signage');
+  await user().type(within(form).getByLabelText('Active minutes'), '15');
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   await screen.findByText('Item added');
   expect(screen.getByRole('heading', { name: 'Backlog · 4 of 4 items' })).toBeInTheDocument();
   expect(api.calls.at(-1)?.args[2]).toMatchObject({
@@ -229,16 +229,16 @@ test('a new item, archive and restore, and a discussion post', async () => {
   });
 
   await choose(/HOURS · Hours copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Archive item' }));
+  await user().click(screen.getByRole('button', { name: 'Archive item' }));
   await screen.findByText('Item archived');
-  await userEvent.click(screen.getByRole('button', { name: 'Restore item' }));
+  await user().click(screen.getByRole('button', { name: 'Restore item' }));
   await screen.findByText('Item restored');
 
-  await userEvent.type(
+  await user().type(
     screen.getByLabelText('Add to the shared discussion'),
     'Confirm with the front desk.',
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Post to discussion' }));
+  await user().click(screen.getByRole('button', { name: 'Post to discussion' }));
   await screen.findByText('Posted to the discussion');
   expect(screen.getByRole('region', { name: 'Item HOURS' })).toHaveTextContent(
     'Confirm with the front desk.',
@@ -275,14 +275,14 @@ test('an item without a key or details shows its local ID and dashes', async () 
 test('a refused move or discussion post keeps the choice and the text', async () => {
   const api = show();
   await choose(/HOURS · Hours copy/);
-  await userEvent.selectOptions(screen.getByLabelText('New parent'), 'c1');
+  await user().selectOptions(screen.getByLabelText('New parent'), 'c1');
   api.failNext(new Refusal(409, 'Cycle', 'Choose another parent.'), 'change');
-  await userEvent.click(screen.getByRole('button', { name: 'Move item' }));
+  await user().click(screen.getByRole('button', { name: 'Move item' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Cycle');
   expect(screen.getByLabelText('New parent')).toHaveValue('c1');
-  await userEvent.type(screen.getByLabelText('Add to the shared discussion'), 'Kept');
+  await user().type(screen.getByLabelText('Add to the shared discussion'), 'Kept');
   api.failNext(new Refusal(403, 'Readers cannot post', 'Ask the owner.'), 'change');
-  await userEvent.click(screen.getByRole('button', { name: 'Post to discussion' }));
+  await user().click(screen.getByRole('button', { name: 'Post to discussion' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Readers cannot post');
   expect(screen.getByLabelText('Add to the shared discussion')).toHaveValue('Kept');
 });
@@ -290,10 +290,10 @@ test('a refused move or discussion post keeps the choice and the text', async ()
 test('after a conflict, a field someone else changed is named before it is replaced', async () => {
   const api = show();
   await choose(/ROUTE · Route copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
   const form = screen.getByRole('form', { name: 'Edit ROUTE' });
-  await userEvent.clear(within(form).getByLabelText('Title'));
-  await userEvent.type(within(form).getByLabelText('Title'), 'Mine');
+  await user().clear(within(form).getByLabelText('Title'));
+  await user().type(within(form).getByLabelText('Title'), 'Mine');
   // Meanwhile someone else renames the item and gives it an owner.
   const theirs = api.sessions.get('G1');
   if (!theirs) throw new Error('no session');
@@ -307,14 +307,14 @@ test('after a conflict, a field someone else changed is named before it is repla
       ),
     },
   });
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Your input is kept below');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   expect(within(form).getByRole('alert')).toHaveTextContent('Someone else changed title');
   expect(within(form).getByRole('alert')).toHaveTextContent('title is now: "Theirs"');
   expect(api.calls.filter((c) => c.method === 'change')).toHaveLength(1);
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   await screen.findByText('Saved ROUTE');
   expect(api.calls.at(-1)?.args[2]).toEqual({
     action: 'patch_item',
@@ -326,16 +326,16 @@ test('after a conflict, a field someone else changed is named before it is repla
 
 test('the editor covers the quality inputs: status, file count and changed files', async () => {
   const api = show();
-  await userEvent.click(screen.getByRole('button', { name: 'New item' }));
+  await user().click(screen.getByRole('button', { name: 'New item' }));
   const form = screen.getByRole('form', { name: 'New item' });
-  await userEvent.type(within(form).getByLabelText('Title'), 'Signage');
-  await userEvent.type(within(form).getByLabelText('Status'), 'Ready');
-  await userEvent.type(within(form).getByLabelText('Files changed (count)'), '1');
-  await userEvent.type(
+  await user().type(within(form).getByLabelText('Title'), 'Signage');
+  await user().type(within(form).getByLabelText('Status'), 'Ready');
+  await user().type(within(form).getByLabelText('Files changed (count)'), '1');
+  await user().type(
     within(form).getByLabelText(/Changed files/),
     'https://example.org/guide/signage.md',
   );
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   await screen.findByText('Item added');
   expect(api.calls.at(-1)?.args[2]).toMatchObject({
     action: 'add_item',
@@ -354,9 +354,9 @@ test('a published item takes decisions, comments and private notes like a card',
   const api = show(epic('published', 'reviewer'));
   await choose(/HOURS · Hours copy/);
   const panel = screen.getByRole('complementary', { name: 'Feedback on HOURS' });
-  await userEvent.type(within(panel).getByLabelText('Comment on HOURS'), 'Recheck the times');
-  await userEvent.click(within(panel).getByLabelText(/Private note/));
-  await userEvent.click(within(panel).getByRole('button', { name: 'accept' }));
+  await user().type(within(panel).getByLabelText('Comment on HOURS'), 'Recheck the times');
+  await user().click(within(panel).getByLabelText(/Private note/));
+  await user().click(within(panel).getByRole('button', { name: 'accept' }));
   await screen.findByText('Saved accept for HOURS');
   expect(api.calls.filter((c) => c.method === 'feedback').map((c) => c.args[2])).toEqual([
     {
@@ -380,10 +380,10 @@ test('a published item takes decisions, comments and private notes like a card',
 test('a draft backlog compares with the revision it started from', async () => {
   const api = show();
   await choose(/HOURS · Hours copy/);
-  await userEvent.selectOptions(screen.getByLabelText('New parent'), 'c1');
-  await userEvent.click(screen.getByRole('button', { name: 'Move item' }));
+  await user().selectOptions(screen.getByLabelText('New parent'), 'c1');
+  await user().click(screen.getByRole('button', { name: 'Move item' }));
   await screen.findByText('Item moved');
-  await userEvent.click(screen.getByRole('button', { name: 'Compare with revision 1' }));
+  await user().click(screen.getByRole('button', { name: 'Compare with revision 1' }));
   const compare = await screen.findByRole('region', { name: 'Changes since revision 1' });
   expect(compare).toHaveTextContent('ROUTE · Route copychildren[]["c2"]');
   expect(api.calls.filter((c) => c.method === 'revision').map((c) => c.args[1])).toEqual([1]);
@@ -398,17 +398,17 @@ test('a new item filled in through the editor reaches signing readiness', async 
   session.content.items = [];
   const api = fakeSessionsApi(session);
   render(<Harness api={api} initial={session} View={Backlog} />);
-  await userEvent.click(screen.getByRole('button', { name: 'New item' }));
+  await user().click(screen.getByRole('button', { name: 'New item' }));
   const form = screen.getByRole('form', { name: 'New item' });
   const fill = async (label: string | RegExp, text: string) => {
-    await userEvent.type(within(form).getByLabelText(label), text);
+    await user().type(within(form).getByLabelText(label), text);
   };
   await fill('Title', 'Signage');
   await fill('Repository', 'museum/guide');
   await fill('Owner', 'editor');
   await fill('Milestone', 'Opening');
   await fill('Status', 'Ready');
-  await userEvent.selectOptions(within(form).getByLabelText('Size'), 'S');
+  await user().selectOptions(within(form).getByLabelText('Size'), 'S');
   await fill('Scope', 'Lobby signs');
   await fill('Agent tokens', '900');
   await fill('Active minutes', '20');
@@ -418,7 +418,7 @@ test('a new item filled in through the editor reaches signing readiness', async 
   await fill(/Completion proof/, 'Photo of the signs');
   await fill(/Changed files/, 'https://example.org/guide/signs.md');
   await fill(/Labels/, 'guide');
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   await screen.findByText('Item added');
   await choose(/I1 · Signage/);
   expect(screen.getByText('Quality score 100%')).toBeInTheDocument();
@@ -469,10 +469,10 @@ test('the editor locks its fields while a save is in flight, then closes', async
     return real(...args);
   };
   await choose(/HOURS · Hours copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
   const form = screen.getByRole('form', { name: 'Edit HOURS' });
-  await userEvent.type(within(form).getByLabelText('Title'), ' (draft)');
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().type(within(form).getByLabelText('Title'), ' (draft)');
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   expect(within(form).getByLabelText('Title')).toBeDisabled();
   expect(within(form).getByRole('button', { name: 'Saving…' })).toBeDisabled();
   release();
@@ -499,12 +499,12 @@ test('an untouched list is never re-split or sent; scope keeps its line breaks',
   });
   const api = show(session);
   await choose(/HOURS · Hours copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
   const form = screen.getByRole('form', { name: 'Edit HOURS' });
   const scope = within(form).getByLabelText('Scope');
   expect(scope.tagName).toBe('TEXTAREA');
-  await userEvent.type(scope, '{Enter}and the shop');
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().type(scope, '{Enter}and the shop');
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   await screen.findByText('Saved HOURS');
   const sent = api.calls.filter((c) => c.method === 'change').at(-1)?.args[2];
   expect(sent).toEqual({
@@ -576,9 +576,9 @@ test('text typed into the discussion while a post saves stays as the next draft'
   };
   await choose(/HOURS · Hours copy/);
   const field = screen.getByLabelText('Add to the shared discussion');
-  await userEvent.type(field, 'Ask the desk.');
-  await userEvent.click(screen.getByRole('button', { name: 'Post to discussion' }));
-  await userEvent.type(field, ' And the shop.');
+  await user().type(field, 'Ask the desk.');
+  await user().click(screen.getByRole('button', { name: 'Post to discussion' }));
+  await user().type(field, ' And the shop.');
   release();
   await screen.findByText('Posted to the discussion');
   expect(screen.getByRole('region', { name: 'Item HOURS' })).toHaveTextContent('Ask the desk.');
@@ -588,23 +588,23 @@ test('text typed into the discussion while a post saves stays as the next draft'
 test('an open item editor is kept when another item or a reset is chosen', async () => {
   show();
   await choose(/HOURS · Hours copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
   const editor = screen.getByRole('form', { name: /Edit/ });
-  await userEvent.type(within(editor).getByLabelText('Title'), ' (draft)');
+  await user().type(within(editor).getByLabelText('Title'), ' (draft)');
   const others = screen
     .getAllByRole('button', { pressed: false })
     .filter((b) => b.textContent.includes(' · '));
   const other = others[0];
   if (!other) throw new Error('no other item');
-  await userEvent.click(other);
+  await user().click(other);
   expect(screen.getByRole('alert')).toHaveTextContent('Save or cancel the open edit first');
-  await userEvent.click(screen.getByRole('button', { name: 'Reset backlog view' }));
+  await user().click(screen.getByRole('button', { name: 'Reset backlog view' }));
   expect(within(screen.getByRole('form', { name: /Edit/ })).getByLabelText('Title')).toHaveValue(
     'Hours copy (draft)',
   );
   // Cancelling closes it; then another item can be chosen.
-  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  await userEvent.click(other);
+  await user().click(screen.getByRole('button', { name: 'Cancel' }));
+  await user().click(other);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -612,15 +612,15 @@ test('archive, restore, archive again: a lost archive never makes the second one
   const api = show(epic('draft', 'owner'));
   await choose(/HOURS · Hours copy/);
   api.loseNext('change');
-  await userEvent.click(screen.getByRole('button', { name: 'Archive item' }));
+  await user().click(screen.getByRole('button', { name: 'Archive item' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Restore item' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(await screen.findByRole('button', { name: 'Restore item' }));
   // The restore replaced the lost archive (never re-sent), so it says the archive may have landed.
   await screen.findByText(
     'Item restored. Your earlier attempt here may also have been saved: reload to check.',
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Archive item' }));
+  await user().click(screen.getByRole('button', { name: 'Archive item' }));
   await screen.findByText('Item archived');
   const hours = api.sessions.get('G1')?.content.items.find((i) => i.key === 'HOURS');
   expect(hours?.archived).toBe(true);
@@ -676,8 +676,8 @@ test('item and task controls are locked while a request is in flight', async () 
     });
     return base(...args);
   };
-  await userEvent.type(screen.getByLabelText('Add to the shared discussion'), 'Hold on');
-  await userEvent.click(screen.getByRole('button', { name: 'Post to discussion' }));
+  await user().type(screen.getByLabelText('Add to the shared discussion'), 'Hold on');
+  await user().click(screen.getByRole('button', { name: 'Post to discussion' }));
   expect(screen.getByRole('button', { name: 'Archive item' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Post to discussion' })).toBeDisabled();
   for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
@@ -697,12 +697,12 @@ test('a field empty when editing began and filled by someone else is neither a c
       items: start.content.items.map((i) => (i.id === 'c1' ? { ...i, owner: '' } : i)),
     },
   });
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await choose(/ROUTE · Route copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
   const form = screen.getByRole('form', { name: 'Edit ROUTE' });
-  await userEvent.clear(within(form).getByLabelText('Title'));
-  await userEvent.type(within(form).getByLabelText('Title'), 'Mine');
+  await user().clear(within(form).getByLabelText('Title'));
+  await user().type(within(form).getByLabelText('Title'), 'Mine');
   // Someone else gives the item an owner, and the reader reloads before saving.
   const theirs = api.sessions.get('G1');
   if (!theirs) throw new Error('no session');
@@ -714,11 +714,11 @@ test('a field empty when editing began and filled by someone else is neither a c
       items: theirs.content.items.map((i) => (i.id === 'c1' ? { ...i, owner: 'cleo' } : i)),
     },
   });
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(api.calls.filter((c) => c.method === 'read').length).toBeGreaterThan(1);
   });
-  await userEvent.click(within(form).getByRole('button', { name: 'Save item' }));
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
   await screen.findByText('Saved ROUTE');
   expect(api.calls.at(-1)?.args[2]).toEqual({
     action: 'patch_item',
@@ -734,20 +734,20 @@ test('a lost move, a move elsewhere, then the first move again moves the child b
   await choose(/HOURS · Hours copy/);
   const target = () => screen.getByRole('combobox', { name: 'New parent' });
   api.loseNext('change');
-  await userEvent.selectOptions(target(), 'c1');
-  await userEvent.click(screen.getByRole('button', { name: 'Move item' }));
+  await user().selectOptions(target(), 'c1');
+  await user().click(screen.getByRole('button', { name: 'Move item' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
   expect(parentOf('c2')).toBe('ROUTE');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(screen.getByRole('region', { name: 'Item HOURS' })).toHaveTextContent('ParentROUTE');
   });
-  await userEvent.selectOptions(target(), 'e1');
-  await userEvent.click(screen.getByRole('button', { name: 'Move item' }));
+  await user().selectOptions(target(), 'e1');
+  await user().click(screen.getByRole('button', { name: 'Move item' }));
   await screen.findByText(/^Item moved/);
   expect(parentOf('c2')).toBe('EPIC');
-  await userEvent.selectOptions(target(), 'c1');
-  await userEvent.click(screen.getByRole('button', { name: 'Move item' }));
+  await user().selectOptions(target(), 'c1');
+  await user().click(screen.getByRole('button', { name: 'Move item' }));
   await vi.waitFor(() => {
     expect(parentOf('c2')).toBe('ROUTE');
   });
@@ -758,9 +758,9 @@ test('after a conflict, switching to another item and back keeps the discussion 
   const api = show(epic('draft', 'owner'));
   await choose(/ROUTE · Route copy/);
   const discussion = () => screen.getByRole('textbox', { name: 'Add to the shared discussion' });
-  await userEvent.type(discussion(), 'Kept');
+  await user().type(discussion(), 'Kept');
   api.bump('G1');
-  await userEvent.click(screen.getByRole('button', { name: 'Post to discussion' }));
+  await user().click(screen.getByRole('button', { name: 'Post to discussion' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Your input is kept below');
   await choose(/HOURS · Hours copy/);
   expect(screen.queryByRole('region', { name: 'Item ROUTE' })).toBeNull();
@@ -773,9 +773,9 @@ test('after a conflict, switching to another item and back keeps the comment dra
   const api = show(epic('published', 'owner'));
   await choose(/ROUTE · Route copy/);
   const panel = () => screen.getByRole('complementary', { name: 'Feedback on ROUTE' });
-  await userEvent.type(within(panel()).getByRole('textbox', { name: 'Comment on ROUTE' }), 'Why?');
+  await user().type(within(panel()).getByRole('textbox', { name: 'Comment on ROUTE' }), 'Why?');
   api.bump('G1');
-  await userEvent.click(within(panel()).getByRole('button', { name: 'accept' }));
+  await user().click(within(panel()).getByRole('button', { name: 'accept' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Version conflict');
   await choose(/HOURS · Hours copy/);
   expect(screen.queryByRole('complementary', { name: 'Feedback on ROUTE' })).toBeNull();
@@ -789,7 +789,7 @@ test('kind and size are chosen from the server’s sets, and a stored value outs
     i.id === 'c2' ? { ...i, size: 'Huge' } : i,
   );
   const api = show(session);
-  await userEvent.click(screen.getByRole('button', { name: 'New item' }));
+  await user().click(screen.getByRole('button', { name: 'New item' }));
   const created = screen.getByRole('form', { name: 'New item' });
   const options = (label: string) =>
     within(within(created).getByLabelText(label))
@@ -798,13 +798,13 @@ test('kind and size are chosen from the server’s sets, and a stored value outs
   expect(options('Kind')).toEqual(['epic', 'issue', 'task', 'custom']);
   expect(within(created).getByLabelText('Kind')).toHaveValue('issue');
   expect(options('Size')).toEqual(['—', 'XS', 'S', 'M', 'L', 'XL', 'XXL']);
-  await userEvent.click(within(created).getByRole('button', { name: 'Cancel' }));
+  await user().click(within(created).getByRole('button', { name: 'Cancel' }));
   await choose(/HOURS · Hours copy/);
-  await userEvent.click(screen.getByRole('button', { name: 'Edit item' }));
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
   const editing = screen.getByRole('form', { name: 'Edit HOURS' });
   expect(within(editing).getByLabelText('Size')).toHaveValue('Huge');
-  await userEvent.selectOptions(within(editing).getByLabelText('Kind'), 'task');
-  await userEvent.click(within(editing).getByRole('button', { name: 'Save item' }));
+  await user().selectOptions(within(editing).getByLabelText('Kind'), 'task');
+  await user().click(within(editing).getByRole('button', { name: 'Save item' }));
   await screen.findByText('Saved HOURS');
   // Only the kind changed: the untouched size outside the set is not sent.
   expect(api.calls.at(-1)?.args[2]).toEqual({

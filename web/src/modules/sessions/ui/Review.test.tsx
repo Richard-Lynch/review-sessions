@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 
 import { NetworkError } from '../../../common/errors.ts';
@@ -11,6 +10,7 @@ import type { Drafts } from './drafts.ts';
 import { DraftsContext } from './drafts.ts';
 import { Harness } from './Harness.tsx';
 import { Review } from './Review.tsx';
+import { user } from '../test/user.ts';
 
 function show(session: Session = museum()) {
   const api = fakeSessionsApi(session);
@@ -25,11 +25,11 @@ const sentFeedback = (api: ReturnType<typeof show>['api']) =>
 test('choosing a response saves the draft comment and quote with it, once', async () => {
   const { api, card } = show();
   const q1 = card('Q1');
-  await userEvent.type(within(q1).getByLabelText('Comment on Q1'), 'Avoid the stairs.');
-  await userEvent.type(within(q1).getByLabelText(/Quote from Q1/), 'Take the stairs');
-  await userEvent.tab();
+  await user().type(within(q1).getByLabelText('Comment on Q1'), 'Avoid the stairs.');
+  await user().type(within(q1).getByLabelText(/Quote from Q1/), 'Take the stairs');
+  await user().tab();
   expect(within(q1).getByText(/Quoting characters 0–15/)).toBeInTheDocument();
-  await userEvent.click(within(q1).getByRole('button', { name: 'change' }));
+  await user().click(within(q1).getByRole('button', { name: 'change' }));
   expect(await screen.findByText('Saved change for Q1')).toBeInTheDocument();
   const input: FeedbackInput = {
     action: 'add',
@@ -52,11 +52,11 @@ test('on conflict the draft stays, and the retry is a new attempt', async () => 
   const { api, card } = show();
   const q1 = card('Q1');
   api.failNext(new Refusal(409, 'The session changed', 'Reload and compare.'), 'feedback');
-  await userEvent.type(within(q1).getByLabelText('Comment on Q1'), 'Keep me');
-  await userEvent.click(within(q1).getByRole('button', { name: 'accept' }));
+  await user().type(within(q1).getByLabelText('Comment on Q1'), 'Keep me');
+  await user().click(within(q1).getByRole('button', { name: 'accept' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Your input is kept below');
   expect(within(q1).getByLabelText('Comment on Q1')).toHaveValue('Keep me');
-  await userEvent.click(within(q1).getByRole('button', { name: 'accept' }));
+  await user().click(within(q1).getByRole('button', { name: 'accept' }));
   expect(await screen.findByText('Saved accept for Q1')).toBeInTheDocument();
   const keys = api.calls
     .filter((c) => c.method === 'feedback')
@@ -67,18 +67,18 @@ test('on conflict the draft stays, and the retry is a new attempt', async () => 
 test('a write that happened but whose answer was lost is applied once, even after a reload', async () => {
   const { api, card } = show();
   const q1 = card('Q1');
-  await userEvent.type(within(q1).getByLabelText('Comment on Q1'), 'Only once');
+  await user().type(within(q1).getByLabelText('Comment on Q1'), 'Only once');
   api.loseNext('feedback');
-  await userEvent.click(within(q1).getByRole('button', { name: 'change' }));
+  await user().click(within(q1).getByRole('button', { name: 'change' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
   expect(within(q1).getByLabelText('Comment on Q1')).toHaveValue('Only once');
   // The reload shows the write landed: the version moved on, but the draft is still there.
   const before = screen.getByTestId('version').textContent;
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(screen.getByTestId('version').textContent).not.toBe(before);
   });
-  await userEvent.click(within(q1).getByRole('button', { name: 'change' }));
+  await user().click(within(q1).getByRole('button', { name: 'change' }));
   await screen.findByText('Saved change for Q1');
   // The retry repeats the first request exactly (version and key), so it is recorded once.
   const writes = api.calls.filter((c) => c.method === 'feedback').map((c) => c.args[1]);
@@ -92,9 +92,9 @@ test('a network failure keeps the retry key, so the retry is applied once', asyn
   const { api, card } = show();
   const q2 = card('Q2');
   api.failNext(new NetworkError('/api', new Error('offline')), 'feedback');
-  await userEvent.click(within(q2).getByRole('button', { name: 'accept' }));
+  await user().click(within(q2).getByRole('button', { name: 'accept' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
-  await userEvent.click(within(q2).getByRole('button', { name: 'accept' }));
+  await user().click(within(q2).getByRole('button', { name: 'accept' }));
   await screen.findByText('Saved accept for Q2');
   const writes = api.calls.filter((c) => c.method === 'feedback').map((c) => c.args[1]);
   expect(writes[0]).toEqual(writes[1]);
@@ -103,13 +103,13 @@ test('a network failure keeps the retry key, so the retry is applied once', asyn
 test('a private note can be posted alone and later shared as a copy', async () => {
   const { api, card } = show();
   const q2 = card('Q2');
-  await userEvent.type(within(q2).getByLabelText('Comment on Q2'), 'Check the board myself');
-  await userEvent.click(within(q2).getByLabelText(/Private note/));
-  await userEvent.click(within(q2).getByRole('button', { name: 'Post comment' }));
+  await user().type(within(q2).getByLabelText('Comment on Q2'), 'Check the board myself');
+  await user().click(within(q2).getByLabelText(/Private note/));
+  await user().click(within(q2).getByRole('button', { name: 'Post comment' }));
   await screen.findByText('Comment posted');
   const thread = within(q2).getByRole('list', { name: 'Comments on Q2' });
   expect(thread).toHaveTextContent('Private note');
-  await userEvent.click(within(thread).getByRole('button', { name: 'Share a copy' }));
+  await user().click(within(thread).getByRole('button', { name: 'Share a copy' }));
   await screen.findByText('Shared copy posted');
   // The note is frozen once shared: its controls go, and the shared copy takes edits.
   const note = within(thread)
@@ -140,15 +140,15 @@ test('a private note can be edited and archived, and stays private', async () =>
   });
   const { api, card } = show(session);
   const thread = within(card('Q2')).getByRole('list', { name: 'Comments on Q2' });
-  await userEvent.click(within(thread).getByRole('button', { name: 'Edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Edit' }));
   const box = within(thread).getByLabelText('Edit comment');
-  await userEvent.clear(box);
-  await userEvent.type(box, 'Still mine');
-  await userEvent.click(within(thread).getByRole('button', { name: 'Save edit' }));
+  await user().clear(box);
+  await user().type(box, 'Still mine');
+  await user().click(within(thread).getByRole('button', { name: 'Save edit' }));
   await screen.findByText('Comment edited');
   expect(thread).toHaveTextContent('Private note');
   expect(thread).toHaveTextContent('Still mine');
-  await userEvent.click(within(thread).getByRole('button', { name: 'Archive' }));
+  await user().click(within(thread).getByRole('button', { name: 'Archive' }));
   await screen.findByText('Comment archived');
   const sent = sentFeedback(api);
   expect(sent).toEqual([
@@ -176,12 +176,12 @@ test('a quote made by selection survives tabbing through the quote field', async
   window.getSelection()?.addRange(range);
   fireEvent(document, new Event('selectionchange'));
   const q1 = card('Q1');
-  await userEvent.click(within(q1).getByLabelText('Comment on Q1'));
-  await userEvent.type(within(q1).getByLabelText('Comment on Q1'), 'Why stairs?');
-  await userEvent.tab();
-  await userEvent.tab();
+  await user().click(within(q1).getByLabelText('Comment on Q1'));
+  await user().type(within(q1).getByLabelText('Comment on Q1'), 'Why stairs?');
+  await user().tab();
+  await user().tab();
   expect(within(q1).getByLabelText(/Quote from Q1/)).toHaveValue('stairs');
-  await userEvent.click(within(q1).getByRole('button', { name: 'Post comment' }));
+  await user().click(within(q1).getByRole('button', { name: 'Post comment' }));
   await screen.findByText('Comment posted');
   expect(sentFeedback(api).at(-1)).toMatchObject({
     anchor: { field: 'body', start: 9, end: 15, quote: 'stairs' },
@@ -211,7 +211,7 @@ test('a clipped change can be compared in full from both revisions', async () =>
     const found = await read(id, recordId, n);
     return { ...found, record: { ...found.record, body: n === 1 ? ROUTE_R1 : ROUTE_R2 } };
   };
-  await userEvent.click(screen.getByRole('button', { name: 'Compare the full body' }));
+  await user().click(screen.getByRole('button', { name: 'Compare the full body' }));
   const full = await screen.findByRole('group', { name: 'Full body of Q1' });
   expect(full).toHaveTextContent(`Before (R1): ${ROUTE_R1}`);
   expect(full).toHaveTextContent(`Now (R2): ${ROUTE_R2}`);
@@ -222,7 +222,7 @@ test('a clipped change can be compared in full from both revisions', async () =>
 
   // A newer revision arrives: the comparison of the old pair is dropped, never shown as current.
   api.republish('G1', content('Use the lift by the café.'));
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(screen.queryByText(`Now (R2): ${ROUTE_R2}`)).toBeNull();
   });
@@ -242,18 +242,18 @@ test('own comments can be edited, cancelled and archived; the original stays', a
   });
   const { api, card } = show(session);
   const thread = within(card('Q1')).getByRole('list', { name: 'Comments on Q1' });
-  await userEvent.click(within(thread).getByRole('button', { name: 'Edit' }));
-  await userEvent.click(within(thread).getByRole('button', { name: 'Cancel' }));
-  await userEvent.click(within(thread).getByRole('button', { name: 'Edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Cancel' }));
+  await user().click(within(thread).getByRole('button', { name: 'Edit' }));
   const box = within(thread).getByLabelText('Edit comment');
-  await userEvent.clear(box);
+  await user().clear(box);
   expect(within(thread).getByRole('button', { name: 'Save edit' })).toBeDisabled();
-  await userEvent.type(box, 'Second thought');
-  await userEvent.click(within(thread).getByRole('button', { name: 'Save edit' }));
+  await user().type(box, 'Second thought');
+  await user().click(within(thread).getByRole('button', { name: 'Save edit' }));
   await screen.findByText('Comment edited');
   expect(within(thread).getByText('Second thought')).toBeInTheDocument();
   expect(thread).toHaveTextContent('edited 1×');
-  await userEvent.click(within(thread).getByRole('button', { name: 'Archive' }));
+  await user().click(within(thread).getByRole('button', { name: 'Archive' }));
   await screen.findByText('Comment archived');
   expect(thread).toHaveTextContent('editor archived a comment from R1');
   expect(sentFeedback(api)).toMatchObject([{ action: 'edit' }, { action: 'archive' }]);
@@ -281,22 +281,22 @@ test('filters, their totals, the graph selection and the rows agree, with a rese
   expect(counts().map((b) => b.textContent)).toEqual(
     expect.arrayContaining(['All (2)', 'Unresolved (1)', 'Changed (1)', 'Answered (1)']),
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Changed (1)' }));
+  await user().click(screen.getByRole('button', { name: 'Changed (1)' }));
   expect(screen.getByText('Showing 1 of 2 cards.')).toBeInTheDocument();
   expect(
     screen.getByRole('complementary', { name: 'Feedback on Q2', hidden: true }),
   ).not.toBeVisible();
-  await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+  await user().click(screen.getByRole('button', { name: 'Reset filters' }));
   expect(screen.getByText('Showing 2 of 2 cards.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Reset filters' })).toBeDisabled();
 
   const nodes = screen.getByRole('list', { name: 'Card dependencies: nodes' });
-  await userEvent.click(within(nodes).getByRole('button', { name: /Where should visitors/ }));
+  await user().click(within(nodes).getByRole('button', { name: /Where should visitors/ }));
   expect(screen.getByText('Showing 2 of 2 cards near Q2.')).toBeInTheDocument();
   expect(screen.getByRole('list', { name: 'Card dependencies: relationships' })).toHaveTextContent(
     'Where should visitors check opening hours? depends on How should the guide direct visitors to the gallery?',
   );
-  await userEvent.type(screen.getByRole('searchbox', { name: 'Find a card' }), 'hours');
+  await user().type(screen.getByRole('searchbox', { name: 'Find a card' }), 'hours');
   expect(screen.getByText('Showing 1 of 2 cards near Q2.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'All (1)' })).toBeInTheDocument();
 });
@@ -313,7 +313,7 @@ test('selecting text in a card quotes it from the source', async () => {
   selection?.addRange(range);
   fireEvent(document, new Event('selectionchange'));
   expect(within(card('Q1')).getByLabelText(/Quote from Q1/)).toHaveValue('stairs');
-  await userEvent.click(within(card('Q1')).getByRole('button', { name: 'Remove quote' }));
+  await user().click(within(card('Q1')).getByRole('button', { name: 'Remove quote' }));
   expect(within(card('Q1')).getByLabelText(/Quote from Q1/)).toHaveValue('');
   // A collapsed selection, or one outside the card, quotes nothing.
   selection?.removeAllRanges();
@@ -327,19 +327,19 @@ test('selecting text in a card quotes it from the source', async () => {
 
 test('a typed quote that is not in the card says so', async () => {
   const { card } = show();
-  await userEvent.type(within(card('Q1')).getByLabelText(/Quote from Q1/), 'the escalator');
-  await userEvent.tab();
+  await user().type(within(card('Q1')).getByLabelText(/Quote from Q1/), 'the escalator');
+  await user().tab();
   expect(within(card('Q1')).getByText(/Not found in the text yet/)).toBeInTheDocument();
 });
 
 test('a post with a typed quote that is not found is refused, and the quote is kept', async () => {
   const { api, card } = show();
   const q1 = card('Q1');
-  await userEvent.type(within(q1).getByLabelText('Comment on Q1'), 'About the escalator.');
+  await user().type(within(q1).getByLabelText('Comment on Q1'), 'About the escalator.');
   const quote = within(q1).getByLabelText(/Quote from Q1/);
-  await userEvent.type(quote, 'the escalator');
-  await userEvent.click(within(q1).getByRole('button', { name: 'Post comment' }));
-  await userEvent.click(within(q1).getByRole('button', { name: 'accept' }));
+  await user().type(quote, 'the escalator');
+  await user().click(within(q1).getByRole('button', { name: 'Post comment' }));
+  await user().click(within(q1).getByRole('button', { name: 'accept' }));
   expect(sentFeedback(api)).toEqual([]);
   expect(quote).toHaveAttribute('aria-invalid', 'true');
   expect(quote).toHaveAccessibleDescription(
@@ -348,8 +348,8 @@ test('a post with a typed quote that is not found is refused, and the quote is k
   expect(quote).toHaveValue('the escalator');
   expect(within(q1).getByLabelText('Comment on Q1')).toHaveValue('About the escalator.');
   // Clearing the quote lets the comment go, without one.
-  await userEvent.clear(quote);
-  await userEvent.click(within(q1).getByRole('button', { name: 'Post comment' }));
+  await user().clear(quote);
+  await user().click(within(q1).getByRole('button', { name: 'Post comment' }));
   expect(await screen.findByText('Comment posted')).toBeInTheDocument();
   expect(sentFeedback(api)).toEqual([
     { action: 'add', item_id: 'Q1', revision: 1, comment: 'About the escalator.' },
@@ -359,9 +359,9 @@ test('a post with a typed quote that is not found is refused, and the quote is k
 test('an answer with a quote but no comment sends no quote, so the quote is kept', async () => {
   const { api, card } = show();
   const q1 = card('Q1');
-  await userEvent.type(within(q1).getByLabelText(/Quote from Q1/), 'Take the stairs');
-  await userEvent.tab();
-  await userEvent.click(within(q1).getByRole('button', { name: 'accept' }));
+  await user().type(within(q1).getByLabelText(/Quote from Q1/), 'Take the stairs');
+  await user().tab();
+  await user().click(within(q1).getByRole('button', { name: 'accept' }));
   expect(await screen.findByText('Saved accept for Q1')).toBeInTheDocument();
   expect(sentFeedback(api)).toEqual([
     { action: 'add', item_id: 'Q1', revision: 1, choice: 'accept' },
@@ -495,9 +495,9 @@ test('a refused edit keeps the edit box open', async () => {
   });
   const { api, card } = show(session);
   const thread = within(card('Q1')).getByRole('list', { name: 'Comments on Q1' });
-  await userEvent.click(within(thread).getByRole('button', { name: 'Edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Edit' }));
   api.failNext(new Refusal(422, 'Too long', 'Shorten it.'), 'feedback');
-  await userEvent.click(within(thread).getByRole('button', { name: 'Save edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Save edit' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Too long');
   expect(within(thread).getByLabelText('Edit comment')).toHaveValue('First');
 });
@@ -537,7 +537,7 @@ test('a large proposal keeps labels whole in the lists, scrolls the picture and 
   const figure = screen.getByRole('figure');
   expect(figure.querySelector('.scroll svg')).not.toBeNull();
   buttons[0]?.focus();
-  await userEvent.tab();
+  await user().tab();
   expect(buttons[1]).toHaveFocus();
   expect(screen.getByText('0 of 40 questions answered')).toBeInTheDocument();
 });
@@ -545,9 +545,9 @@ test('a large proposal keeps labels whole in the lists, scrolls the picture and 
 test('a proxy failure (5xx) keeps the retry key, like a network failure', async () => {
   const { api, card } = show();
   api.failNext(new Refusal(502, 'Bad gateway', 'Try again.'), 'feedback');
-  await userEvent.click(within(card('Q2')).getByRole('button', { name: 'accept' }));
+  await user().click(within(card('Q2')).getByRole('button', { name: 'accept' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
-  await userEvent.click(within(card('Q2')).getByRole('button', { name: 'accept' }));
+  await user().click(within(card('Q2')).getByRole('button', { name: 'accept' }));
   await screen.findByText('Saved accept for Q2');
   const writes = api.calls.filter((c) => c.method === 'feedback').map((c) => c.args[1]);
   expect(writes[0]).toEqual(writes[1]);
@@ -587,16 +587,16 @@ test('text typed while a comment is saving is kept as the next draft', async () 
     return real(...args);
   };
   const field = within(card('Q2')).getByLabelText('Comment on Q2');
-  await userEvent.type(field, 'First');
-  await userEvent.click(within(card('Q2')).getByRole('button', { name: 'Post comment' }));
-  await userEvent.type(field, ' and a second thought');
+  await user().type(field, 'First');
+  await user().click(within(card('Q2')).getByRole('button', { name: 'Post comment' }));
+  await user().type(field, ' and a second thought');
   release();
   await screen.findByText('Comment posted');
   expect(field).toHaveValue('First and a second thought');
   // Unchanged text is cleared as before.
-  await userEvent.clear(field);
-  await userEvent.type(field, 'Third');
-  await userEvent.click(within(card('Q2')).getByRole('button', { name: 'Post comment' }));
+  await user().clear(field);
+  await user().type(field, 'Third');
+  await user().click(within(card('Q2')).getByRole('button', { name: 'Post comment' }));
   await vi.waitFor(() => {
     expect(field).toHaveValue('');
   });
@@ -608,7 +608,7 @@ test('the filter buttons toggle and combine, and All or reset clears them', asyn
     { item_id: 'Q1', status: 'current', choice: 'accept', baseline: 1, changes: [] },
   ];
   show(session);
-  const press = (name: RegExp) => userEvent.click(screen.getByRole('button', { name }));
+  const press = (name: RegExp) => user().click(screen.getByRole('button', { name }));
   await press(/^Unresolved/);
   await press(/^Answered/);
   expect(screen.getByRole('button', { name: /^Unresolved/ })).toHaveAttribute(
@@ -650,17 +650,17 @@ test('text typed into an edit while it saves keeps the edit open with that text'
     return real(...args);
   };
   const thread = within(card('Q1')).getByRole('list', { name: 'Comments on Q1' });
-  await userEvent.click(within(thread).getByRole('button', { name: 'Edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Edit' }));
   const box = within(thread).getByLabelText('Edit comment');
-  await userEvent.type(box, ', revised');
-  await userEvent.click(within(thread).getByRole('button', { name: 'Save edit' }));
-  await userEvent.type(box, ' again');
+  await user().type(box, ', revised');
+  await user().click(within(thread).getByRole('button', { name: 'Save edit' }));
+  await user().type(box, ' again');
   release();
   await screen.findByText('Comment edited');
   expect(within(thread).getByLabelText('Edit comment')).toHaveValue('First thought, revised again');
   // Saving the unchanged text closes it as before.
   api.feedback = real;
-  await userEvent.click(within(thread).getByRole('button', { name: 'Save edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Save edit' }));
   await vi.waitFor(() => {
     expect(within(thread).queryByLabelText('Edit comment')).toBeNull();
   });
@@ -692,20 +692,20 @@ test('a retry whose replay is older than a reload never moves the session backwa
   const { api, card } = show();
   const q1 = card('Q1');
   api.loseNext('feedback');
-  await userEvent.click(within(q1).getByRole('button', { name: 'change' }));
+  await user().click(within(q1).getByRole('button', { name: 'change' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
   // Another client writes after the lost answer; the reload shows the newer session.
   const [id] = [...api.sessions.keys()];
   if (!id) throw new Error('no session');
   api.bump(id);
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   const newest = String(api.sessions.get(id)?.version);
   await vi.waitFor(() => {
     expect(screen.getByTestId('version')).toHaveTextContent(newest);
   });
   // The retry is replayed: the server answers with the snapshot it committed first, which is
   // older than what the page shows. The page keeps the newer one.
-  await userEvent.click(within(q1).getByRole('button', { name: 'change' }));
+  await user().click(within(q1).getByRole('button', { name: 'change' }));
   await screen.findByText('Already saved earlier; nothing new was sent.');
   expect(screen.getByTestId('version')).toHaveTextContent(newest);
 });
@@ -721,19 +721,19 @@ test('a private-note edit whose answer was lost is applied once after a reload',
   });
   const { api, card } = show(session);
   const thread = within(card('Q2')).getByRole('list', { name: 'Comments on Q2' });
-  await userEvent.click(within(thread).getByRole('button', { name: 'Edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Edit' }));
   const box = within(thread).getByLabelText('Edit comment');
-  await userEvent.clear(box);
-  await userEvent.type(box, 'Still mine');
+  await user().clear(box);
+  await user().type(box, 'Still mine');
   api.loseNext('feedback');
-  await userEvent.click(within(thread).getByRole('button', { name: 'Save edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Save edit' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
   // The edit landed, so the reload's note stream is one event longer while the box stays open.
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(api.calls.filter((c) => c.method === 'read').length).toBeGreaterThan(0);
   });
-  await userEvent.click(within(thread).getByRole('button', { name: 'Save edit' }));
+  await user().click(within(thread).getByRole('button', { name: 'Save edit' }));
   await screen.findByText('Comment edited');
   // The same version and key as the first attempt (notes_seq is not part of a retry's identity).
   const stamps = api.calls.filter((c) => c.method === 'feedback').map((c) => c.args[1]);
@@ -751,14 +751,14 @@ test('a stale answer is re-applied after a reload under its original key, so the
   const [id] = [...api.sessions.keys()];
   if (!id) throw new Error('no session');
   api.bump(id); // someone else wrote since this page read the session
-  await userEvent.click(within(q2).getByRole('button', { name: 'accept' }));
+  await user().click(within(q2).getByRole('button', { name: 'accept' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Version conflict');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   const newest = String(api.sessions.get(id)?.version);
   await vi.waitFor(() => {
     expect(screen.getByTestId('version')).toHaveTextContent(newest);
   });
-  await userEvent.click(within(q2).getByRole('button', { name: 'accept' }));
+  await user().click(within(q2).getByRole('button', { name: 'accept' }));
   await screen.findByText('Saved accept for Q2');
   const stamps = api.calls.filter((c) => c.method === 'feedback').map((c) => c.args[1]);
   expect(stamps).toHaveLength(2);
@@ -772,19 +772,19 @@ test('a stale answer is re-applied after a reload under its original key, so the
 test('a lost answer, then a private note on another card, then the kept answer again is one answer', async () => {
   const { api, card } = show();
   const q1 = card('Q1');
-  await userEvent.type(within(q1).getByLabelText('Comment on Q1'), 'Decided once');
+  await user().type(within(q1).getByLabelText('Comment on Q1'), 'Decided once');
   api.loseNext('feedback'); // committed, but the page never hears
-  await userEvent.click(within(q1).getByRole('button', { name: 'change' }));
+  await user().click(within(q1).getByRole('button', { name: 'change' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
   // A private note on Q2 succeeds in between.
   const q2 = card('Q2');
-  await userEvent.type(within(q2).getByLabelText('Comment on Q2'), 'Note to self');
-  await userEvent.click(within(q2).getByLabelText('Private note (only you see it)'));
-  await userEvent.click(within(q2).getByRole('button', { name: 'Post comment' }));
+  await user().type(within(q2).getByLabelText('Comment on Q2'), 'Note to self');
+  await user().click(within(q2).getByLabelText('Private note (only you see it)'));
+  await user().click(within(q2).getByRole('button', { name: 'Post comment' }));
   await screen.findByText('Comment posted');
   // The kept Q1 draft, sent again: a replay of the first request, so one decision, one comment.
   expect(within(q1).getByLabelText('Comment on Q1')).toHaveValue('Decided once');
-  await userEvent.click(within(q1).getByRole('button', { name: 'change' }));
+  await user().click(within(q1).getByRole('button', { name: 'change' }));
   await screen.findByText('Saved change for Q1');
   const stored = [...api.sessions.values()][0];
   expect(stored?.feedback.events.filter((e) => e.comment === 'Decided once')).toHaveLength(1);
@@ -823,9 +823,9 @@ test('a decision with a private note is version-checked: a stale one is refused 
   const [id] = [...api.sessions.keys()];
   if (!id) throw new Error('no session');
   api.bump(id);
-  await userEvent.type(within(q1).getByLabelText('Comment on Q1'), 'Just for me');
-  await userEvent.click(within(q1).getByLabelText('Private note (only you see it)'));
-  await userEvent.click(within(q1).getByRole('button', { name: 'accept' }));
+  await user().type(within(q1).getByLabelText('Comment on Q1'), 'Just for me');
+  await user().click(within(q1).getByLabelText('Private note (only you see it)'));
+  await user().click(within(q1).getByRole('button', { name: 'accept' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Version conflict');
   expect(within(q1).getByLabelText('Comment on Q1')).toHaveValue('Just for me');
 });
@@ -836,9 +836,9 @@ test('pressing an answer again after someone else changed it never claims a save
   const [id] = [...api.sessions.keys()];
   if (!id) throw new Error('no session');
   api.loseNext('feedback');
-  await userEvent.click(within(q1).getByRole('button', { name: 'accept' }));
+  await user().click(within(q1).getByRole('button', { name: 'accept' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(card('Q1')).toHaveTextContent('Your answer: accept');
   });
@@ -859,12 +859,12 @@ test('pressing an answer again after someone else changed it never claims a save
   const theirs = api.sessions.get(id);
   if (!theirs) throw new Error('no session');
   api.sessions.set(id, { ...theirs, actor: mine.actor });
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
     expect(card('Q1')).toHaveTextContent('defer');
   });
   const before = api.calls.filter((c) => c.method === 'feedback').length;
-  await userEvent.click(within(card('Q1')).getByRole('button', { name: 'accept' }));
+  await user().click(within(card('Q1')).getByRole('button', { name: 'accept' }));
   await vi.waitFor(() => {
     expect(api.calls.filter((c) => c.method === 'feedback').length).toBe(before + 1);
   });
@@ -874,7 +874,7 @@ test('pressing an answer again after someone else changed it never claims a save
   const claimed = screen.queryByText('Saved accept for Q1') !== null;
   expect(claimed && !card('Q1').textContent.includes('Your answer: accept')).toBe(false);
   // The kept stamp is gone: the next press is a new attempt, and it is written.
-  await userEvent.click(within(card('Q1')).getByRole('button', { name: 'accept' }));
+  await user().click(within(card('Q1')).getByRole('button', { name: 'accept' }));
   await screen.findByText('Saved accept for Q1');
   expect(card('Q1')).toHaveTextContent('Your answer: accept');
   const keys = api.calls.filter((c) => c.method === 'feedback').map((c) => c.args[1]);
@@ -919,9 +919,9 @@ test.each([
   async (press, saved) => {
     const { drafts, card } = showCounting(ownNote());
     const thread = within(card('Q2')).getByRole('list', { name: 'Comments on Q2' });
-    await userEvent.click(within(thread).getByRole('button', { name: 'Edit' }));
-    await userEvent.type(within(thread).getByLabelText('Edit comment'), ' and more');
-    await userEvent.click(within(thread).getByRole('button', { name: press }));
+    await user().click(within(thread).getByRole('button', { name: 'Edit' }));
+    await user().type(within(thread).getByLabelText('Edit comment'), ' and more');
+    await user().click(within(thread).getByRole('button', { name: press }));
     await screen.findByText(saved);
     // No hidden draft: whatever the leave prompt counts is on screen.
     expect(drafts.any()).toBe(true);
@@ -934,7 +934,7 @@ test.each([
       if (!li) throw new Error('no thread item');
       expect(within(li).getByRole('button', { name: 'Save edit' })).toBeInTheDocument();
     }
-    await userEvent.click(within(kept).getByRole('button', { name: 'Cancel' }));
+    await user().click(within(kept).getByRole('button', { name: 'Cancel' }));
     expect(drafts.any()).toBe(false);
   },
 );

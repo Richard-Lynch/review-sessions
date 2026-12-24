@@ -1,5 +1,4 @@
 import { render, screen, within } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 
 import type { Session } from '../domain/schemas.ts';
@@ -7,6 +6,7 @@ import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { event, museum, museumRound2 } from '../test/museum.ts';
 import { Handover } from './Handover.tsx';
 import { Harness } from './Harness.tsx';
+import { user } from '../test/user.ts';
 
 function show(session: Session) {
   const api = fakeSessionsApi(session);
@@ -47,7 +47,7 @@ test('each reviewer signs once: another reviewer’s signature does not stop you
   const api = show(session);
   expect(await screen.findByText('Nothing blocks signing this revision.')).toBeInTheDocument();
   expect(screen.getByText(/Signed by cleo/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Sign revision 1' }));
+  await user().click(screen.getByRole('button', { name: 'Sign revision 1' }));
   expect(await screen.findByText('Signed revision 1')).toBeInTheDocument();
   expect(screen.getByText(/Signed by editor/)).toHaveTextContent('sha256:r1');
   expect(screen.getByRole('button', { name: 'You signed revision 1' })).toBeDisabled();
@@ -59,15 +59,15 @@ test('a blocker can be signed past with an owned exception', async () => {
   session.members = { editor: 'reviewer', cleo: 'owner' };
   const api = show(session);
   const sign = await screen.findByRole('button', { name: 'Sign revision 2' });
-  await userEvent.click(screen.getByLabelText('Sign with an owned exception for Q1'));
+  await user().click(screen.getByLabelText('Sign with an owned exception for Q1'));
   expect(sign).toBeDisabled();
   const form = screen.getByRole('group', { name: 'Exception for Q1' });
-  await userEvent.selectOptions(within(form).getByLabelText('Owner of the open work'), 'cleo');
-  await userEvent.type(within(form).getByLabelText('Why it is acceptable now'), 'Signage first');
-  await userEvent.type(within(form).getByLabelText('Due by'), '2026-02-01');
-  await userEvent.type(within(form).getByLabelText('Scope'), 'Route text');
+  await user().selectOptions(within(form).getByLabelText('Owner of the open work'), 'cleo');
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Signage first');
+  await user().type(within(form).getByLabelText('Due by'), '2026-02-01');
+  await user().type(within(form).getByLabelText('Scope'), 'Route text');
   expect(sign).toBeEnabled();
-  await userEvent.click(sign);
+  await user().click(sign);
   expect(await screen.findByText('Signed revision 2')).toBeInTheDocument();
   expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
     {
@@ -83,9 +83,9 @@ test('a blocker can be signed past with an owned exception', async () => {
 test('unticking an exception drops it again', async () => {
   show(museumRound2());
   const box = await screen.findByLabelText('Sign with an owned exception for Q1');
-  await userEvent.click(box);
+  await user().click(box);
   expect(screen.getByRole('group', { name: 'Exception for Q1' })).toBeInTheDocument();
-  await userEvent.click(box);
+  await user().click(box);
   expect(screen.queryByRole('group', { name: 'Exception for Q1' })).not.toBeInTheDocument();
 });
 
@@ -93,17 +93,17 @@ test('a draft that was never published has nothing to check, sign or export yet'
   const api = show(museum({ state: 'draft', revision: 0, role: 'owner' }));
   expect(screen.getByRole('heading', { name: 'Not published yet' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Download handover/ })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Publish for review' }));
+  await user().click(screen.getByRole('button', { name: 'Publish for review' }));
   expect(await screen.findByRole('heading', { name: 'Revision 1' })).toBeInTheDocument();
   expect(api.calls.map((c) => c.method)).toEqual(['change', 'readiness']);
 });
 
 test('publish, revise and reopen are lifecycle changes', async () => {
   const api = show(museum({ state: 'draft', role: 'owner' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Publish revision 2 for review' }));
+  await user().click(screen.getByRole('button', { name: 'Publish revision 2 for review' }));
   await screen.findByText('Published for review');
   expect(screen.getByRole('heading', { name: 'Revision 2' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Start a new revision' }));
+  await user().click(screen.getByRole('button', { name: 'Start a new revision' }));
   await screen.findByText('New draft revision started');
   expect(screen.getByRole('heading', { name: 'Revision 2' })).toBeInTheDocument();
   expect(api.calls.filter((c) => c.method === 'change').map((c) => c.args[2])).toEqual([
@@ -114,7 +114,7 @@ test('publish, revise and reopen are lifecycle changes', async () => {
 
 test('an archived session can be reopened as a draft', async () => {
   show(museum({ state: 'archived', role: 'owner' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Reopen as a draft' }));
+  await user().click(screen.getByRole('button', { name: 'Reopen as a draft' }));
   expect(await screen.findByText('Reopened')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Publish revision 2 for review' })).toBeInTheDocument();
 });
@@ -133,9 +133,9 @@ test('exports save files typed by the server, and the package as JSON', async ()
     clicked.push(this.download);
   });
   const api = show(museum({ role: 'owner' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Download handover (HTML)' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Download handover (JSON)' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Export portable package' }));
+  await user().click(screen.getByRole('button', { name: 'Download handover (HTML)' }));
+  await user().click(screen.getByRole('button', { name: 'Download handover (JSON)' }));
+  await user().click(screen.getByRole('button', { name: 'Export portable package' }));
   await vi.waitFor(() => {
     expect(clicked).toEqual(['G1-r1.html', 'G1-r1.json', 'G1-package.json']);
   });
@@ -222,12 +222,12 @@ test('a second signer sees earlier exceptions unapproved, and signs only what th
     /until each blocker is resolved or covered by an exception you approve/,
   );
   // Approving it enables Sign, and the request carries only what this signer approved.
-  await userEvent.click(approve);
+  await user().click(approve);
   expect(sign).toBeEnabled();
   expect(
     screen.getByText('Every blocker is covered by an exception you approved.'),
   ).toBeInTheDocument();
-  await userEvent.click(sign);
+  await user().click(sign);
   await screen.findByText('Signed revision 2');
   expect(api.calls.filter((c) => c.method === 'sign').at(-1)?.args[3]).toEqual([q1]);
 });
@@ -251,16 +251,16 @@ test('an item with several blockers gets one exception form, sent once', async (
   expect(screen.getAllByLabelText('Sign with an owned exception for Q1')).toHaveLength(1);
   const sign = screen.getByRole('button', { name: 'Sign revision 2' });
   expect(sign).toHaveAccessibleDescription(/\(1 left\)/);
-  await userEvent.click(screen.getByLabelText('Sign with an owned exception for Q1'));
+  await user().click(screen.getByLabelText('Sign with an owned exception for Q1'));
   const forms = screen.getAllByRole('group', { name: 'Exception for Q1' });
   expect(forms).toHaveLength(1);
   const [form] = forms;
   if (!form) throw new Error('no form');
-  await userEvent.type(within(form).getByLabelText('Why it is acceptable now'), 'Later');
-  await userEvent.type(within(form).getByLabelText('Due by'), '2026-02-01');
-  await userEvent.type(within(form).getByLabelText('Scope'), 'Q1');
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Later');
+  await user().type(within(form).getByLabelText('Due by'), '2026-02-01');
+  await user().type(within(form).getByLabelText('Scope'), 'Q1');
   expect(sign).toBeEnabled();
-  await userEvent.click(sign);
+  await user().click(sign);
   await screen.findByText('Signed revision 2');
   const sent = api.calls.find((c) => c.method === 'sign')?.args[3];
   expect(sent).toEqual([
@@ -272,10 +272,10 @@ test('a failed readiness refetch never shows the last answer as current; a reloa
   const api = show(answered());
   expect(await screen.findByText('Nothing blocks signing this revision.')).toBeInTheDocument();
   api.failNext(new Error('down'), 'readiness');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   expect(await screen.findByText(/Readiness could not be loaded/)).toBeInTheDocument();
   expect(screen.queryByText(/^Open 0/)).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   expect(await screen.findByText(/^Open 0/)).toBeInTheDocument();
   expect(screen.queryByText(/Readiness could not be loaded/)).toBeNull();
 });
@@ -293,14 +293,14 @@ test('a draft for an item that no longer blocks signing is not sent', async () =
     return calls === 1 ? r : { ...r, ready: true, blockers: [] };
   };
   render(<Harness api={api} initial={session} View={Handover} />);
-  await userEvent.click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  await user().click(await screen.findByLabelText('Sign with an owned exception for Q1'));
   const form = screen.getByRole('group', { name: 'Exception for Q1' });
-  await userEvent.type(within(form).getByLabelText('Why it is acceptable now'), 'Later');
-  await userEvent.type(within(form).getByLabelText('Due by'), '2026-02-01');
-  await userEvent.type(within(form).getByLabelText('Scope'), 'Q1');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Later');
+  await user().type(within(form).getByLabelText('Due by'), '2026-02-01');
+  await user().type(within(form).getByLabelText('Scope'), 'Q1');
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await screen.findByText('Nothing blocks signing this revision.');
-  await userEvent.click(screen.getByRole('button', { name: 'Sign revision 2' }));
+  await user().click(screen.getByRole('button', { name: 'Sign revision 2' }));
   // The request carries no exception for Q1 (the fake's own rules still see it, so it refuses).
   await vi.waitFor(() => {
     expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([]);
@@ -310,23 +310,21 @@ test('a draft for an item that no longer blocks signing is not sent', async () =
 test('an archived session that was never published can be reopened too', async () => {
   show(museum({ state: 'archived', role: 'owner', revision: 0 }));
   expect(screen.getByRole('heading', { name: 'Not published yet' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Reopen as a draft' }));
+  await user().click(screen.getByRole('button', { name: 'Reopen as a draft' }));
   expect(await screen.findByText('Reopened')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Publish for review' })).toBeInTheDocument();
 });
 
 test('publishing again after a lost publish, a reload and a revise is a new publish', async () => {
   const api = show(museum({ role: 'owner' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Start a new revision' }));
+  await user().click(screen.getByRole('button', { name: 'Start a new revision' }));
   const publish2 = await screen.findByRole('button', { name: 'Publish revision 2 for review' });
   api.loseNext('change');
-  await userEvent.click(publish2);
+  await user().click(publish2);
   expect(await screen.findByRole('alert')).toHaveTextContent('a retry is applied once');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Start a new revision' }));
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Publish revision 3 for review' }),
-  );
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(await screen.findByRole('button', { name: 'Start a new revision' }));
+  await user().click(await screen.findByRole('button', { name: 'Publish revision 3 for review' }));
   await screen.findByText('Published for review');
   const stored = api.sessions.get('G1');
   expect([stored?.state, stored?.revision]).toEqual(['published', 3]);
@@ -362,19 +360,17 @@ test('a draft whose item another signer has since excepted leaves that exception
     return calls === 1 ? r : { ...r, ready: true, blockers: [], exceptions: [theirs] };
   };
   render(<Harness api={api} initial={session} View={Handover} />);
-  await userEvent.click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  await user().click(await screen.findByLabelText('Sign with an owned exception for Q1'));
   const form = screen.getByRole('group', { name: 'Exception for Q1' });
-  await userEvent.type(within(form).getByLabelText('Why it is acceptable now'), 'Mine');
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Mine');
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   // The draft will not be sent (Q1 no longer blocks), so their exception stays, to approve.
   const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
   const sign = screen.getByRole('button', { name: 'Sign revision 2' });
   expect(sign).toBeDisabled();
-  await userEvent.click(
-    within(earlier).getByRole('checkbox', { name: /I approve this exception/ }),
-  );
+  await user().click(within(earlier).getByRole('checkbox', { name: /I approve this exception/ }));
   expect(sign).toBeEnabled();
-  await userEvent.click(sign);
+  await user().click(sign);
   await vi.waitFor(() => {
     const { item_id, owner, reason, date, scope } = theirs;
     expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
@@ -407,14 +403,14 @@ test('items named like prototype properties are blockers like any other', async 
   expect(sign).toBeDisabled();
   expect(screen.getByText(/\(2 left\)/)).toBeInTheDocument();
   for (const id of ['toString', 'constructor']) {
-    await userEvent.click(screen.getByLabelText(`Sign with an owned exception for ${id}`));
+    await user().click(screen.getByLabelText(`Sign with an owned exception for ${id}`));
     const form = screen.getByRole('group', { name: `Exception for ${id}` });
-    await userEvent.type(within(form).getByLabelText('Why it is acceptable now'), 'Later');
-    await userEvent.type(within(form).getByLabelText('Due by'), '2026-02-01');
-    await userEvent.type(within(form).getByLabelText('Scope'), id);
+    await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Later');
+    await user().type(within(form).getByLabelText('Due by'), '2026-02-01');
+    await user().type(within(form).getByLabelText('Scope'), id);
   }
   expect(sign).toBeEnabled();
-  await userEvent.click(sign);
+  await user().click(sign);
   await vi.waitFor(() => {
     const sent = api.calls.find((c) => c.method === 'sign')?.args[3];
     expect(Array.isArray(sent) && sent.map((e: { item_id: string }) => e.item_id)).toEqual([
@@ -429,12 +425,12 @@ test('an incomplete exception says why Sign is disabled, and its fields are requ
   session.members = { editor: 'reviewer', cleo: 'owner' };
   show(session);
   const sign = await screen.findByRole('button', { name: 'Sign revision 2' });
-  await userEvent.click(screen.getByLabelText('Sign with an owned exception for Q1'));
+  await user().click(screen.getByLabelText('Sign with an owned exception for Q1'));
   const form = screen.getByRole('group', { name: 'Exception for Q1' });
   for (const name of ['Why it is acceptable now', 'Due by', 'Scope']) {
     expect(within(form).getByLabelText(name)).toBeRequired();
   }
-  await userEvent.type(within(form).getByLabelText('Why it is acceptable now'), 'Later');
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Later');
   expect(sign).toBeDisabled();
   expect(sign).toHaveAccessibleDescription(/has an owner, a reason, a due date and a scope/);
 });
@@ -451,7 +447,7 @@ test('without readiness nothing claims the revision is clear, and Sign waits for
   expect(sign).toHaveAccessibleDescription(
     'Sign stays disabled until readiness loads: use Reload to try again.',
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
   expect(await screen.findByText('Nothing blocks signing this revision.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Sign revision / })).toBeEnabled();
 });
@@ -470,14 +466,14 @@ test('the exception fields take no typing while the signature is being sent', as
     return real(...args);
   };
   render(<Harness api={api} initial={session} View={Handover} />);
-  await userEvent.click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  await user().click(await screen.findByLabelText('Sign with an owned exception for Q1'));
   const form = screen.getByRole('group', { name: 'Exception for Q1' });
   const why = within(form).getByLabelText('Why it is acceptable now');
-  await userEvent.type(why, 'Later');
-  await userEvent.type(within(form).getByLabelText('Due by'), '2026-02-01');
-  await userEvent.type(within(form).getByLabelText('Scope'), 'Q1');
-  await userEvent.click(screen.getByRole('button', { name: 'Sign revision 2' }));
-  await userEvent.type(why, ' and more');
+  await user().type(why, 'Later');
+  await user().type(within(form).getByLabelText('Due by'), '2026-02-01');
+  await user().type(within(form).getByLabelText('Scope'), 'Q1');
+  await user().click(screen.getByRole('button', { name: 'Sign revision 2' }));
+  await user().type(why, ' and more');
   expect(why).toHaveValue('Later');
   release();
   await screen.findByText('Signed revision 2');
@@ -500,17 +496,17 @@ test('a second Sign press while the signature is in flight leaves the exception 
     return real(...args);
   };
   render(<Harness api={api} initial={session} View={Handover} />);
-  await userEvent.click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  await user().click(await screen.findByLabelText('Sign with an owned exception for Q1'));
   const form = screen.getByRole('group', { name: 'Exception for Q1' });
   const why = within(form).getByLabelText('Why it is acceptable now');
-  await userEvent.type(why, 'Later');
-  await userEvent.type(within(form).getByLabelText('Due by'), '2026-02-01');
-  await userEvent.type(within(form).getByLabelText('Scope'), 'Q1');
+  await user().type(why, 'Later');
+  await user().type(within(form).getByLabelText('Due by'), '2026-02-01');
+  await user().type(within(form).getByLabelText('Scope'), 'Q1');
   const sign = screen.getByRole('button', { name: 'Sign revision 2' });
-  await userEvent.dblClick(sign);
+  await user().dblClick(sign);
   sign.focus();
-  await userEvent.keyboard('{Enter}');
-  await userEvent.type(why, ' and more');
+  await user().keyboard('{Enter}');
+  await user().type(why, ' and more');
   expect(why).toHaveValue('Later');
   expect(screen.getByText(/^Sending the signature:/)).toBeInTheDocument();
   release();

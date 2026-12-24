@@ -5,13 +5,13 @@
 // layer rules let only a module's own tests import its fakes.
 // python/tests/test_review_journey.py runs the same journey over REST and MCP.
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { Fake } from '../test/fakeSessionsApi.ts';
 import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { content, museum, ROUTE_R1, ROUTE_R2 } from '../test/museum.ts';
 import { SessionsPage } from './SessionsPage.tsx';
+import { user } from '../test/user.ts';
 
 afterEach(() => {
   window.history.replaceState(null, '', '#');
@@ -20,12 +20,12 @@ afterEach(() => {
 async function open(api: Fake) {
   render(<SessionsPage connect={() => api} />);
   screen.getByLabelText('Access token').focus();
-  await userEvent.keyboard('demo-token{Enter}');
+  await user().keyboard('demo-token{Enter}');
   // The first visit opens the session from the index; a reload follows its deep link.
   if (!window.location.hash.includes('session=')) {
     const link = await screen.findByRole('link', { name: 'Visitor guide' });
     link.focus();
-    await userEvent.keyboard('{Enter}');
+    await user().keyboard('{Enter}');
   }
   await screen.findByRole('heading', { level: 2, name: 'Visitor guide' });
 }
@@ -35,11 +35,11 @@ const panel = (id: string) => screen.getByRole('complementary', { name: `Feedbac
 /** Focus a control and press Enter or type into it: the keyboard only. */
 async function press(control: HTMLElement) {
   control.focus();
-  await userEvent.keyboard('{Enter}');
+  await user().keyboard('{Enter}');
 }
 async function type(field: HTMLElement, text: string) {
   field.focus();
-  await userEvent.keyboard(text);
+  await user().keyboard(text);
 }
 
 test('two rounds by keyboard: resume, a kept draft on conflict, re-review, sign and export', async () => {
@@ -49,7 +49,7 @@ test('two rounds by keyboard: resume, a kept draft on conflict, re-review, sign 
   // Round 1: a change with a quoted comment on the route, and accept on the hours.
   await type(within(panel('Q1')).getByLabelText('Comment on Q1'), 'Give step-free directions.');
   await type(within(panel('Q1')).getByLabelText(/Quote from Q1/), 'Take the stairs');
-  await userEvent.tab();
+  await user().tab();
   await press(within(panel('Q1')).getByRole('button', { name: 'change' }));
   expect(await screen.findByText('Saved change for Q1')).toBeInTheDocument();
   await press(within(panel('Q2')).getByRole('button', { name: 'accept' }));
