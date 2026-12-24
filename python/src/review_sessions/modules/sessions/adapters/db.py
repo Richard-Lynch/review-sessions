@@ -315,11 +315,10 @@ class Chain:
             return None
         doc: JsonValue = json.loads(encoded(self.link(row, row.base).data))
         for number in range(row.base + 1, version + 1):
-            patch = self.link(row, number).data
-            if not isinstance(patch, list):
-                msg = f"Version {number} is stored as neither a document nor a patch"
-                raise TypeError(msg)
-            doc, _ = apply(doc, [document(op) for op in patch])
+            link = self.link(row, number)
+            if not isinstance(link.data, list):
+                raise TypeError(neither(link))
+            doc, _ = apply(doc, [document(op) for op in link.data])
         return document(doc)
 
     def link(self, row: Snapshot, number: int) -> Snapshot:
@@ -340,15 +339,18 @@ def assembled(
     return Session.model_validate({**doc, "revisions": list(revisions), "history": list(events)})
 
 
-def replayed(doc: JsonValue, row: Snapshot) -> JsonValue:
+def carried(doc: JsonValue, row: Snapshot) -> JsonValue:
     """``doc`` carried through ``row``: its whole document, or its patch applied."""
     if row.whole:
         return json.loads(encoded(row.data))
     if not isinstance(row.data, list):
-        msg = f"Version {row.version} is stored as neither a document nor a patch"
-        raise TypeError(msg)
+        raise TypeError(neither(row))
     doc, _ = apply(doc, [document(op) for op in row.data])
     return doc
+
+
+def neither(row: Snapshot) -> str:
+    return f"Version {row.version} is stored as neither a document nor a patch"
 
 
 async def contents_at(db: AsyncSession, sid: str, versions: Sequence[int]) -> dict[int, JsonValue]:
@@ -376,7 +378,7 @@ async def contents_at(db: AsyncSession, sid: str, versions: Sequence[int]) -> di
             if step_row.version != expected:
                 raise RuntimeError(missing_link(sid, expected, version))
             expected += 1
-            doc = replayed(doc, step_row)
+            doc = carried(doc, step_row)
         at = version
         found[version] = content_of(document(doc))
     return found
@@ -657,6 +659,8 @@ class SqlSessions:
                     doc = row.data
                 elif isinstance(row.data, list):
                     doc, _ = apply(doc, [document(op) for op in row.data])
+                else:  # never the version before passed off as this one
+                    raise TypeError(neither(row))
                 yield row, document(doc)
                 expected += 1
         finally:
@@ -703,8 +707,8 @@ class SqlSessions:
                 msg = f"The stored history of {sid} is shorter than version {last} counts"
                 raise RuntimeError(msg)
             revisions: list[Data] = []
-            async with aclosing(self._replayed(db, sid, last)) as replayed:  # its cursor
-                async for row, doc in replayed:
+            async with aclosing(self._replayed(db, sid, last)) as rebuilt:  # its cursor
+                async for row, doc in rebuilt:
                     for held in revision_rows[len(revisions) : row.revisions]:
                         data = dict(held.data)
                         if data.get("content") is None:
@@ -718,8 +722,8 @@ class SqlSessions:
             last = await db.scalar(latest)
             if last is None:
                 return
-            async with aclosing(self._replayed(db, sid, last)) as replayed:  # its cursor
-                async for row, doc in replayed:
+            async with aclosing(self._replayed(db, sid, last)) as rebuilt:  # its cursor
+                async for row, doc in rebuilt:
                     yield Stage(
                         version=row.version,
                         state=STATES.validate_python(doc["state"]),

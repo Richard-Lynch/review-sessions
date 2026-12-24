@@ -13,7 +13,7 @@ from uuid import uuid4
 import anyio
 import pytest
 from pydantic import JsonValue
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from review_sessions.modules.common.adapters.db import (
@@ -626,6 +626,30 @@ async def test_a_row_lost_inside_a_chain_is_refused_on_every_read(
         await repo.at_version("s", read)
     with pytest.raises(RuntimeError, match="missing"):
         _ = [stored async for stored in repo.versions("s")]
+
+
+@pytest.mark.integration
+async def test_a_row_stored_as_neither_document_nor_patch_stops_every_read(
+    db_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """A patch row whose data is not a list is an error in the streams too, never the version
+    before it passed off as this one (the single reads already refuse it)."""
+    repo = SqlSessions(db_sessions)
+    await written(repo, "s")
+    version, _ = await chained_row(db_sessions, "s")
+    neither: JsonValue = {"neither": True}
+    async with transaction(db_sessions) as db:
+        await db.execute(
+            update(Snapshot)
+            .where(Snapshot.sid == "s", Snapshot.version == version)
+            .values(data=neither)
+        )
+    with pytest.raises(TypeError, match="neither a document nor a patch"):
+        _ = [stored async for stored in repo.versions("s")]
+    with pytest.raises(TypeError, match="neither a document nor a patch"):
+        _ = [stage async for stage in repo.stages("s")]
+    with pytest.raises(TypeError, match="neither a document nor a patch"):
+        await repo.at_version("s", version)
 
 
 @pytest.mark.integration
