@@ -2,9 +2,10 @@
 // only then; the guard never sends anything. The last tests type into every text box each panel
 // shows, so a form that does not report its draft fails here.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import type { Session } from '../domain/schemas.ts';
+import { Refusal } from '../ports/SessionsApi.ts';
 import type { Fake } from '../test/fakeSessionsApi.ts';
 import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { item, museum, museumRound2 } from '../test/museum.ts';
@@ -47,7 +48,7 @@ test('All sessions with a typed draft asks first; Stay keeps it and returns focu
   await user().click(all);
   const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
   expect(prompt).toHaveAccessibleDescription(
-    'Something typed has not been saved. Leaving discards it; nothing is sent. Unsaved input is in: Review: Card Q1: Feedback',
+    'Something typed has not been saved. Leaving discards it; nothing is sent. Unsaved input is in: Review: Card Q1: Feedback Discard and leave goes to the session list.',
   );
   expect(within(prompt).getByRole('button', { name: 'Stay' })).toHaveFocus();
   await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
@@ -136,8 +137,15 @@ test('Stay gives focus back once the page is usable again, on the same tab', asy
   const all = screen.getByRole('button', { name: 'All sessions' });
   all.focus();
   await user().keyboard('{Enter}');
+  // Recorded at the moment focus arrives: a browser drops focus on an inert element, so it must
+  // come only once nothing around the target is inert any more.
+  const inertWhenFocused: boolean[] = [];
+  all.addEventListener('focus', () => {
+    inertWhenFocused.push(all.closest('[inert]') !== null);
+  });
   await user().click(screen.getByRole('button', { name: 'Stay' }));
   expect(all).toHaveFocus();
+  expect(inertWhenFocused).toEqual([false]);
   expect(document.querySelector('[inert]')).toBeNull();
   expect(screen.getByRole('tab', { name: 'Handover' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tabpanel', { name: 'Handover' })).toBeVisible();
@@ -396,4 +404,383 @@ test('a package imported while New session holds text asks first; Discard opens 
   expect(places()).toEqual(['New session']);
   await user().click(within(prompt).getByRole('button', { name: 'Discard and leave' }));
   expect(await screen.findByRole('tab', { name: 'Review' })).toBeInTheDocument();
+});
+
+/** Holds `api[method]` until the returned function is called; the call then goes through. */
+function hold(api: Fake, method: 'create' | 'importPackage') {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  if (method === 'create') {
+    const real = api.create.bind(api);
+    api.create = async (...args) => {
+      await held;
+      return real(...args);
+    };
+  } else {
+    const real = api.importPackage.bind(api);
+    api.importPackage = async (...args) => {
+      await held;
+      return real(...args);
+    };
+  }
+  return async () => {
+    await act(async () => {
+      release();
+      await held;
+    });
+  };
+}
+
+/** A package of session G1 under another ID, ready to paste into the import box. */
+async function copyOf(api: Fake) {
+  return (await api.exportPackage('G1')).replace('"id":"G1"', '"id":"G1-copy"');
+}
+
+async function pasteInto(pack: HTMLElement, text: string) {
+  await user().click(within(pack).getByRole('textbox'));
+  await user().paste(text);
+}
+
+/** After Stay: still on the index, focus back on Disconnect, and the new session listed. */
+async function stayedOnIndex(name: string, listed = 1) {
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Disconnect' })).toHaveFocus();
+  await vi.waitFor(() => {
+    expect(screen.getAllByRole('link', { name })).toHaveLength(listed);
+  });
+}
+
+test('a create answered while the leave prompt is open does not open the session behind it', async () => {
+  const api = fakeSessionsApi();
+  const { create } = await index(api);
+  const release = hold(api, 'create');
+  await user().type(within(create).getByLabelText('Title'), 'Held title');
+  await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['New session']);
+  await release();
+  // Accepted: its text is cleared and leaves the list; nothing navigated, the prompt still asks.
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Nothing unsaved is left now');
+  expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  await stayedOnIndex('Held title');
+});
+
+test('a create answered while the prompt is open, with the import box filled, keeps the question', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const { create, pack } = await index(api);
+  await pasteInto(pack, 'not yet');
+  const release = hold(api, 'create');
+  await user().type(within(create).getByLabelText('Title'), 'Held title');
+  await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['Import a package', 'New session']);
+  await release();
+  expect(places()).toEqual(['Import a package']);
+  expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  await stayedOnIndex('Held title');
+  expect(within(pack).getByRole('textbox')).toHaveValue('not yet');
+});
+
+test('an import answered while the leave prompt is open does not open the session behind it', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const { pack } = await index(api);
+  await pasteInto(pack, await copyOf(api));
+  const release = hold(api, 'importPackage');
+  await user().click(within(pack).getByRole('button', { name: 'Import package' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['Import a package']);
+  await release();
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Nothing unsaved is left now');
+  expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  // The copy has the same title as the session it came from: both are listed.
+  await stayedOnIndex(museum().title, 2);
+});
+
+test('an import answered while the prompt is open, with New session filled, keeps the question', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const { create, pack } = await index(api);
+  await user().type(within(create).getByLabelText('Title'), 'Half typed');
+  await pasteInto(pack, await copyOf(api));
+  const release = hold(api, 'importPackage');
+  await user().click(within(pack).getByRole('button', { name: 'Import package' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['New session', 'Import a package']);
+  await release();
+  expect(places()).toEqual(['New session']);
+  expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  // The copy has the same title as the session it came from: both are listed.
+  await stayedOnIndex(museum().title, 2);
+  expect(within(create).getByLabelText('Title')).toHaveValue('Half typed');
+});
+
+test('Discard and leave after a held create goes where the reader asked, not into what was made', async () => {
+  const api = fakeSessionsApi();
+  const { create, pack } = await index(api);
+  await pasteInto(pack, 'not yet');
+  const release = hold(api, 'create');
+  await user().type(within(create).getByLabelText('Title'), 'Held title');
+  await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+  // The reader asks to open a listed session instead.
+  await user().click(screen.getByRole('link', { name: 'Visitor guide' }));
+  await release();
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  expect(await screen.findByRole('tab', { name: 'Review' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Visitor guide');
+});
+
+/** Changes the address to another session, as browser Back or an edited address does. */
+async function goTo(hash: string) {
+  await act(async () => {
+    window.location.hash = hash;
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+test('the address changing while the prompt is open keeps focus for Stay, and says the new destination', async () => {
+  await open(fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' })));
+  await typeComment();
+  const all = screen.getByRole('button', { name: 'All sessions' });
+  all.focus();
+  await user().keyboard('{Enter}');
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  expect(prompt).toHaveTextContent('Discard and leave goes to the session list.');
+  await goTo('#session=G2');
+  // One prompt, saying where Discard and leave goes now, and announced (polite).
+  expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  expect(prompt).toHaveTextContent(
+    'You asked to go somewhere else meanwhile: Discard and leave now goes to the linked session G2.',
+  );
+  expect(prompt.querySelector('[aria-live="polite"]')).toHaveTextContent('now goes to the linked');
+  await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
+  // Focus is back on the control used before the prompt opened, not on the prompt's own button.
+  expect(all).toHaveFocus();
+  expect(window.location.hash).toBe('#session=G1');
+  expect(screen.getByRole('heading', { level: 2, name: 'Visitor guide' })).toBeInTheDocument();
+  expect(comment()).toHaveValue('Not sent yet');
+});
+
+test('the address changing while the prompt is open, then Discard and leave, opens the linked session', async () => {
+  await open(fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' })));
+  await typeComment();
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  await goTo('#session=G2');
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  expect(await screen.findByRole('heading', { level: 2, name: 'Shop guide' })).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('a request to leave when nothing is typed any more closes the prompt and leaves', async () => {
+  await open(fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' })));
+  await typeComment();
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  const box = comment();
+  if (!box) throw new Error('no comment box');
+  fireEvent.change(box, { target: { value: '' } });
+  await goTo('#session=G2');
+  expect(await screen.findByRole('heading', { level: 2, name: 'Shop guide' })).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(document.querySelector('[inert]')).toBeNull();
+});
+
+test('a save that lands behind the open prompt is said in the prompt, politely', async () => {
+  const draft: Session = museum({
+    state: 'draft',
+    role: 'editor',
+    content: { ...museum().content, items: [item('i1', 'Signs', { key: 'SIGNS' })] },
+  });
+  const api = fakeSessionsApi(draft);
+  let land: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const real = api.change.bind(api);
+  api.change = async (...args) => {
+    await held;
+    return real(...args);
+  };
+  await open(api);
+  await user().click(screen.getByRole('tab', { name: 'Backlog' }));
+  const backlog = screen.getByRole('tabpanel', { name: 'Backlog' });
+  await user().click(within(backlog).getByRole('button', { name: /^SIGNS · Signs/ }));
+  await user().click(within(backlog).getByRole('button', { name: 'Edit item' }));
+  const editor = within(backlog).getByRole('form', { name: 'Edit SIGNS' });
+  await user().type(within(editor).getByLabelText('Title'), ' again');
+  await user().click(within(editor).getByRole('button', { name: 'Save item' }));
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  const prompt = screen.getByRole('alertdialog');
+  expect(prompt).not.toHaveTextContent('Behind this prompt');
+  await act(async () => {
+    land();
+    await held;
+  });
+  await vi.waitFor(() => {
+    expect(prompt.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Behind this prompt: Saved SIGNS',
+    );
+  });
+});
+
+type Kind = 'create' | 'importPackage';
+
+/** Sends a held create or import from the index, with the other form typed if `other`. */
+async function sendHeld(api: Fake, kind: Kind, other: boolean) {
+  const { create, pack } = await index(api);
+  if (kind === 'create') {
+    if (other) await pasteInto(pack, 'not yet');
+    const release = hold(api, 'create');
+    await user().type(within(create).getByLabelText('Title'), 'Held title');
+    await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+    return release;
+  }
+  if (other) await user().type(within(create).getByLabelText('Title'), 'Half typed');
+  await pasteInto(pack, await copyOf(api));
+  const release = hold(api, 'importPackage');
+  await user().click(within(pack).getByRole('button', { name: 'Import package' }));
+  return release;
+}
+
+const twoSessions = () =>
+  fakeSessionsApi(museum({ role: 'owner' }), museum({ id: 'G2', title: 'Shop guide' }));
+
+test.each<Kind>(['create', 'importPackage'])(
+  'a held %s answered after the reader left for a link never opens what was made',
+  async (kind) => {
+    const api = twoSessions();
+    const release = await sendHeld(api, kind, false);
+    await goTo('#session=G2');
+    await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+    // The link's read waits behind the write in flight; the write's answer comes first.
+    await release();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Shop guide' }),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#session=G2');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  },
+);
+
+test.each<Kind>(['create', 'importPackage'])(
+  'a held %s answered after Discard and leave to a listed session asks nothing and leaves no prompt',
+  async (kind) => {
+    const api = twoSessions();
+    const release = await sendHeld(api, kind, true);
+    await user().click(screen.getByRole('link', { name: 'Shop guide' }));
+    await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+    await release();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Shop guide' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.querySelector('[inert]')).toBeNull();
+    expect(window.location.hash).toBe('#session=G2');
+  },
+);
+
+test.each<Kind>(['create', 'importPackage'])(
+  'a held %s answered after Disconnect leaves the address alone, and what was made is listed later',
+  async (kind) => {
+    const api = fakeSessionsApi(museum({ role: 'owner' }));
+    const release = await sendHeld(api, kind, false);
+    await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+    await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+    expect(await screen.findByRole('form', { name: 'Connect' })).toBeInTheDocument();
+    const address = window.location.hash;
+    await release();
+    expect(window.location.hash).toBe(address);
+    expect(window.location.hash).not.toContain('session=');
+    // Connecting again shows the index, where what was made is listed, not the made session.
+    await user().type(screen.getByLabelText('Access token'), 'secret');
+    await user().keyboard('{Enter}');
+    const name = kind === 'create' ? 'Held title' : 'Visitor guide';
+    await vi.waitFor(() => {
+      expect(screen.getAllByRole('link', { name }).length).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  },
+);
+
+test('each link that replaces the destination is named in the prompt and announced', async () => {
+  await open(
+    fakeSessionsApi(
+      museum(),
+      museum({ id: 'G2', title: 'Shop guide' }),
+      museum({ id: 'G3', title: 'Cafe guide' }),
+      museum({ id: 'G4', title: 'Garden guide' }),
+    ),
+  );
+  await typeComment();
+  await goTo('#session=G2');
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  const live = () => prompt.querySelector('[aria-live="polite"]');
+  expect(live()).toHaveTextContent('Discard and leave goes to the linked session G2.');
+  await goTo('#session=G3');
+  expect(live()).toHaveTextContent('Discard and leave now goes to the linked session G3.');
+  await goTo('#session=G4');
+  expect(live()).toHaveTextContent('Discard and leave now goes to the linked session G4.');
+  await user().click(within(prompt).getByRole('button', { name: 'Discard and leave' }));
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Garden guide' }),
+  ).toBeInTheDocument();
+});
+
+test('a save that fails behind the open prompt is said in it with what to do next', async () => {
+  const draft: Session = museum({
+    state: 'draft',
+    role: 'editor',
+    content: { ...museum().content, items: [item('i1', 'Signs', { key: 'SIGNS' })] },
+  });
+  const api = fakeSessionsApi(draft);
+  let land: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const real = api.change.bind(api);
+  api.change = async (...args) => {
+    await held;
+    return real(...args);
+  };
+  await open(api);
+  await user().click(screen.getByRole('tab', { name: 'Backlog' }));
+  const backlog = screen.getByRole('tabpanel', { name: 'Backlog' });
+  await user().click(within(backlog).getByRole('button', { name: /^SIGNS · Signs/ }));
+  await user().click(within(backlog).getByRole('button', { name: 'Edit item' }));
+  const editor = within(backlog).getByRole('form', { name: 'Edit SIGNS' });
+  await user().type(within(editor).getByLabelText('Title'), ' again');
+  api.failNext(
+    new Refusal(
+      500,
+      'Unexpected error. Error id: 7c1e',
+      'Try again; if it persists, tell the operator.',
+    ),
+    'change',
+  );
+  await user().click(within(editor).getByRole('button', { name: 'Save item' }));
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  const prompt = screen.getByRole('alertdialog');
+  await act(async () => {
+    land();
+    await held;
+  });
+  await vi.waitFor(() => {
+    expect(prompt.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Behind this prompt: Not saved: Unexpected error. Error id: 7c1e. Try again; if it persists, tell the operator.',
+    );
+  });
+  expect(prompt).toHaveTextContent('Your input is kept');
+});
+
+test('a prompt opened by the index’s own answer does not repeat that answer as news', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const { create, pack } = await index(api);
+  await user().type(within(create).getByLabelText('Title'), 'Half typed');
+  await pasteInto(pack, await copyOf(api));
+  await user().click(within(pack).getByRole('button', { name: 'Import package' }));
+  // The import landed ("Package imported"), and its answer asked about New session.
+  const prompt = await screen.findByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  expect(prompt).not.toHaveTextContent('Behind this prompt');
 });

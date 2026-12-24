@@ -14,6 +14,8 @@ export function SessionIndex({
   open,
   choose,
   ask,
+  prompting,
+  departed,
 }: {
   api: SessionsApi;
   writer: Writer;
@@ -23,6 +25,11 @@ export function SessionIndex({
   choose: (id: string) => void;
   /** The page's leave guard: ask before `go`, or call `stay` if the reader stays. */
   ask: (go: () => void, stay: () => void) => void;
+  /** Whether the page's leave prompt is open now (the reader asked to go somewhere else). */
+  prompting: () => boolean;
+  /** How many times the page has left (or opened a session) so far: an answer to a create or an
+   * import sent before the latest of those is not acted on. */
+  departed: () => number;
 }) {
   // Where the shown list is (its cursor and the cursors of the pages before it), and the page
   // asked for. The shown position moves only when the asked-for page arrives, so a failed read
@@ -54,7 +61,19 @@ export function SessionIndex({
 
   // A create or an import made `made`. Opening it unmounts the index, so text typed in the other
   // form is asked about first; staying keeps the index, its list read again to show what was made.
-  function finish(made: Session, other: boolean) {
+  function finish(made: Session, other: boolean, ticket: number) {
+    // The reader has left since this was sent (they chose to, after the prompt or with nothing
+    // typed): the answer neither navigates, nor asks, nor writes the address. What was made is in
+    // the list when the reader next sees it.
+    if (departed() !== ticket) return;
+    // The reader asked to go elsewhere while this was in flight, and is being asked about it: the
+    // answer neither navigates nor replaces that question. Its text is cleared already (so the
+    // prompt no longer lists it) and the list is read again so what was made shows; Stay keeps
+    // the reader here, Discard and leave goes where they asked.
+    if (prompting()) {
+      setAsked((now) => ({ ...now, attempt: now.attempt + 1 }));
+      return;
+    }
     if (!other) {
       open(made);
       return;
@@ -166,6 +185,7 @@ export function SessionIndex({
               title,
               cards: question.trim() ? [{ id: 'Q1', title: question, kind: 'question' }] : [],
             };
+            const ticket = departed();
             void writer
               .write(
                 'create',
@@ -190,7 +210,7 @@ export function SessionIndex({
                   setTitle((now) => (now === title ? '' : now));
                   setQuestion((now) => (now === question ? '' : now));
                 });
-                finish(made, typed.current.source.trim() !== '');
+                finish(made, typed.current.source.trim() !== '', ticket);
               });
           }}
         >
@@ -239,7 +259,7 @@ export function SessionIndex({
             setInvalid('');
             let made: Session | undefined;
             let mine = false; // as for create: only the press that was sent locks and unlocks
-
+            const ticket = departed();
             void writer
               .write(
                 'import',
@@ -264,7 +284,7 @@ export function SessionIndex({
                   setSource((now) => (now === sent ? '' : now));
                 });
                 const other = typed.current;
-                finish(made, Boolean(other.title.trim() || other.question.trim()));
+                finish(made, Boolean(other.title.trim() || other.question.trim()), ticket);
               });
           }}
         >
