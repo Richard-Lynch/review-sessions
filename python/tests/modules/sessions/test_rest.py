@@ -1038,7 +1038,7 @@ def test_an_import_collision_names_its_own_next_step(client: TestClient) -> None
     again = example | {"retry_key": "another-import"}
     collided = client.post(f"{API}/import", json=again, headers=ADA)
     assert collided.status_code == 409
-    assert collided.json()["recovery"].startswith("Import under a new package ID")
+    assert collided.json()["recovery"].startswith("A session with this ID already exists: read it.")
 
 
 def test_a_reused_retry_key_names_its_own_next_step(http: Http) -> None:
@@ -1048,7 +1048,9 @@ def test_a_reused_retry_key_names_its_own_next_step(http: Http) -> None:
         f"{API}/{http.sid}/feedback", json=body | {"comment": "B"}, headers=CLEO
     )
     assert reused.status_code == 409
-    assert reused.json()["recovery"].startswith("Send this input under a new retry key")
+    assert reused.json()["recovery"].startswith(
+        "A write under this retry key already committed: find out"
+    )
 
 
 def test_every_openapi_response_example_is_a_valid_response(client: TestClient) -> None:
@@ -1463,7 +1465,9 @@ def test_a_resend_with_reordered_keys_is_a_reused_retry_key(http: Http) -> None:
     )
     assert refused.status_code == 409
     assert refused.json()["detail"] == "Retry key was used with different input"
-    assert refused.json()["recovery"].startswith("Send this input under a new retry key")
+    assert refused.json()["recovery"].startswith(
+        "A write under this retry key already committed: find out"
+    )
 
 
 def test_a_typed_command_resent_with_its_data_keys_reordered_replays(http: Http) -> None:

@@ -50,6 +50,7 @@ from review_sessions.modules.sessions.domain.decisions import (
 )
 from review_sessions.modules.sessions.domain.feedback import (
     MAX_PAGE,
+    RETRY_KEY,
     FeedbackInput,
     FeedbackPage,
     Scope,
@@ -89,7 +90,7 @@ Cursor = Annotated[
 ]
 Limit = Annotated[int, Field(ge=1, le=MAX_PAGE)]
 Version = Annotated[int, Field(ge=1, le=MAX_COUNT, description="The session version you read.")]
-RetryKey = Annotated[str, Field(min_length=1, max_length=128, description="Reuse to retry.")]
+RetryKey = Annotated[str, Field(min_length=1, max_length=128, description=RETRY_KEY)]
 
 
 def authorizations() -> list[str]:
@@ -180,7 +181,7 @@ def build_mcp_server(gateway: Gateway) -> FastMCP:  # ruff: ignore[complex-struc
 
     @server.tool(annotations=_WRITE)
     async def create_session(content: Content, retry_key: RetryKey) -> SessionView:
-        """Create a draft you own; the same retry key returns the same session."""
+        """Create a draft you own; the same retry key and content return the same session."""
         body = CreateInput(content=content, retry_key=retry_key)
         return await guard(gateway.create_session(caller(), body))
 

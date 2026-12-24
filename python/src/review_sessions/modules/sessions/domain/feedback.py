@@ -68,11 +68,18 @@ def _not_blank(text: str) -> str:
 type NonBlank = Annotated[str, Field(min_length=1), AfterValidator(_not_blank)]
 
 
+RETRY_KEY = (
+    "Reuse it to retry the same write, resending the input exactly as the attempt that committed"
+    " sent it: its `version` included (after a version conflict, the version it was re-applied"
+    " at) and the same key order inside free-form fields, item data and a package."
+)
+
+
 class Write(Model):
     """Every write names the version it was read at and a retry key."""
 
     version: int = Field(ge=1, le=MAX_COUNT)
-    retry_key: str = Field(min_length=1, max_length=128)
+    retry_key: str = Field(min_length=1, max_length=128, description=RETRY_KEY)
 
 
 class Anchor(Model):

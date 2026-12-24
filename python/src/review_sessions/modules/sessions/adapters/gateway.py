@@ -41,6 +41,7 @@ from review_sessions.modules.sessions.domain.decisions import (
 )
 from review_sessions.modules.sessions.domain.errors import DeniedError, InvalidError, UnknownError
 from review_sessions.modules.sessions.domain.feedback import (
+    RETRY_KEY,
     AgentCannotDecideError,
     AgentCannotSignError,
     AlreadySignedError,
@@ -73,7 +74,7 @@ from review_sessions.modules.sessions.domain.models import (
 from review_sessions.modules.sessions.ports.inbound import Reviews, Sessions, Target
 from review_sessions.problem import RECOVERY, ProblemError, invalid_request
 
-RetryKey = Field(min_length=1, max_length=128, description="Reuse it to retry the same write.")
+RetryKey = Field(min_length=1, max_length=128, description=RETRY_KEY)
 
 
 # Working examples, shown in OpenAPI and MCP discovery and run by the contract tests.
@@ -255,8 +256,8 @@ CONFLICT_RECOVERY: tuple[tuple[type[ConflictError], str], ...] = (
     (
         NotesChangedError,
         (
-            "Re-read your private notes, then re-apply the change with the notes_seq you read and a"
-            " new retry key."
+            "Re-read your private notes, then re-apply the change under the same retry key with the"
+            " notes_seq you read."
         ),
     ),
     (
@@ -284,11 +285,29 @@ CONFLICT_RECOVERY: tuple[tuple[type[ConflictError], str], ...] = (
     ),
     (
         RetryKeyReusedError,
-        "Send this input under a new retry key, or resend the original input to get its result.",
+        (
+            "A write under this retry key already committed: find out whether it was this one"
+            " before any new write. Re-read the session; after a create, resend the original"
+            " create (its content, under this key), which returns its session, or list your"
+            " sessions; after an import, read the session with the package's ID. If your change"
+            " is there, it landed and there is nothing to do. If it is not, the session's history"
+            " lists every committed change to the shared session with its actor and version: find"
+            " your own write there. A private note is not in it: read your own notes instead"
+            " (feedback with scope private)."
+            " To get the committed write's result, resend under this key the input exactly as the"
+            " attempt that committed sent it: its `version` included (after a version conflict,"
+            " the version you re-applied it at) and keys in the same order. Use a new retry key"
+            " only for a change you mean as a different write, after re-reading."
+        ),
     ),
     (
         IdCollisionError,
-        "Import under a new package ID; a session with this ID already exists.",
+        (
+            "A session with this ID already exists: read it. If it is your own earlier import, it"
+            " landed and there is nothing to import again. If it is not, and you mean a separate"
+            " session, give the package a new ID: importing under a new package ID makes a second"
+            " session."
+        ),
     ),
 )
 

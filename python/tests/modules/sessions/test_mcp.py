@@ -603,7 +603,10 @@ async def test_mcp_import_collision_names_its_own_next_step(connect: Connect) ->
     async with connect(OWNER) as ada:
         await view(ada, "sessions_import_package", example)
         again = example | {"retry_key": "another-import"}
-        with pytest.raises(ToolError, match="Next: Import under a new package ID"):
+        with pytest.raises(
+            ToolError,
+            match="Next: A session with this ID already exists",
+        ):
             await ada.call_tool("sessions_import_package", again)
 
 

@@ -830,6 +830,23 @@ async def test_editing_a_note_needs_the_notes_seq_you_read(flow: Flow) -> None:
 
 
 @pytest.mark.anyio
+async def test_a_notes_changed_write_commits_under_the_same_key_with_the_notes_seq_read(
+    flow: Flow,
+) -> None:
+    """The notes-changed recovery: re-read the notes, then the same key with the new notes_seq."""
+    await flow.feedback(REVIEWER, item_id="S1", comment="My draft.", private=True)
+    (note,) = page(flow.session, REVIEWER, scope="private").events
+    edit = {"item_id": "S1", "action": "edit", "comment": "Again.", "comment_id": note.comment_id}
+    with pytest.raises(ConflictError, match="private notes changed"):
+        await flow.feedback(REVIEWER, key="edit", **edit, notes_seq=0)
+    await flow.feedback(REVIEWER, key="edit", **edit, notes_seq=1)
+    assert [e.comment for e in page(flow.session, REVIEWER, scope="private").events] == [
+        "My draft.",
+        "Again.",
+    ]
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     "change",
     [

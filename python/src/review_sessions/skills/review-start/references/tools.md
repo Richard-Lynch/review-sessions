@@ -1,6 +1,6 @@
 # Start a review with the tools
 
-Use these when the client offers the `sessions_*` and `review_*` tools. Each call carries your bearer token; the server decides who you are, so never put an actor in the arguments. Every write takes the session `version` you last read and a fresh `retry_key`. Resend the same key after a timeout: a retry has one effect.
+Use these when the client offers the `sessions_*` and `review_*` tools. Each call carries your bearer token; the server decides who you are, so never put an actor in the arguments. Every write takes the session `version` you last read and a fresh `retry_key`. After a timeout, resend the same key with the same input exactly as you sent it, `version` included and keys in the same order: a retry has one effect.
 
 **T1 · Check for an existing session (S1).** List the sessions you can see before creating one.
 
@@ -74,3 +74,4 @@ Use these when the client offers the `sessions_*` and `review_*` tools. Each cal
 | X2 | 403: your role does not allow it | Ask the owner for the role the step needs. |
 | X3 | 409: version conflict | Read the session again and reapply the same change to the new version under its original `retry_key`: that commits it once and settles the copy kept for you under `sessions_list_recoveries`. If the change now differs, send it with a new `retry_key` and drop the old kept copy with `sessions_dismiss_recovery`. |
 | X4 | 422: invalid input | Fix the field the message names. Nothing was written. |
+| X5 | 409: retry key was used with different input | A write under that key already committed. Read the session first (after a create, resend the original create under its key, or list your sessions; after an import, read the package's ID): if your change is there, it landed. Resend with the same key only the input exactly as the committed attempt sent it, `version` included. A new `retry_key` is only for a different change, after reading. |
