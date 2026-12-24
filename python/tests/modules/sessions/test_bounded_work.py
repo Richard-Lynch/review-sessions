@@ -1,17 +1,18 @@
-"""Impact work grows with the content, never with its square.
+"""Impact and feedback work grows with the content, never with its square.
 
 Each test bounds a count of steps, not wall time: characters copied while splitting a line
-into code spans, and the records diffed and parent maps built while computing impacts.
+into code spans, the records diffed and parent maps built while computing impacts, and the
+records visited and copied while reading a session's feedback or validating a package's.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import SupportsIndex
 
 import pytest
 
-from review_sessions.modules.sessions.application import decisions
-from review_sessions.modules.sessions.domain.feedback import Response
+from review_sessions.modules.sessions.application import decisions, feedback
+from review_sessions.modules.sessions.domain.feedback import MAX_PAGE, Anchor, Response
 from review_sessions.modules.sessions.domain.models import Content, Item, Revision, Session
 from tests.modules.sessions.conftest import OWNER
 
@@ -113,3 +114,102 @@ def test_presence_lists_naming_no_field_or_repeating_one_cost_nothing() -> None:
     )
     (change,) = decisions.compare("T1", before, after)
     assert (change.field, "(from missing to cleared)" in change.reason) == ("scope", True)
+
+
+VISITS = [0]  # records yielded while walking a Visited list
+
+
+class Visited(list[Item]):
+    """A content's item list that counts every record a walk over it visits."""
+
+    def __iter__(self) -> Iterator[Item]:
+        for record in super().__iter__():
+            VISITS[0] += 1
+            yield record
+
+
+def counted_items(size: int, body: str) -> Content:
+    content = Content(
+        title="Many", items=[Item(id=f"I{i}", title=f"Item {i}", body=body) for i in range(size)]
+    )
+    content.items = Visited(content.items)
+    return content
+
+
+def anchored(size: int, revision: int) -> list[Response]:
+    """One anchored comment on every item: each needs its record's field looked up."""
+    return [
+        Response(
+            seq=k + 1,
+            at=AT,
+            actor=OWNER,
+            item_id=f"I{k}",
+            revision=revision,
+            comment="Here.",
+            comment_id=f"c{revision}-{k}",
+            id=f"c{revision}-{k}",
+            anchor=Anchor(field="body", start=0, end=4, quote="Take"),
+        )
+        for k in range(size)
+    ]
+
+
+def wrapped[**P, R](real: Callable[P, R], calls: list[None]) -> Callable[P, R]:
+    def counted(*args: P.args, **kwargs: P.kwargs) -> R:
+        calls.append(None)
+        return real(*args, **kwargs)
+
+    return counted
+
+
+def copies(monkeypatch: pytest.MonkeyPatch) -> list[None]:
+    """Count whole-record copies (a record dumped to read one of its fields)."""
+    made: list[None] = []
+    monkeypatch.setattr(Item, "model_dump", wrapped(Item.model_dump, made))
+    return made
+
+
+@pytest.mark.parametrize("size", [100, 400])
+def test_reading_feedback_visits_each_record_once_however_many_anchors(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    content = counted_items(size, "Take the stairs.")
+    events = anchored(size, 1)
+    session = Session(
+        id="S1",
+        title="Many",
+        state="published",
+        members={OWNER.id: "owner"},
+        content=content,
+        revisions=[Revision(number=1, content=content, at=AT, actor=OWNER)],
+        feedback={"events": [e.model_dump(mode="json") for e in events]},
+    )
+    made = copies(monkeypatch)
+    VISITS[0] = 0
+    shown = feedback.visible(session, OWNER)
+    assert all(e.anchor_status == "exact" for e in shown)
+    assert VISITS[0] <= size  # one index per call, not one scan per anchor
+    VISITS[0] = 0
+    paged = feedback.page(session, OWNER, limit=MAX_PAGE)
+    assert len(paged.events) == min(size, MAX_PAGE)
+    assert VISITS[0] <= size
+    assert not made  # the anchored field is read without copying its record
+
+
+@pytest.mark.parametrize("size", [100, 400])
+def test_validating_a_packages_feedback_visits_each_revisions_records_once(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    revisions = {n: counted_items(size, "Take the lift.") for n in (1, 2, 3)}
+    events = [e for n in revisions for e in anchored(size, n)]
+    events = [e.model_copy(update={"seq": k + 1}) for k, e in enumerate(events)]
+    made = copies(monkeypatch)
+    VISITS[0] = 0
+    imported = feedback.imported_feedback(
+        {"events": [e.model_dump(mode="json") for e in events]}, revisions=revisions
+    )
+    stored = imported["events"]
+    assert isinstance(stored, list)
+    assert len(stored) == 3 * size
+    assert VISITS[0] <= 3 * size  # one index per revision, reused by every event
+    assert not made

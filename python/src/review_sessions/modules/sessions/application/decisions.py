@@ -754,7 +754,8 @@ def manifest(
     }
 
 
-REPORTED_BLOCKERS = 5  # a refusal names the first few; readiness lists every blocker
+# A refusal names the first few blockers, then points at readiness's blockers and exceptions.
+REPORTED_BLOCKERS = 5
 
 
 def sign(session: Session, actor: Actor, request: SignInput, at: datetime) -> None:
@@ -790,7 +791,12 @@ def sign(session: Session, actor: Actor, request: SignInput, at: datetime) -> No
     if not state.ready:
         listed = " ".join(b.reason for b in state.blockers[:REPORTED_BLOCKERS])
         more = len(state.blockers) - REPORTED_BLOCKERS
-        listed += f" And {more} more: readiness lists them all." if more > 0 else ""
+        listed += (
+            f" And {more} more: readiness lists its blockers and, under exceptions, what earlier"
+            " signers excepted, which you must except again or resolve."
+            if more > 0
+            else ""
+        )
         msg = f"Not ready to sign: {listed} Resolve each, or record an owned exception for it."
         raise InvalidError(msg)
     approved = [ApprovedException(**e.model_dump(), approved_by=actor) for e in request.exceptions]

@@ -21,7 +21,7 @@ together, or neither (a private comment's note is stored in the same transaction
 write's retry receipt makes an identical retry one effect.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 
 from pydantic import JsonValue
@@ -46,9 +46,12 @@ from review_sessions.modules.sessions.domain.feedback import (
 )
 from review_sessions.modules.sessions.domain.models import (
     Actor,
+    Card,
     Content,
     Data,
+    Item,
     NotesChangedError,
+    Reference,
     Session,
     unique_id,
 )
@@ -59,8 +62,16 @@ def public_feedback(feedback: Data) -> Data:
     return PackagedFeedback(events=Feedback.model_validate(feedback).events).model_dump(mode="json")
 
 
-def _imported_problem(event: Response, seen: set[str], revisions: Mapping[int, Content]) -> str:
-    """Why one packaged event cannot be imported, or "" if it can."""
+def _imported_problem(
+    event: Response,
+    seen: set[str],
+    revisions: Mapping[int, Content],
+    indexes: dict[int, dict[str, Record]],
+) -> str:
+    """Why one packaged event cannot be imported, or "" if it can.
+
+    ``indexes``: each revision's records by ID, built the first time an event needs it.
+    """
     where = f"Feedback event {event.seq}"
     problem = ""
     if event.id in seen:
@@ -68,11 +79,13 @@ def _imported_problem(event: Response, seen: set[str], revisions: Mapping[int, C
     elif event.revision not in revisions:
         problem = f"{where} answers revision {event.revision}, which the package does not hold"
     else:
-        content = revisions[event.revision]
-        if event.item_id not in record_ids(content):
+        if event.revision not in indexes:
+            indexes[event.revision] = record_index(revisions[event.revision])
+        index = indexes[event.revision]
+        if event.item_id not in index:
             problem = f"{where} is on {event.item_id}, not in revision {event.revision}"
         elif event.anchor is not None:
-            text = source_text(content, event.item_id, event.anchor.field)
+            text = field_text(index[event.item_id], event.anchor.field)
             span = text[event.anchor.start : event.anchor.end] if text is not None else None
             if span != event.anchor.quote:
                 problem = (
@@ -115,6 +128,7 @@ def imported_feedback(feedback: Data, *, revisions: Mapping[int, Content]) -> Da
     seen: set[str] = set()
     authors: dict[str, Actor] = {}
     archived: set[str] = set()
+    indexes: dict[int, dict[str, Record]] = {}
     for position, event in enumerate(shared.events, 1):
         if event.seq != position:
             msg = (
@@ -125,7 +139,7 @@ def imported_feedback(feedback: Data, *, revisions: Mapping[int, Content]) -> Da
         problem = (
             f"Feedback event {event.seq} is private; a package carries only shared feedback"
             if event.private
-            else _imported_problem(event, seen, revisions)
+            else _imported_problem(event, seen, revisions, indexes)
         )
         is_comment = event.action != "add" or event.comment is not None or bool(event.comment_id)
         if not problem and is_comment:
@@ -146,13 +160,24 @@ def revision_content(session: Session, number: int) -> Content | None:
     return next((r.content for r in session.revisions if r.number == number), None)
 
 
+type Record = Card | Reference | Item
+
+
+def record_index(content: Content) -> dict[str, Record]:
+    """Every record of ``content`` by ID: one walk, for a call that looks up many."""
+    return {record.id: record for record in (*content.cards, *content.references, *content.items)}
+
+
+def field_text(record: Record | None, field: str) -> str | None:
+    """The text of one field of a record (read in place, not copied), or ``None``."""
+    value = getattr(record, field, None) if record is not None else None
+    return value if isinstance(value, str) else None
+
+
 def source_text(content: Content, item_id: str, field: str) -> str | None:
     """The text of one field of one record, or ``None``."""
-    for record in (*content.cards, *content.references, *content.items):
-        if record.id == item_id:
-            value = record.model_dump().get(field)
-            return value if isinstance(value, str) else None
-    return None
+    found = (r for r in (*content.cards, *content.references, *content.items) if r.id == item_id)
+    return field_text(next(found, None), field)
 
 
 def record_ids(content: Content) -> set[str]:
@@ -257,7 +282,9 @@ def _add(
         _append(feedback, event.model_copy(update={"comment_id": event.id}))
 
 
-def _change(feedback: Feedback, actor: Actor, request: FeedbackInput, at: datetime) -> None:
+def _change(
+    feedback: Feedback, actor: Actor, request: FeedbackInput, at: datetime, notes_seq: int | None
+) -> None:
     if not request.comment_id or request.choice or request.anchor or request.private:
         msg = "Edit, archive and share take the original comment_id only; they keep its anchor."
         raise InvalidError(msg)
@@ -273,10 +300,10 @@ def _change(feedback: Feedback, actor: Actor, request: FeedbackInput, at: dateti
             msg = "Only a private note can be shared; it is copied, the note stays private."
             raise InvalidError(msg)
         mine = len(feedback.private.get(actor.id, []))
-        if request.notes_seq is None:
+        if notes_seq is None:
             msg = "Sharing a note needs notes_seq: how many note events you read"
             raise InvalidError(msg)
-        if request.notes_seq != mine:  # share only the text the author saw
+        if notes_seq != mine:  # share only the text the author saw
             msg = "Your private notes changed: refresh and try again"
             raise NotesChangedError(msg)
         copy = Response(
@@ -311,8 +338,18 @@ def _change(feedback: Feedback, actor: Actor, request: FeedbackInput, at: dateti
     )
 
 
-def record(session: Session, actor: Actor, request: FeedbackInput, at: datetime) -> None:
-    """Append one feedback write to ``session`` (``Service.write``'s ``apply``), or refuse it."""
+def record(
+    session: Session,
+    actor: Actor,
+    request: FeedbackInput,
+    at: datetime,
+    *,
+    notes_seq: int | None,
+) -> None:
+    """Append one feedback write to ``session`` (``Service.write``'s ``apply``), or refuse it.
+
+    ``notes_seq`` is the write target's: the one copy every note change reads.
+    """
     role = session.members.get(actor.id)
     if role not in WRITERS:
         msg = "Readers cannot respond; ask the owner for the reviewer role."
@@ -329,24 +366,38 @@ def record(session: Session, actor: Actor, request: FeedbackInput, at: datetime)
     if request.action == "add":
         _add(feedback, actor, role, request, at, content)
     else:
-        _change(feedback, actor, request, at)
+        _change(feedback, actor, request, at, notes_seq)
     store(session, feedback)
 
 
-def annotate(session: Session, event: Response) -> Response:
-    """``anchor_status``: does the anchored quote still sit at its range in the latest revision?"""
-    if event.anchor is None or not session.revisions:
-        return event
-    text = source_text(session.revisions[-1].content, event.item_id, event.anchor.field)
-    exact = text is not None and text[event.anchor.start : event.anchor.end] == event.anchor.quote
-    return event.model_copy(update={"anchor_status": "exact" if exact else "stale"})
+def annotator(session: Session) -> Callable[[Response], Response]:
+    """Mark each event's ``anchor_status``: is its quote still at its range in the latest revision?
+
+    One index of that revision's records serves every event of the call, built the first time
+    an event has an anchor.
+    """
+    index: dict[str, Record] | None = None
+
+    def annotate(event: Response) -> Response:
+        nonlocal index
+        if event.anchor is None or not session.revisions:
+            return event
+        if index is None:
+            index = record_index(session.revisions[-1].content)
+        text = field_text(index.get(event.item_id), event.anchor.field)
+        span = text[event.anchor.start : event.anchor.end] if text is not None else None
+        exact = span == event.anchor.quote
+        return event.model_copy(update={"anchor_status": "exact" if exact else "stale"})
+
+    return annotate
 
 
 def visible(session: Session, actor: Actor) -> list[Response]:
     """Everything ``actor`` may read: the shared stream, then their own private notes."""
     feedback = load(session)
     mine = feedback.private.get(actor.id, [])
-    return [annotate(session, event) for event in (*feedback.events, *mine)]
+    annotate = annotator(session)
+    return [annotate(event) for event in (*feedback.events, *mine)]
 
 
 def page(
@@ -368,7 +419,7 @@ def page(
     chosen = after[:limit]
     more = len(after) > limit
     return FeedbackPage(
-        events=[annotate(session, e) for e in chosen],
+        events=list(map(annotator(session), chosen)),
         next_cursor=chosen[-1].seq if more else None,
     )
 

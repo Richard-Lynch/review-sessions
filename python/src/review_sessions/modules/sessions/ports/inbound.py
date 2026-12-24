@@ -58,7 +58,8 @@ class Target(Model):
         ge=0,
         description=(
             "For a write that changes only your private notes: how many note events you had "
-            "read (0 for none). Required to edit or archive a note; optional to add one. "
+            "read (0 for none). Required to share, edit or archive a note; optional to add "
+            "one. "
             "`version` is not checked for such a write."
         ),
     )

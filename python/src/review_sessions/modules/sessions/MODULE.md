@@ -109,7 +109,7 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   answered as `StaleVersionError`, like any write that loses a race. Keeping it, rather than only
   refusing, preserves the author's text; the recovery is readable by the author alone. It is
   checked against `notes_seq`, how many note events the author had read (`0` for none):
-  required to edit or archive a note, optional to add one. A new note that loses a race with the
+  required to share, edit or archive a note, optional to add one. A new note that loses a race with the
   author's own other tab is re-applied (up to 3 times); otherwise a mismatch is a
   `ConflictError` ("Your private notes changed").
 - **Retries.** A note-only write's retry key commits once per author and session, like any other.
