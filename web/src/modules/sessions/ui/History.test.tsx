@@ -210,41 +210,155 @@ test('after a reload the later history can be loaded again, and a failed page re
   });
 });
 
-test('a later page asked for while a reload re-reads the first page never leaves a gap', async () => {
-  const session = museumRound2();
-  const api = fakeSessionsApi(session);
+/** History pages 0 → [v1], 1 → [v2], 2 → [v3]; each cursor asked for is recorded. */
+function paged(api: ReturnType<typeof fakeSessionsApi>) {
   const pages: Record<number, HistoryPage> = {
     0: { events: [entry(1, 'create')], next_cursor: 1 },
     1: { events: [entry(2, 'add_item')], next_cursor: 2 },
     2: { events: [entry(3, 'publish')], next_cursor: null },
   };
+  const asked: number[] = [];
   const held = new Map<number, () => void>();
-  let hold = false;
+  const control = { hold: false, asked, held };
   api.history = (_id, cursor) => {
+    asked.push(cursor);
     const page = pages[cursor] ?? { events: [], next_cursor: null };
-    if (!hold) return Promise.resolve(page);
+    if (!control.hold) return Promise.resolve(page);
     return new Promise((resolve) => {
       held.set(cursor, () => {
         resolve(page);
       });
     });
   };
+  return control;
+}
+
+const shown = () =>
+  screen.getAllByRole('listitem').map((li) => Number(/^v(\d+)/.exec(li.textContent)?.[1]));
+
+test('while a reload re-reads the first page, Load later asks for nothing, then pages on afresh', async () => {
+  const session = museumRound2();
+  const api = fakeSessionsApi(session);
+  const history = paged(api);
   render(<Harness api={api} initial={session} View={History} />);
   await user().click(await screen.findByRole('button', { name: 'Load later history' }));
   await screen.findByText(/v2 · add_item/);
-  hold = true;
+  history.hold = true;
   await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await vi.waitFor(() => {
-    expect(held.has(0)).toBe(true);
+    expect(history.held.has(0)).toBe(true);
   });
   await user().click(screen.getByRole('button', { name: 'Load later history' }));
-  held.get(0)?.();
-  held.get(2)?.();
-  await screen.findByText(/v1 · create/);
+  // Refused while the first page is re-read: cursor 2, which belongs to the old list, is not asked.
+  expect(history.asked).toEqual([0, 1, 0]);
+  history.held.get(0)?.();
+  await vi.waitFor(() => {
+    expect(shown()).toEqual([1]);
+  });
+  history.hold = false;
+  await user().click(screen.getByRole('button', { name: 'Load later history' }));
+  await vi.waitFor(() => {
+    expect(shown()).toEqual([1, 2]);
+  });
+  expect(history.asked).toEqual([0, 1, 0, 1]);
+});
+
+test('a later page asked for before the reload’s session arrives is dropped, not appended', async () => {
+  const session = museumRound2();
+  const api = fakeSessionsApi(session);
+  const history = paged(api);
+  render(<Harness api={api} initial={session} View={History} />);
+  await user().click(await screen.findByRole('button', { name: 'Load later history' }));
+  await screen.findByText(/v2 · add_item/);
+  // The reload's own read of the session is held, so the page asked for next still belongs to the
+  // list being replaced.
+  history.hold = true;
+  let arrive: () => void = () => undefined;
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  const read = api.read.bind(api);
+  api.read = async (id) => {
+    await arrived;
+    return read(id);
+  };
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Load later history' }));
+  arrive();
+  await vi.waitFor(() => {
+    expect(history.held.has(0) && history.held.has(2)).toBe(true);
+  });
+  // The new first page lands, then the old list's page 2 after it.
+  history.held.get(0)?.();
+  await vi.waitFor(() => {
+    expect(shown()).toEqual([1]);
+  });
+  history.held.get(2)?.();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const versions = screen
-    .getAllByRole('listitem')
-    .map((li) => Number(/^v(\d+)/.exec(li.textContent)?.[1]));
-  // Contiguous from the first page: 1, then 2, then 3, with none missing.
-  expect(versions).toEqual(versions.map((_v, i) => i + 1));
+  // Page 2 never joins the new list: that would show v1 then v3, a gap.
+  expect(shown()).toEqual([1]);
+  history.hold = false;
+  await user().click(screen.getByRole('button', { name: 'Load later history' }));
+  await vi.waitFor(() => {
+    expect(shown()).toEqual([1, 2]);
+  });
+});
+
+test('a page from before a reload that fails late does not unlock the one asked for after it', async () => {
+  const session = museumRound2();
+  const api = fakeSessionsApi(session);
+  const history = paged(api);
+  render(<Harness api={api} initial={session} View={History} />);
+  await user().click(await screen.findByRole('button', { name: 'Load later history' }));
+  await screen.findByText(/v2 · add_item/);
+  // The old list's page 2 will fail, late.
+  let fail: () => void = () => undefined;
+  const paging = api.history.bind(api);
+  api.history = (id, cursor) => {
+    if (cursor !== 2) return paging(id, cursor);
+    history.asked.push(cursor);
+    return new Promise((_resolve, reject) => {
+      fail = () => {
+        reject(new Error('offline'));
+      };
+    });
+  };
+  history.hold = true;
+  let arrive: () => void = () => undefined;
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  const read = api.read.bind(api);
+  api.read = async (id) => {
+    await arrived;
+    return read(id);
+  };
+  // A reload's read is held; page 2 is asked for on the old list (it waits for the read).
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  await user().click(screen.getByRole('button', { name: 'Load later history' }));
+  arrive();
+  await vi.waitFor(() => {
+    expect(history.held.has(0) && history.asked.includes(2)).toBe(true);
+  });
+  history.held.get(0)?.();
+  await vi.waitFor(() => {
+    expect(shown()).toEqual([1]);
+  });
+  // Page 1 is asked for on the new list; it waits for the old request, which then fails.
+  await user().click(screen.getByRole('button', { name: 'Load later history' }));
+  fail();
+  await vi.waitFor(() => {
+    expect(history.asked.filter((c) => c === 1)).toHaveLength(2);
+  });
+  // The old request's end left the new one's lock alone: pressing again asks nothing.
+  const again = screen.getByRole('button', { name: 'Load later history' });
+  expect(again).toBeDisabled();
+  await user().click(again);
+  expect(history.asked.filter((c) => c === 1)).toHaveLength(2);
+  history.held.get(1)?.();
+  await vi.waitFor(() => {
+    expect(shown()).toEqual([1, 2]);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(shown()).toEqual([1, 2]);
 });

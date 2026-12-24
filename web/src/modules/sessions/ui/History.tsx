@@ -17,6 +17,9 @@ export function History({ ws }: { ws: Workspace }) {
   // so a reload never overtakes a later page; a reload starts the paging again.
   const [loadingFrom, setLoadingFrom] = useState<number | null>(null);
   const asked = useRef<number | null>(null);
+  // The later-page request whose end may clear `asked` and `loadingFrom`: a request that ends
+  // after a newer one began (a reload came between them) touches neither.
+  const pending = useRef<object | null>(null);
   const published = session.revision > 0;
   // Which load of the first page the list is built on. A later page joins the list only if no
   // reload began after it was asked for (else its cursor belongs to the old list: a gap), and
@@ -134,6 +137,8 @@ export function History({ ws }: { ws: Workspace }) {
             asked.current = next;
             setLoadingFrom(next);
             const from = load;
+            const mine = {};
+            pending.current = mine;
             void ws.writer
               .read(async () => {
                 const page = await api.history(session.id, next);
@@ -142,6 +147,8 @@ export function History({ ws }: { ws: Workspace }) {
                 setNext(page.next_cursor);
               })
               .then((ok) => {
+                if (pending.current !== mine) return;
+                pending.current = null;
                 // A failed read may be tried again for the same cursor.
                 if (!ok) asked.current = null;
                 setLoadingFrom(null);
