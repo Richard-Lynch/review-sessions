@@ -208,6 +208,8 @@ def test_validating_a_packages_feedback_visits_each_revisions_records_once(
     imported = feedback.imported_feedback(
         {"events": [e.model_dump(mode="json") for e in events]}, revisions=revisions
     )
-    assert len(imported["events"]) == 3 * size
+    stored = imported["events"]
+    assert isinstance(stored, list)
+    assert len(stored) == 3 * size
     assert VISITS[0] <= 3 * size  # one index per revision, reused by every event
     assert not made
