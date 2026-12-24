@@ -1756,13 +1756,14 @@ async def written_before_the_change(
 async def test_a_retry_with_reordered_keys_is_refused_as_reused(
     flow: Flow, repo: MemorySessions
 ) -> None:
-    """Key order is part of a retry's identity, so a v2 receipt never falls back to the sorted
-    hash: the first input is in sorted order throughout, so the stored hex and the reordered
-    resend's sorted hash are the same digits, and only the prefix keeps them apart."""
+    """Key order inside a free-form field is part of a retry's identity, so a receipt never
+    falls back to the sorted hash: the stored receipt is ``v3:``, and the reordered resend's
+    sorted hash, which would equal a bare-hex receipt's digits, is not what it holds."""
     target = flow.target("same")
     await flow.service.mutate(OWNER, target, task({"a": 1, "b": 2}))
     stored, _ = repo.receipts[flow.session.id, scoped(OWNER, "same")]
-    assert stored == "v2:" + sorted_hash(target, task({"b": 2, "a": 1}))
+    assert stored.startswith("v3:")
+    assert stored.removeprefix("v3:") != sorted_hash(target, task({"b": 2, "a": 1}))
     with pytest.raises(RetryKeyReusedError, match="different input"):
         await flow.service.mutate(OWNER, target, task({"b": 2, "a": 1}))
 
@@ -1847,18 +1848,6 @@ async def test_a_feedback_write_resent_with_typed_keys_reordered_is_the_same_req
     reordered = {key: anchor[key] for key in reversed(list(anchor))}
     again = await flow.feedback(REVIEWER, key="typed", item_id="Q1", comment="x", anchor=reordered)
     assert again == first
-
-
-@pytest.mark.anyio
-async def test_a_package_is_its_bytes_order_so_a_reordered_resend_is_reused(flow: Flow) -> None:
-    """Import names the raw package, top-level keys included: an exact resend replays, a
-    reordered one is refused as reusing the key."""
-    package = await portable(flow, "S-copy")
-    first = await flow.service.import_package(OWNER, package, "pkg")
-    assert await flow.service.import_package(OWNER, dict(package), "pkg") == first
-    reordered = {key: package[key] for key in reversed(list(package))}
-    with pytest.raises(RetryKeyReusedError, match="different input"):
-        await flow.service.import_package(OWNER, reordered, "pkg")
 
 
 @pytest.mark.anyio
@@ -2004,37 +1993,6 @@ async def test_a_note_racing_a_receipt_from_before_the_change_replays(
     flow.session = flow.session.model_copy(update={"version": version})
     again = await flow.send(REVIEWER, fields, "note")
     assert again == first
-
-
-@pytest.mark.anyio
-async def test_an_item_command_resent_with_its_data_keys_reordered_is_a_reused_key(
-    flow: Flow,
-) -> None:
-    """An item command's ``data`` is taken as sent, so its key order is part of the input."""
-    target = flow.target("item-order")
-    data: dict[str, JsonValue] = {"id": "T7", "title": "Seven", "kind": "task"}
-    add = Command.model_validate({"action": "add_item", "data": data})
-    await flow.service.mutate(OWNER, target, add)
-    swapped = {"title": "Seven", "id": "T7", "kind": "task"}
-    with pytest.raises(RetryKeyReusedError, match="different input"):
-        await flow.service.mutate(
-            OWNER, target, Command.model_validate({"action": "add_item", "data": swapped})
-        )
-
-
-@pytest.mark.anyio
-async def test_a_patch_resent_with_its_data_keys_reordered_is_a_reused_key(flow: Flow) -> None:
-    await flow.change("add_item", {"id": "T8", "kind": "task", "title": "Eight"})
-    target = flow.target("patch-order")
-    patch = {"id": "T8", "title": "Eighth", "body": "Now."}
-    await flow.service.mutate(
-        OWNER, target, Command.model_validate({"action": "patch_item", "data": patch})
-    )
-    swapped = {"body": "Now.", "title": "Eighth", "id": "T8"}
-    with pytest.raises(RetryKeyReusedError, match="different input"):
-        await flow.service.mutate(
-            OWNER, target, Command.model_validate({"action": "patch_item", "data": swapped})
-        )
 
 
 def receipts_gone(monkeypatch: pytest.MonkeyPatch, repo: MemorySessions) -> None:

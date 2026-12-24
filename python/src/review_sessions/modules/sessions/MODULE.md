@@ -149,36 +149,44 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   there there is nothing to do, and if not, find your own write in the history (shared changes
   only: a private note is found by reading your own notes, feedback with scope private). Resend, under
   the same key, the input exactly as the attempt that committed sent it, its `version` included
-  (after a version conflict, the version it was re-applied at) and keys in the same order, to
-  get its result; use a new key only for a change meant as a different write, after re-reading.
+  (after a version conflict, the version it was re-applied at) and a free-form value's keys in
+  the order first sent, to get its result; use a new key only for a change meant as a different write, after re-reading.
   A collision's says to read the session: if it is the client's own earlier import it landed;
   if not, a separate session takes a new package ID, which makes a second session. A
   notes-changed refusal is re-applied under the same key with the `notes_seq` read. Every
   interface's retry-key description says a retry resends the input as the committed attempt sent
   it, `version` included.
 - "Same input" is the JSON value sent, not its bytes (whitespace between tokens is read away;
-  `1` and `1.0` stay different values), and a write's fingerprint keeps key order: so what is taken as sent keeps its key
-  order, and what the service parses into fields does not. The table below places every kind
-  of write input. Resending input from the first column with its keys reordered (a package's
-  top-level keys included) is other input; before this rule it replayed. Resending input from
-  the second with its keys reordered is the same request. So a client must resend as-sent
-  input in the same serialisation it first sent; whether an honest retry should be held to
-  that is https://github.com/Richard-Lynch/review-sessions/issues/37. A receipt stored before
-  key order counted is still matched by its key-sorted form, also when it commits between a
-  write's check and its append.
+  `1` and `1.0` stay different values). Since option O1 of
+  https://github.com/Richard-Lynch/review-sessions/issues/37, a write's receipt (`v3:`) hashes
+  its canonical input (`application/canonical.py`): every typed object's keys in its model's
+  field order, and a free-form value exactly as sent. So only a free-form value's key order
+  counts. An item command's own fields and a package's typed keys, at every depth, reorder
+  freely; before O1 they counted too (pull request
+  https://github.com/Richard-Lynch/review-sessions/pull/36). No value is coerced: a number's
+  form, a list's order and every free-form key order still differ.
+- A receipt holds only a hash, so one written before O1 cannot be compared canonically: a `v2:`
+  receipt (from pull request 36 on) matches only its input as sent, key order kept, and a
+  bare-hex one (before it) its key-sorted input, also when it commits between a write's check
+  and its append. A reordered resend of a write committed before O1 therefore stays refused,
+  as it was; resending it exactly as first sent replays.
 
-| Taken as sent: key order counts | Typed: key order does not count |
+| Free-form: key order counts | Typed: key order does not count |
 | --- | --- |
-| a free-form field anywhere: an item's `custom`, a project's `fields`, a form's `definitions` and `answers` | the request envelope: a REST body's own keys and an MCP tool's arguments, even around a package that is itself as sent |
-| an item command's `data` (`add_item`, `patch_item`), over every interface | a create's content (cards and references; a create carries no items) |
-| a whole package on import | a feedback write, a private note included, with its anchor |
-| any command's `data` when a `Command` is passed straight to the port's `mutate`; no interface does this, since REST and MCP always parse it through `adapters/commands.py` | a sign-off with its exception records |
+| an item's `custom`, a project's `fields`, a form's `definitions` and `answers`, wherever they are sent (an item command, `replace`, a package) | the request envelope: a REST body's own keys and an MCP tool's arguments |
+| any command's `data` when a `Command` is passed straight to the port's `mutate`; no interface does this, since REST and MCP always parse it through `adapters/commands.py` | an item command's `data` (`add_item`, `patch_item`): the item's own fields, over every interface |
+| | a whole package on import, every typed key at every depth |
+| | a create's content (cards and references; a create carries no items) |
+| | a feedback write, a private note included, with its anchor; a sign-off with its exception records |
 | | a command's own keys (`action`, `data`) |
-| | over REST and MCP, the `data` of `member`, the lifecycle actions, `replace` (but its items' free-form fields are as sent), `reorder_items`, `archive_item` and `restore_item`, `toggle_task`, `discuss`, `link` and `unlink`, which `adapters/commands.py` parses into fields; the same through `POST /{sid}/{action}` and `sessions_apply_action`, whose `data` is declared free-form but parsed the same way |
+| | over REST and MCP, the `data` of `member`, the lifecycle actions, `replace`, `reorder_items`, `archive_item` and `restore_item`, `toggle_task`, `discuss`, `link` and `unlink`, which `adapters/commands.py` parses into fields; the same through `POST /{sid}/{action}` and `sessions_apply_action`, whose `data` is declared free-form but parsed the same way |
 
-A typed command's `data` still differs by presence: it keeps only the fields sent, so an
-explicit `null` and an omitted key are other input. A create's content, a feedback write and a
-sign-off dump every field, so for them the two are the same request.
+Presence: a typed command keeps only the fields sent, but a field whose default is `null`
+(`link` and `unlink`'s `position`, `toggle_task`'s `line`) sent as `null` is the field left
+out, the same request. A required field sent as `null` (`member`'s `role`) is not. An item
+command's `null` is never dropped: in `patch_item` it clears a field, and `add_item` records
+which fields were given. A create's content, a feedback write and a sign-off dump every field,
+so for them the two are the same request too.
 
 - Creating and importing claim the session ID in the same transaction: a collision writes nothing.
 - A create's session ID is a version-5 UUID derived from its actor and retry key, so a retry

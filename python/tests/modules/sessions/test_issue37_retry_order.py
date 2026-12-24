@@ -17,11 +17,13 @@ from fastapi.testclient import TestClient
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.exceptions import ToolError
+from pydantic import JsonValue
 
 from review_sessions.main import create_app
 from review_sessions.module import Module
+from review_sessions.modules.sessions.adapters.gateway import recovery_text
 from review_sessions.modules.sessions.domain.feedback import RETRY_KEY
-from review_sessions.modules.sessions.domain.models import Actor, Data
+from review_sessions.modules.sessions.domain.models import Actor, Data, RetryKeyReusedError
 from tests.conftest import app_settings, authorization
 from tests.modules.sessions.conftest import OWNER, REVIEWER, TOKEN, guide
 from tests.modules.sessions.test_rest import ADA, API, CLEO, Http
@@ -188,6 +190,18 @@ class Agent:
         return version
 
 
+def free_form_swapped(value: JsonValue) -> JsonValue:
+    """``value`` with every ``{"a": 1, "b": 2}`` written ``{"b": 2, "a": 1}``, wherever it is:
+    only a free-form value's key order differs, and a package stays consistent."""
+    if isinstance(value, dict):
+        if value == {"a": 1, "b": 2}:
+            return {"b": 2, "a": 1}
+        return {key: free_form_swapped(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [free_form_swapped(item) for item in value]
+    return value
+
+
 def titled(title: str) -> Callable[[list[Data]], bool]:
     return lambda items: any(item.get("title") == title for item in items)
 
@@ -196,14 +210,15 @@ def titled(title: str) -> Callable[[list[Data]], bool]:
 async def test_an_add_item_without_an_id_ends_as_one_item(
     connect: Connect, reordered: bool
 ) -> None:
-    """C1. With the keys reordered, a client that follows the served text re-reads, finds its
-    item and stops; resending the input exactly as first sent returns the first result."""
+    """C1. With a free-form value's keys reordered (still compared as sent), a client that
+    follows the served text re-reads, finds its item and stops; resending the input exactly as
+    first sent returns the first result."""
     async with connect(OWNER) as client:
         agent = Agent(client)
         version = await agent.start("c1")
-        data: Data = {"kind": "task", "title": "Buy"}
+        data: Data = {"kind": "task", "title": "Buy", "custom": {"a": 1, "b": 2}}
         await agent.change(version, "k", {"action": "add_item", "data": data})
-        again: Data = {"title": "Buy", "kind": "task"} if reordered else data
+        again: Data = {**data, "custom": {"b": 2, "a": 1}} if reordered else data
         if await agent.change(version, "k", {"action": "add_item", "data": again}):
             assert not reordered  # the same order replays
             assert [i["title"] for i in await agent.items()] == ["Buy"]
@@ -224,9 +239,9 @@ async def test_an_add_item_without_an_id_under_a_new_key_anyway_is_added_twice(
     async with connect(OWNER) as client:
         agent = Agent(client)
         version = await agent.start("c1-anyway")
-        data: Data = {"kind": "task", "title": "Buy"}
+        data: Data = {"kind": "task", "title": "Buy", "custom": {"a": 1, "b": 2}}
         await agent.change(version, "k", {"action": "add_item", "data": data})
-        swapped: Data = {"title": "Buy", "kind": "task"}
+        swapped: Data = {**data, "custom": {"b": 2, "a": 1}}
         await agent.change(version, "k", {"action": "add_item", "data": swapped})
         await agent.renew(version, "k-new", {"action": "add_item", "data": swapped})
         assert [detail(a) for a in agent.answers] == ["ok", "ok", REUSED, STALE, "ok", "ok"]
@@ -238,9 +253,9 @@ async def test_an_add_item_with_an_id_ends_at_a_duplicate_id_refusal(connect: Co
     async with connect(OWNER) as client:
         agent = Agent(client)
         version = await agent.start("c1-id")
-        data: Data = {"id": "T1", "kind": "task", "title": "Buy"}
+        data: Data = {"id": "T1", "kind": "task", "title": "Buy", "custom": {"a": 1, "b": 2}}
         await agent.change(version, "k", {"action": "add_item", "data": data})
-        swapped: Data = {"title": "Buy", "id": "T1", "kind": "task"}
+        swapped: Data = {**data, "custom": {"b": 2, "a": 1}}
         await agent.change(version, "k", {"action": "add_item", "data": swapped})
         await agent.renew(version, "k-new", {"action": "add_item", "data": swapped})
         details = [detail(a) for a in agent.answers]
@@ -260,9 +275,9 @@ async def test_a_patch_item_is_applied_again_as_a_new_version(connect: Connect) 
             {"action": "add_item", "data": {"id": "T1", "kind": "task", "title": "x"}},
         )
         version = int(str(added["version"]))
-        patch: Data = {"id": "T1", "title": "Sell", "body": "B"}
+        patch: Data = {"id": "T1", "title": "Sell", "body": "B", "custom": {"a": 1, "b": 2}}
         await agent.change(version, "k", {"action": "patch_item", "data": patch})
-        swapped: Data = {"body": "B", "title": "Sell", "id": "T1"}
+        swapped: Data = {**patch, "custom": {"b": 2, "a": 1}}
         await agent.change(version, "k", {"action": "patch_item", "data": swapped})
         await agent.renew(version, "k-new", {"action": "patch_item", "data": swapped})
         details = [detail(a) for a in agent.answers]
@@ -270,22 +285,6 @@ async def test_a_patch_item_is_applied_again_as_a_new_version(connect: Connect) 
         items = await agent.items()
         assert [(i["title"], i["body"]) for i in items] == [("Sell", "B")]
         assert (await agent.latest())["version"] == version + 2  # the patch, then the reapply
-
-
-async def test_a_link_with_an_explicit_null_ends_at_already_linked(connect: Connect) -> None:
-    """A new key anyway, after an explicit null made the resend other input."""
-    async with connect(OWNER) as client:
-        agent = Agent(client)
-        version = await agent.two_items(await agent.start("i3"))
-        link: Data = {"id": "A", "relation": "related", "target": "B"}
-        await agent.change(version, "k", {"action": "link", "data": link})
-        nulled: Data = {**link, "position": None}
-        await agent.change(version, "k", {"action": "link", "data": nulled})
-        await agent.renew(version, "k-new", {"action": "link", "data": nulled})
-        details = [detail(a) for a in agent.answers[-5:]]
-        assert details == ["ok", REUSED, STALE, "ok", "Already linked"]
-        related = [i.get("related") for i in await agent.items() if i["id"] == "A"]
-        assert related == [["B"]]
 
 
 async def test_a_retry_at_the_version_re_read_is_refused_and_at_its_own_replays(
@@ -344,14 +343,19 @@ async def test_a_create_whose_answer_was_lost_is_found_by_resending_it(connect: 
 def test_an_import_resent_reordered_ends_as_one_session(
     client: TestClient, reordered: bool
 ) -> None:
-    """C2. After a reordered package resend, the served texts send the client to read the
-    session its first import made: one session, no second import."""
+    """C2. After a package resend with a free-form value reordered (still compared as sent),
+    the served texts send the client to read the session its first import made: one session,
+    no second import."""
     body = {"content": guide().model_dump(mode="json"), "retry_key": "c2-create"}
     sid = client.post(API, json=body, headers=ADA).json()["id"]
+    item = {"id": "T1", "kind": "task", "title": "x", "custom": {"a": 1, "b": 2}}
+    change = {"version": 1, "retry_key": "c2-item", "command": {"action": "add_item", "data": item}}
+    assert client.post(f"{API}/{sid}/change", json=change, headers=ADA).status_code == 200
     package = client.get(f"{API}/{sid}/package", headers=ADA).json() | {"id": "C2-copy-0001"}
     first = client.post(f"{API}/import", json={"package": package, "retry_key": "k"}, headers=ADA)
     assert first.status_code == 200
-    again = {key: package[key] for key in reversed(list(package))} if reordered else package
+    again = free_form_swapped(package) if reordered else package
+    assert isinstance(again, dict)
     resent = client.post(f"{API}/import", json={"package": again, "retry_key": "k"}, headers=ADA)
     if not reordered:
         assert resent.status_code == 200
@@ -518,3 +522,13 @@ async def test_o1_a_member_role_null_is_not_a_missing_role(connect: Connect) -> 
             await agent.change(version, "k", {"action": "member", "data": {"id": "cleo.reviewer"}})
             == {}
         )
+
+
+def test_o1_the_served_texts_hold_a_retry_to_free_form_key_order_only() -> None:
+    """Under O1 only a free-form value is compared as sent: the texts say no more than that."""
+    text = recovery_text(RetryKeyReusedError("x"))
+    assert text is not None
+    for served in (RETRY_KEY, text):
+        assert "free-form" in served
+        assert "keys in the same order" not in served
+        assert "item data and a package" not in served

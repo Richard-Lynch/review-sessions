@@ -296,8 +296,9 @@ CONFLICT_RECOVERY: tuple[tuple[type[ConflictError], str], ...] = (
             " (feedback with scope private)."
             " To get the committed write's result, resend under this key the input exactly as the"
             " attempt that committed sent it: its `version` included (after a version conflict,"
-            " the version you re-applied it at) and keys in the same order. Use a new retry key"
-            " only for a change you mean as a different write, after re-reading."
+            " the version you re-applied it at), and any free-form value (such as an item's"
+            " `custom`) with its keys in the order first sent. Use a new retry key only for a"
+            " change you mean as a different write, after re-reading."
         ),
     ),
     (

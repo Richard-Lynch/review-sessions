@@ -1512,13 +1512,14 @@ def test_a_replace_resent_reordered_replays_but_not_inside_an_items_custom(http:
     assert refused.json()["detail"] == "Retry key was used with different input"
 
 
-def test_an_item_command_resent_with_its_own_keys_swapped_is_409_over_rest(http: Http) -> None:
-    """An item command's ``data`` is as sent over REST too (see issue 37 for the client cost)."""
+def test_an_item_command_resent_with_its_own_keys_swapped_replays_over_rest(http: Http) -> None:
+    """An item command's own fields are compared by content over REST too (issue 37, O1)."""
     data = {"id": "T2", "kind": "task", "title": "y"}
-    assert resend(http, "add-order", {"action": "add_item", "data": data}).status_code == 200
+    first = resend(http, "add-order", {"action": "add_item", "data": data})
+    assert first.status_code == 200
     swapped = {"title": "y", "id": "T2", "kind": "task"}
-    refused = resend(http, "add-order", {"action": "add_item", "data": swapped})
-    assert refused.status_code == 409
+    again = resend(http, "add-order", {"action": "add_item", "data": swapped})
+    assert (again.status_code, again.json()) == (200, first.json())
 
 
 def test_an_action_route_resent_with_its_data_keys_reordered_replays(http: Http) -> None:
@@ -1535,11 +1536,14 @@ def test_an_action_route_resent_with_its_data_keys_reordered_replays(http: Http)
     assert again.json() == first.json()
 
 
-def test_a_typed_command_sent_with_an_explicit_null_is_other_input(http: Http) -> None:
-    """A parsed command keeps only the fields sent: an explicit null is not an omitted key."""
+def test_a_typed_command_sent_with_an_explicit_null_default_is_the_same_request(
+    http: Http,
+) -> None:
+    """A field whose default is null, sent as null, is the field left out (issue 37, O1)."""
     http.change("add_item", {"id": "T3", "kind": "task", "title": "a"})
     http.change("add_item", {"id": "T4", "kind": "task", "title": "b"})
     link = {"id": "T3", "relation": "related", "target": "T4"}
-    assert resend(http, "link", {"action": "link", "data": link}).status_code == 200
-    refused = resend(http, "link", {"action": "link", "data": link | {"position": None}})
-    assert refused.status_code == 409
+    first = resend(http, "link", {"action": "link", "data": link})
+    assert first.status_code == 200
+    again = resend(http, "link", {"action": "link", "data": link | {"position": None}})
+    assert (again.status_code, again.json()) == (200, first.json())
