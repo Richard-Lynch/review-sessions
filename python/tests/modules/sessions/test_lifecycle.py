@@ -6,7 +6,7 @@ from contextlib import aclosing
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, get_args
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import pytest
 from pydantic import JsonValue, ValidationError
@@ -1861,33 +1861,43 @@ def either(request: pytest.FixtureRequest) -> Service:
     return Service(repo=SqlSessions(request.getfixturevalue("db_sessions")), clock=TickingClock())
 
 
-def derived(actor: Actor, key: str) -> str:
-    """The session ID a create by ``actor`` under ``key`` derives."""
+def old_derivation(actor: Actor, key: str) -> str:
+    """The session ID a create by ``actor`` under ``key`` took before IDs were random."""
     return str(uuid5(NAMESPACE_URL, "review-session:" + service_module.scoped(actor, key)))
 
 
-async def test_a_create_whose_id_is_taken_is_its_own_conflict(either: Service) -> None:
-    taken = derived(OWNER, "k-taken")
+async def test_a_session_at_the_id_a_create_once_derived_does_not_block_it(either: Service) -> None:
+    taken = old_derivation(OWNER, "k-taken")
     lone = (await either.create(OWNER, question(), "k-seed")).model_copy(update={"id": taken})
     await either.repo.append(lone, "elsewhere", "d", create=True)
+    made = await either.create(OWNER, question(), "k-taken")
+    assert made.id != taken
+    assert made.members == {OWNER.id: "owner"}
+
+
+async def test_a_create_whose_random_id_is_taken_is_its_own_conflict(
+    either: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed = await either.create(OWNER, question(), "k-seed")
+    monkeypatch.setattr(service_module, "uuid4", lambda: UUID(seed.id))
     with pytest.raises(CreateCollisionError, match="already taken"):
-        await either.create(OWNER, question(), "k-taken")
+        await either.create(OWNER, question(), "k-unlucky")
     assert not isinstance(CreateCollisionError("x"), StaleVersionError)  # no reload advice
-    made = await either.create(OWNER, question(), "k-new")  # a new retry key works
-    assert made.id == derived(OWNER, "k-new")
+    monkeypatch.undo()
+    made = await either.create(OWNER, question(), "k-unlucky")  # nothing was kept
+    assert made.id != seed.id
 
 
-async def test_an_import_may_claim_a_create_id_first_and_the_creator_is_told(
+async def test_an_import_at_a_create_s_old_derived_id_does_not_block_the_create(
     either: Service,
 ) -> None:
     driver = await built_museum(either)
     package = await either.export_package(OWNER, driver.sid)
-    taken = derived(EDITOR, "their-next-create")
+    taken = old_derivation(EDITOR, "their-next-create")
     await either.import_package(READER, {**package, "id": taken}, "p")
-    with pytest.raises(CreateCollisionError, match="already taken"):
-        await either.create(EDITOR, question(), "their-next-create")
-    made = await either.create(EDITOR, question(), "another-key")
-    assert made.id == derived(EDITOR, "another-key")
+    made = await either.create(EDITOR, question(), "their-next-create")
+    assert made.id != taken
+    assert made.members == {EDITOR.id: "owner"}
 
 
 async def test_a_boolean_for_a_number_forks_a_published_session(service: Service) -> None:

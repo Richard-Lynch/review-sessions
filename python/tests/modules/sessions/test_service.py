@@ -1857,6 +1857,8 @@ async def test_a_create_receipt_from_before_the_change_replays_and_refuses(
     content = guide()
     first = await service.create(OWNER, content, "old")
     as_before(repo, first.id, "old", ["create", content.model_dump(mode="json")])
+    # A retry finds its create through the create's receipt, which holds the same digest.
+    repo.creates[scoped(OWNER, "old")] = repo.receipts[first.id, scoped(OWNER, "old")]
     assert await service.create(OWNER, content, "old") == first
     changed = content.model_copy(update={"title": "Something else"})
     with pytest.raises(RetryKeyReusedError, match="different input"):
