@@ -570,6 +570,64 @@ async def test_a_missing_row_is_an_error_never_a_shorter_stream(
             _ = [stage async for stage in repo.stages("s")]
 
 
+async def chained_row(factory: async_sessionmaker[AsyncSession], sid: str) -> tuple[int, int]:
+    """A version stored as a patch at least two after its checkpoint, and the row before it."""
+    async with factory() as db:
+        rows = list(await db.scalars(select(Snapshot).where(Snapshot.sid == sid)))
+    found = [(row.version, row.version - 1) for row in rows if row.version - row.base >= 2]
+    assert found, "the written session has no chain of two patches"
+    return max(found)
+
+
+async def shared_chain_row(factory: async_sessionmaker[AsyncSession], sid: str) -> tuple[int, int]:
+    """A shared revision's version stored as a patch two or more after its checkpoint, and the
+    row inside that chain before it; that row is before the latest version's own chain, so only
+    reading the revision's content can meet it."""
+    async with factory() as db:
+        rows = {
+            row.version: row
+            for row in await db.scalars(select(Snapshot).where(Snapshot.sid == sid))
+        }
+        shared = [
+            row.version
+            for row in await db.scalars(select(RevisionRow).where(RevisionRow.sid == sid))
+            if row.data.get("content") is None
+        ]
+    latest = rows[max(rows)]
+    found = [
+        (v, v - 1) for v in shared if v in rows and v - rows[v].base >= 2 and v - 1 < latest.base
+    ]
+    assert found, "no shared revision two patches past a checkpoint, before the latest's chain"
+    return found[0]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("chain", ["its own chain", "a shared revision's chain"])
+async def test_a_row_lost_inside_a_chain_is_refused_on_every_read(
+    db_sessions: async_sessionmaker[AsyncSession], chain: str
+) -> None:
+    """A version rebuilt over a gap is an error, never a document missing a write (N2).
+
+    The row before a version, inside the checkpoint chain that version replays, is deleted:
+    either the version's own chain, or the chain of a version whose content a later shared
+    revision reads. Reading it alone and streaming every version both refuse with a stated
+    error, never a bare lookup failure and never a rebuild that skips the row.
+    """
+    repo = SqlSessions(db_sessions)
+    versions = await written(repo, "s")
+    if chain == "its own chain":
+        read, lost = await chained_row(db_sessions, "s")
+    else:
+        _, lost = await shared_chain_row(db_sessions, "s")
+        read = versions[-1].version
+    async with transaction(db_sessions) as db:
+        await db.execute(delete(Snapshot).where(Snapshot.sid == "s", Snapshot.version == lost))
+    with pytest.raises(RuntimeError, match="missing"):
+        await repo.at_version("s", read)
+    with pytest.raises(RuntimeError, match="missing"):
+        _ = [stored async for stored in repo.versions("s")]
+
+
 @pytest.mark.integration
 async def test_a_revision_whose_version_is_lost_is_an_error(
     db_sessions: async_sessionmaker[AsyncSession],
