@@ -86,10 +86,28 @@ def test_a_request_without_a_query_is_logged_unchanged() -> None:
     )
 
 
-def test_a_line_of_an_unknown_shape_is_withheld_whole() -> None:
-    record = logging.LogRecord(ACCESS_LOGGER, logging.INFO, "", 0, "%s %s", ("GET", SEARCH), None)
+@pytest.mark.parametrize(
+    ("msg", "args"),
+    [
+        ("%s %s %s", ("GET", SEARCH, f"Bearer {TOKEN[OWNER.id]}")),
+        ('%s - "%s %s HTTP/%s" %d', ("192.0.2.1:4000", "GET", 7, "1.1", 200)),
+        # Five fields with a text third, in another format: the path could be anywhere.
+        ('%s %s %s "%s" %s', ("GET", "1.1", "x", SEARCH, f"Bearer {TOKEN[OWNER.id]}")),
+    ],
+    ids=["three-fields", "path-not-text", "other-format"],
+)
+def test_a_line_of_an_unknown_shape_is_withheld_whole(msg: str, args: tuple[object, ...]) -> None:
+    """Withheld whole, and still written: the server's own formatter renders it.
+
+    The tripwire for an upgrade: the withheld line uses the five fields uvicorn's access
+    formatter unpacks, so a formatter that changes that shape fails here.
+    """
+    record = logging.LogRecord(ACCESS_LOGGER, logging.INFO, "", 0, msg, args, None)
     assert OmitQuery().filter(record)
-    assert record.getMessage() == WITHHELD
+    line = AccessFormatter(fmt=FORMAT, use_colors=False).format(record)
+    assert WITHHELD in line
+    for part in ("/api", "audio-guide", "private-marker", "kind", TOKEN[OWNER.id], "Bearer"):
+        assert part not in line
 
 
 def test_building_the_app_twice_installs_the_filter_once() -> None:

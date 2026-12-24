@@ -74,7 +74,9 @@ VIEW_WRITE = WRITE | _VIEW
 class ItemSearch(ItemQuery):
     """The item filters plus the page, as one set of query parameters (no others accepted)."""
 
-    cursor: int = Field(default=0, ge=0, description="Resume after this point (0: from the start).")
+    cursor: int = Field(
+        default=0, ge=0, le=MAX_CURSOR, description="Resume after this point (0: from the start)."
+    )
     limit: int = Field(default=50, ge=1, le=MAX_PAGE)
 
 
@@ -92,7 +94,7 @@ def build_router(gateway: Gateway) -> APIRouter:  # ruff: ignore[complex-structu
             handle = super().get_route_handler()
 
             async def authenticated(request: Request) -> Response:
-                gateway.actor(request.headers.get("authorization"))
+                gateway.actor(request.headers.getlist("authorization"))
                 return await handle(request)
 
             return authenticated
@@ -100,8 +102,10 @@ def build_router(gateway: Gateway) -> APIRouter:  # ruff: ignore[complex-structu
     router = APIRouter(prefix=PREFIX, route_class=AuthenticatedRoute)
 
     def caller(credentials: HTTPAuthorizationCredentials | None) -> Actor:
-        header = f"{credentials.scheme} {credentials.credentials}" if credentials else None
-        return gateway.actor(header)
+        # Only one header reaches here: the route refused a request with more.
+        return gateway.actor(
+            [f"{credentials.scheme} {credentials.credentials}"] if credentials else []
+        )
 
     @router.get("", responses=READ)
     async def list_sessions(bearer: Bearer, cursor: Cursor = 0, limit: Limit = 50) -> Page:

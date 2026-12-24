@@ -1,0 +1,44 @@
+{
+  "description": "Sign-off digest test vectors. A digest is the SHA-256 of the UTF-8 bytes of the input's canonical JSON, the JSON Canonicalization Scheme (RFC 8785): object keys sorted by UTF-16 code units, no whitespace, strings as JSON.stringify writes them, and numbers as ECMAScript's Number::toString writes them. A second client parses each input and must produce exactly the canonical text and the digest.",
+  "vectors": [
+    {
+      "name": "basic",
+      "input": {
+        "b": [
+          1,
+          "é"
+        ],
+        "a": {
+          "z": null,
+          "y": "🎧"
+        }
+      },
+      "canonical": "{\"a\":{\"y\":\"🎧\",\"z\":null},\"b\":[1,\"é\"]}",
+      "digest": "sha256:287addffff333852a89ed85ac532c88ed94708a69174f52dee69fac61596b46d"
+    },
+    {
+      "name": "extended",
+      "input": {
+        "€": 1,
+        "🎧": [
+          1.0,
+          0.5,
+          1e+21,
+          1e+20,
+          1e-07,
+          1e-06,
+          -0.0,
+          123456789.125,
+          5e-324,
+          -2.5
+        ],
+        "ｚ": {
+          "big": 9007199254740991,
+          "text": "tab\t \"q\" \\ \u001f é"
+        }
+      },
+      "canonical": "{\"€\":1,\"🎧\":[1,0.5,1e+21,100000000000000000000,1e-7,0.000001,0,123456789.125,5e-324,-2.5],\"ｚ\":{\"big\":9007199254740991,\"text\":\"tab\\t \\\"q\\\" \\\\ \\u001f é\"}}",
+      "digest": "sha256:7edff5f3851db6bb0169c762f6092c3b73a7517883cd88ca84e713f4e48a3203"
+    }
+  ]
+}

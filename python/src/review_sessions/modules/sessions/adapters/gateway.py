@@ -369,7 +369,7 @@ class Gateway:
         self.reviews = reviews
         self.tokens = tokens
 
-    def actor(self, authorization: str | None) -> Actor:
+    def actor(self, authorization: list[str]) -> Actor:
         with problems():
             return self.tokens.actor(authorization)
 

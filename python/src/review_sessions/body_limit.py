@@ -12,6 +12,9 @@ is read (unless ``Transfer-Encoding`` is also sent, when the length means nothin
 is also counted as the app reads it, and the moment it passes the bound the app sees the client
 gone and the caller gets the refusal instead of whatever the app would have sent. A refusal
 names the bound and the next step: a problem body on REST, a JSON-RPC error on MCP.
+
+A request with more than one ``Authorization`` header is refused here, unread, on every path
+(the rule is one header, not one identity), and so is one whose headers cannot be read.
 """
 
 import hmac
@@ -19,7 +22,7 @@ import json
 from collections.abc import Awaitable, Callable, Iterable, MutableMapping
 from typing import Final
 
-from review_sessions.problem import RECOVERY, ProblemBody
+from review_sessions.problem import RECOVERY, ProblemBody, several_authorizations
 
 # The unit the sessions module measures a package in (its PACKAGE_UNIT; a test holds them equal).
 PACKAGE_UNIT: Final = "bytes of compact UTF-8 JSON"
@@ -36,6 +39,7 @@ ENVELOPE_BYTES: Final = 1_000_000
 ANONYMOUS_BYTES: Final = 65_536
 JSON_RPC_INVALID_REQUEST: Final = -32600
 BEARER: Final = "bearer"
+UNREADABLE: Final = "The request's headers could not be read, so the request has no actor."
 
 
 def too_large_detail(limit: int, package_bytes: int) -> str:
@@ -68,7 +72,13 @@ class BodyLimit:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        trusted = self._authenticated(scope)
+        pairs = _pairs(scope)
+        sent = _headers(pairs, b"authorization") if pairs is not None else []
+        if pairs is None or len(sent) > 1:  # none is chosen, and nothing is read
+            detail = UNREADABLE if pairs is None else several_authorizations(len(sent))
+            await self._refuse(scope, send, UNAUTHORIZED, detail, RECOVERY[UNAUTHORIZED])
+            return
+        trusted = self._authenticated(sent)
         allowed = self.limit if trusted else ANONYMOUS_BYTES
 
         async def refuse() -> None:
@@ -80,7 +90,7 @@ class BodyLimit:
                     scope, send, UNAUTHORIZED, anonymous_detail(), RECOVERY[UNAUTHORIZED]
                 )
 
-        declared = _content_length(scope)
+        declared = _content_length(pairs)
         if declared is not None and declared > allowed:
             await refuse()
             return
@@ -88,9 +98,9 @@ class BodyLimit:
         await self.app(scope, stream.receive, stream.send)
         await stream.finish()
 
-    def _authenticated(self, scope: Scope) -> bool:
-        """Whether the request carries one of this server's bearer tokens (constant time)."""
-        value = _header(scope, b"authorization")
+    def _authenticated(self, sent: list[bytes]) -> bool:
+        """Whether the one ``Authorization`` value sent is this server's token (constant time)."""
+        value = sent[0] if len(sent) == 1 else None
         scheme, _, token = (value or b"").decode("latin-1").strip().partition(" ")
         if scheme.lower() != BEARER or not token.strip():
             return False
@@ -156,22 +166,41 @@ class _Stream:
             await self._refuse()
 
 
-def _header(scope: Scope, name: bytes) -> bytes | None:
-    headers = scope.get("headers")
-    if not isinstance(headers, list):
+type Headers = list[tuple[bytes, bytes]]
+
+
+def _pairs(scope: Scope) -> Headers | None:
+    """Every header pair the scope carries, names lowercased, whatever sequence holds them.
+
+    ``None`` when they cannot be read (not a list or tuple of byte pairs): such a request is
+    refused, never taken to carry no ``Authorization`` header.
+    """
+    headers = scope.get("headers", ())
+    if not isinstance(headers, (list, tuple)):
         return None
+    pairs: Headers = []
     for pair in headers:
         match pair:
-            case (bytes() as key, bytes() as value) if key.lower() == name:
-                return value
+            case (bytes() as key, bytes() as value):
+                pairs.append((key.lower(), value))
             case _:
-                pass
-    return None
+                return None
+    return pairs
 
 
-def _content_length(scope: Scope) -> int | None:
+def _headers(pairs: Headers, name: bytes) -> list[bytes]:
+    """Every value of the header ``name``."""
+    return [value for key, value in pairs if key == name]
+
+
+def _header(pairs: Headers, name: bytes) -> bytes | None:
+    found = _headers(pairs, name)
+    return found[0] if found else None
+
+
+def _content_length(pairs: Headers) -> int | None:
     """The declared length, or None when it is absent, malformed or overridden by chunking."""
-    if _header(scope, b"transfer-encoding") is not None:
+    if _header(pairs, b"transfer-encoding") is not None:
         return None
-    value = _header(scope, b"content-length")
+    value = _header(pairs, b"content-length")
     return int(value) if value is not None and value.isdigit() else None

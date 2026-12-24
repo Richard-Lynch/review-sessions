@@ -10,6 +10,7 @@ import json
 import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 from pydantic import JsonValue, ValidationError
@@ -636,6 +637,25 @@ def test_the_extended_digest_vector() -> None:
     assert sha256(CANONICAL_VECTOR) == node
 
 
+# Published for other clients: docs/examples/digest-vectors.json, parsed as any client parses it.
+VECTORS = Path(__file__).parents[4] / "docs" / "examples" / "digest-vectors.json"
+
+
+def test_the_published_digest_vectors_are_the_ones_this_server_computes() -> None:
+    """Each published input gives exactly its canonical text and digest here, and they are the
+    vectors above, so the file a second client runs cannot drift from the server."""
+    published = json.loads(VECTORS.read_text(encoding="utf-8"))
+    vectors = {v["name"]: v for v in published["vectors"]}
+    assert set(vectors) == {"basic", "extended"}
+    for vector in vectors.values():
+        assert canonical(vector["input"]) == vector["canonical"]
+        assert sha256(vector["input"]) == vector["digest"]
+    assert canonical(vectors["extended"]["input"]) == canonical(CANONICAL_VECTOR)
+    assert vectors["basic"]["digest"] == (
+        "sha256:287addffff333852a89ed85ac532c88ed94708a69174f52dee69fac61596b46d"
+    )
+
+
 @pytest.mark.parametrize("value", [2**53, -(2**53), float("nan"), float("inf"), {1: "x"}])
 def test_what_no_client_can_reproduce_is_refused(value: object) -> None:
     with pytest.raises(InvalidError):
@@ -716,19 +736,21 @@ async def test_offline_html_is_inert_and_agrees_with_json(flow: Flow) -> None:
 def test_token_lookup_ignores_everything_but_the_bearer_token() -> None:
     secret = TOKEN[OWNER.id]
     tokens = TokenActors({secret: OWNER})
-    assert tokens.actor(authorization(secret)) == OWNER
-    assert tokens.actor(authorization(f" {secret} ", scheme=SCHEME.lower())) == OWNER
+    assert tokens.actor([authorization(secret)]) == OWNER
+    assert tokens.actor([authorization(f" {secret} ", scheme=SCHEME.lower())]) == OWNER
     wrong_scheme = authorization("abc", scheme="Basic")
-    for bad in (None, "", wrong_scheme, SCHEME, authorization("nope"), secret):
+    for bad in ("", wrong_scheme, SCHEME, authorization("nope"), secret):
         with pytest.raises(UnauthenticatedError):
-            tokens.actor(bad)
+            tokens.actor([bad])
+    with pytest.raises(UnauthenticatedError):
+        tokens.actor([])
     with pytest.raises(ValueError, match="required"):  # startup configuration, not a request
         TokenActors({})
 
 
 def test_the_gateway_needs_both_ports_and_tokens(service: Service) -> None:
     gateway = Gateway(service, ReviewService(service), TokenActors({TOKEN[OWNER.id]: OWNER}))
-    assert gateway.actor(authorization(TOKEN[OWNER.id])) == OWNER
+    assert gateway.actor([authorization(TOKEN[OWNER.id])]) == OWNER
 
 
 @pytest.mark.anyio
@@ -1623,3 +1645,11 @@ async def test_a_human_owners_choice_is_recorded_and_counts_in_impacts(flow: Flo
     stream = Feedback.model_validate(flow.session.feedback).events
     choices = [e for e in stream if e.choice]
     assert [(e.actor.id, e.choice) for e in choices] == [(OWNER.id, "accept")]
+
+
+def test_more_than_one_authorization_header_has_no_actor_even_with_one_token() -> None:
+    secret = TOKEN[OWNER.id]
+    tokens = TokenActors({secret: OWNER, TOKEN[REVIEWER.id]: REVIEWER})
+    for values in ([secret, secret], [secret, TOKEN[REVIEWER.id]]):
+        with pytest.raises(UnauthenticatedError, match="2 Authorization headers"):
+            tokens.actor([authorization(value) for value in values])

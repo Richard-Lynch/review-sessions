@@ -157,6 +157,11 @@ class SchemaRefusals(Middleware):
         raise failure  # after the except block: no chain back to the value sent
 
 
+def several_authorizations(count: int) -> str:
+    """The 401 detail for a request with more than one Authorization header: none is chosen."""
+    return f"{count} Authorization headers were sent, so the request has no actor."
+
+
 # A working example body for each documented refusal (OpenAPI only).
 EXAMPLE_DETAIL = {
     400: "There was an error parsing the body",

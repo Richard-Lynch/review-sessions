@@ -910,6 +910,19 @@ async def test_only_the_token_names_the_caller_over_mcp(
 
 
 @pytest.mark.anyio
+async def test_every_paged_tool_publishes_the_cursor_bound(connect: Connect) -> None:
+    async with connect(OWNER) as ada:
+        tools = await ada.list_tools()
+    bounds = {
+        t.name: t.input_schema["properties"]["cursor"].get("maximum")
+        for t in tools
+        if "cursor" in t.input_schema.get("properties", {})
+    }
+    assert len(bounds) >= 4, bounds
+    assert bounds == dict.fromkeys(bounds, MAX_CURSOR)
+
+
+@pytest.mark.anyio
 async def test_the_list_cursor_bound_is_published_and_named_over_mcp(connect: Connect) -> None:
     async with connect(OWNER) as ada:
         tools = {t.name: t for t in await ada.list_tools()}

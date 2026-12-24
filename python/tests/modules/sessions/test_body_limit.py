@@ -7,9 +7,12 @@ a body just over the request bound is refused before the app reads it, with the 
 """
 
 import json
+from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
+from structlog.testing import capture_logs
 
 from review_sessions import body_limit, main
 from review_sessions.body_limit import (
@@ -26,9 +29,9 @@ from review_sessions.body_limit import (
 from review_sessions.main import MCP_PATH
 from review_sessions.modules.sessions.application import service
 from review_sessions.modules.sessions.application.service import MAX_PACKAGE_BYTES
-from review_sessions.problem import EXAMPLE_DETAIL, RECOVERY
+from review_sessions.problem import EXAMPLE_DETAIL, RECOVERY, several_authorizations
 from tests.conftest import authorization
-from tests.modules.sessions.conftest import OWNER, TOKEN, guide
+from tests.modules.sessions.conftest import OWNER, REVIEWER, TOKEN, guide
 
 API = "/api/sessions/v1"
 ADA = {"Authorization": authorization(TOKEN[OWNER.id])}
@@ -289,3 +292,162 @@ async def test_the_middlewares_401_carries_the_challenge_a_routes_401_does(
     headers = {bytes(k).decode(): bytes(v).decode() for k, v in raw}
     assert headers["www-authenticate"] == route.headers["www-authenticate"] == "Bearer"
     assert set(answer(sent)[1]) == set(route.json())
+
+
+# One request, two Authorization headers: the rule is one header, not one identity.
+ADA_VALUE = authorization(TOKEN[OWNER.id]).encode()
+CLEO_VALUE = authorization(TOKEN[REVIEWER.id]).encode()
+TWO_HEADERS = {
+    "two-actors": [(b"authorization", ADA_VALUE), (b"authorization", CLEO_VALUE)],
+    "second-empty": [(b"authorization", ADA_VALUE), (b"authorization", b"")],
+    "same-token": [(b"authorization", ADA_VALUE), (b"authorization", ADA_VALUE)],
+    "name-case": [(b"authorization", ADA_VALUE), (b"Authorization", ADA_VALUE)],
+}
+REFUSAL = several_authorizations(2)
+
+
+async def limited_call(path: str, headers: object) -> tuple[Recorder, list[Message], list[Message]]:
+    """One request through the limit with ``headers`` as the scope holds them."""
+    app = Recorder()
+    tokens = [TOKEN[OWNER.id], TOKEN[REVIEWER.id]]
+    limited = BodyLimit(app, package_bytes=SMALL, mcp_path=MCP_PATH, tokens=tokens)
+    reads: list[Message] = []
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        reads.append({})
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope: Scope = {"type": "http", "path": path, "headers": headers}
+    await limited(scope, receive, send)
+    return app, reads, sent
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("container", [list, tuple])
+@pytest.mark.parametrize("path", ["/api/x", "/healthz", MCP_PATH], ids=["rest", "public", "mcp"])
+@pytest.mark.parametrize("headers", TWO_HEADERS.values(), ids=TWO_HEADERS.keys())
+async def test_two_authorization_headers_are_refused_before_the_body_is_read(
+    path: str,
+    headers: list[tuple[bytes, bytes]],
+    container: Callable[[list[tuple[bytes, bytes]]], object],
+) -> None:
+    """Whatever sequence the scope holds its headers in (ASGI allows any)."""
+    app, reads, sent = await limited_call(path, container([*headers, (b"content-length", b"2")]))
+    assert not reads  # refused unread
+    assert app.body is None  # and the app never ran
+    status, body = answer(sent)
+    assert status == 401
+    raw = sent[0]["headers"]
+    assert isinstance(raw, list)
+    assert (b"www-authenticate", b"Bearer") in raw
+    if path == MCP_PATH:
+        error = body["error"]
+        assert isinstance(error, dict)
+        assert error["message"] == f"{REFUSAL} Next: {RECOVERY[401]}"
+    else:
+        assert body == {"detail": REFUSAL, "recovery": RECOVERY[401]}
+
+
+def mcp_raw(client: TestClient, tool: str, headers: list[tuple[str, str]]) -> Response:
+    raw = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": tool,
+            "arguments": {"retry_key": "two-headers", "content": guide_data()},
+        },
+    }
+    accept = [
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+    ]
+    return client.post(MCP_PATH, content=json.dumps(raw).encode(), headers=[*headers, *accept])
+
+
+def guide_data() -> dict[str, object]:
+    return guide().model_dump(mode="json")
+
+
+async def passthrough(self: BodyLimit, scope: Scope, receive: Receive, send: Send) -> None:
+    await self.app(scope, receive, send)
+
+
+@pytest.mark.parametrize("layer", ["body-limit", "adapters"])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [TOKEN[OWNER.id], TOKEN[REVIEWER.id]],
+        [TOKEN[OWNER.id], TOKEN[OWNER.id]],
+    ],
+    ids=["two-actors", "same-token"],
+)
+def test_two_tokens_get_the_same_refusal_on_rest_and_mcp(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    layer: str,
+    values: list[str],
+) -> None:
+    """The outermost layer refuses; without it, each adapter refuses the same way on its own."""
+    if layer == "adapters":
+        monkeypatch.setattr(BodyLimit, "__call__", passthrough)
+    headers = [("authorization", authorization(value)) for value in values]
+    create = {"content": guide_data(), "retry_key": "two-headers"}
+    with capture_logs() as logged:
+        rest = client.post(API, json=create, headers=headers)
+        mcp = mcp_raw(client, "sessions_create_session", headers)
+    assert rest.status_code == 401
+    assert rest.json() == {"detail": REFUSAL, "recovery": RECOVERY[401]}
+    assert rest.headers["www-authenticate"] == "Bearer"
+    expected = f"{REFUSAL} Next: {RECOVERY[401]}"
+    if layer == "body-limit":
+        assert mcp.status_code == 401
+        assert mcp.json()["error"]["message"] == expected
+    else:  # the tool error, as every MCP refusal is
+        result = mcp.json()["result"]
+        assert result["isError"] is True
+        assert result["content"][0]["text"] == expected
+    # Nothing was written, and neither token reached a log line.
+    assert client.get(API, headers=ADA).json()["sessions"] == []
+    logs = caplog.text + json.dumps(logged, default=str)
+    assert all(value not in logs for value in values)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("path", ["/healthz", MCP_PATH], ids=["public", "mcp"])
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {b"authorization": ADA_VALUE},  # a mapping, not a sequence of pairs
+        [(b"authorization", ADA_VALUE), ("authorization", "Bearer x")],  # a pair not of bytes
+    ],
+    ids=["mapping", "text-pair"],
+)
+async def test_headers_that_cannot_be_read_are_refused_unread(path: str, headers: object) -> None:
+    """Never taken to carry no Authorization header: refused before anything is read."""
+    app, reads, sent = await limited_call(path, headers)
+    assert not reads
+    assert app.body is None
+    status, _ = answer(sent)
+    assert status == 401
+
+
+def test_one_header_with_two_tokens_joined_is_the_ordinary_401(client: TestClient) -> None:
+    """Two valid tokens in one header are no token: the usual refusal, and nothing written."""
+    joined = [
+        ("authorization", f"{authorization(TOKEN[OWNER.id])}, {authorization(TOKEN[REVIEWER.id])}")
+    ]
+    rest = client.post(API, json={"content": guide_data(), "retry_key": "joined"}, headers=joined)
+    assert rest.status_code == 401
+    assert rest.json() == {"detail": EXAMPLE_DETAIL[401], "recovery": RECOVERY[401]}
+    mcp = mcp_raw(client, "sessions_create_session", joined)
+    assert mcp.json()["result"]["isError"] is True
+    assert (
+        mcp.json()["result"]["content"][0]["text"] == f"{EXAMPLE_DETAIL[401]} Next: {RECOVERY[401]}"
+    )
+    assert client.get(API, headers=ADA).json()["sessions"] == []
