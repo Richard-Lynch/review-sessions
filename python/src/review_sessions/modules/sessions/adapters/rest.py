@@ -74,7 +74,9 @@ VIEW_WRITE = WRITE | _VIEW
 class ItemSearch(ItemQuery):
     """The item filters plus the page, as one set of query parameters (no others accepted)."""
 
-    cursor: int = Field(default=0, ge=0, description="Resume after this point (0: from the start).")
+    cursor: int = Field(
+        default=0, ge=0, le=MAX_CURSOR, description="Resume after this point (0: from the start)."
+    )
     limit: int = Field(default=50, ge=1, le=MAX_PAGE)
 
 

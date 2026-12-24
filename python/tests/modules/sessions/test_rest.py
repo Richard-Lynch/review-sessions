@@ -1409,6 +1409,20 @@ def test_the_published_cursor_bound_is_the_one_the_service_accepts(http: Http) -
     assert f"{MAX_CURSOR}" in refused.json()["detail"]
 
 
+def test_every_paged_route_publishes_the_cursor_bound(http: Http) -> None:
+    """Every REST route that takes a cursor publishes the one bound the service accepts."""
+    paths = http.client.get("/openapi.json").json()["paths"]
+    bounds = {
+        f"{method.upper()} {path}": param["schema"].get("maximum")
+        for path, operations in paths.items()
+        for method, operation in operations.items()
+        for param in operation.get("parameters", [])
+        if param["name"] == "cursor"
+    }
+    assert len(bounds) >= 4, bounds
+    assert bounds == dict.fromkeys(bounds, MAX_CURSOR)
+
+
 def test_the_module_docstring_points_at_the_documented_status_sets() -> None:
     """It names the sets rather than copying them, so it cannot list fewer than a route does."""
     doc = rest_module.__doc__ or ""
