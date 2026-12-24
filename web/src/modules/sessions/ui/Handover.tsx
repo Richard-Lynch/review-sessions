@@ -19,6 +19,18 @@ interface Kept {
   text: string;
 }
 
+/** An exception's typed text, as it is kept in view. */
+function describe(d: Draft): string {
+  return [
+    d.reason && `Why it is acceptable now: ${d.reason}`,
+    d.scope && `Scope: ${d.scope}`,
+    d.date && `Due by: ${d.date}`,
+    d.owner && `Owner: ${d.owner}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 const emptyDraft: Draft = { owner: '', reason: '', date: '', scope: '' };
 const typedText = (d: Draft) => Boolean(d.reason.trim() || d.scope.trim() || d.date);
 
@@ -77,14 +89,7 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
         .map(([item_id, d]) => ({
           revision,
           item_id,
-          text: [
-            d.reason && `Why it is acceptable now: ${d.reason}`,
-            d.scope && `Scope: ${d.scope}`,
-            d.date && `Due by: ${d.date}`,
-            d.owner && `Owner: ${d.owner}`,
-          ]
-            .filter(Boolean)
-            .join('\n'),
+          text: describe(d),
         }));
       if (kept.length) hand?.(kept);
     },
@@ -220,6 +225,12 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
     : blockers.length;
   // Sign waits for readiness: without it, what blocks signing is not known.
   const ready = readiness !== undefined && uncovered === 0 && complete;
+  // Typed exception text whose form is not shown (readiness failed, or the item no longer blocks
+  // signing and has nothing to replace): kept in view, read-only, and never sent.
+  const hidden =
+    failed || readiness
+      ? [...excepted].filter(([item_id, d]) => typedText(d) && !drafted.has(item_id))
+      : [];
   const setDraft = (id: string, patch: Partial<Draft>) => {
     setExcepted((all) => {
       const current = all.get(id);
@@ -360,6 +371,25 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
           {session.feedback.blockers.length > 0 && ' Showing the session’s blockers.'}
         </p>
       )}
+      {hidden.map(([item_id, d]) => (
+        <KeptText
+          key={item_id}
+          label={`Exception for ${item_id}`}
+          text={describe(d)}
+          reason={
+            readiness
+              ? `${item_id} no longer blocks signing, so this exception is not sent. ${NOT_SENT}`
+              : `Readiness could not be loaded, so this exception's form is hidden and it is not sent. ${NOT_SENT}`
+          }
+          dismiss={() => {
+            setExcepted((all) => {
+              const rest = new Map(all);
+              rest.delete(item_id);
+              return rest;
+            });
+          }}
+        />
+      ))}
       {readiness && (
         <p>
           Open {String(readiness.counts.open)} · deferred {String(readiness.counts.deferred)} ·
@@ -537,7 +567,12 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                       [session.revision, exceptions],
                       async (w) => {
                         ws.update(await api.sign(session.id, w, session.revision, exceptions));
-                        setExcepted(new Map());
+                        // Only what was sent is cleared: a draft whose form is hidden stays.
+                        setExcepted((all) => {
+                          const rest = new Map(all);
+                          for (const [item_id] of drafts) rest.delete(item_id);
+                          return rest;
+                        });
                         setApproved([]);
                       },
                       `Signed revision ${String(session.revision)}`,

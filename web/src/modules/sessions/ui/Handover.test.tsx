@@ -576,6 +576,12 @@ function earlierExceptions(exceptions: Readiness['exceptions']) {
   return api;
 }
 
+const owningSigner = () => {
+  const session = museumRound2();
+  session.members = { editor: 'reviewer', cleo: 'owner' };
+  return session;
+};
+
 const exception = (owner: string, approver: string, reason: string) => ({
   item_id: 'Q1',
   owner,
@@ -629,4 +635,48 @@ test('writing a replacement keeps its toggle where it was, beside the exception 
   expect(
     screen.getByText(/covered by the exceptions you approved or are writing/),
   ).toBeInTheDocument();
+});
+
+test('a replacement whose form goes when the owner returns stays in view, and signing does not clear it', async () => {
+  const api = earlierExceptions([exception('ada', 'dev', 'Theirs')]);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  await user().click(
+    within(earlier).getByRole('checkbox', { name: 'Write a replacement exception for Q1' }),
+  );
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Typed replacement');
+  // Elsewhere, ada is added back: the earlier exception can be approved again, so the
+  // replacement's form goes on the next reload.
+  const stored = await api.read('G1');
+  stored.members = { editor: 'reviewer', cleo: 'owner', ada: 'reviewer' };
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  const kept = await screen.findByRole('region', { name: 'Not sent: Exception for Q1' });
+  expect(within(kept).getByRole('textbox')).toHaveValue(
+    'Why it is acceptable now: Typed replacement\nOwner: editor',
+  );
+  expect(screen.queryByRole('group', { name: 'Exception for Q1' })).toBeNull();
+  await user().click(screen.getByRole('checkbox', { name: /owned by ada/ }));
+  await user().click(screen.getByRole('button', { name: 'Sign revision 2' }));
+  await screen.findByText('Signed revision 2');
+  // Only what was sent is cleared: the hidden draft is still in view.
+  expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
+    { item_id: 'Q1', owner: 'ada', reason: 'Theirs', date: '2026-03-01', scope: 'Q1' },
+  ]);
+  expect(screen.getByRole('region', { name: 'Not sent: Exception for Q1' })).toBeInTheDocument();
+});
+
+test('an exception typed before readiness fails to reload stays in view, not sent', async () => {
+  const session = owningSigner();
+  const api = fakeSessionsApi(session);
+  render(<Harness api={api} initial={session} View={Handover} />);
+  await user().click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Typed reason');
+  api.failNext(new Error('offline'), 'readiness');
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  const kept = await screen.findByRole('region', { name: 'Not sent: Exception for Q1' });
+  expect(within(kept).getByText(/Readiness could not be loaded/)).toBeInTheDocument();
+  expect(within(kept).getByRole('textbox')).toHaveValue(
+    'Why it is acceptable now: Typed reason\nOwner: editor',
+  );
 });
