@@ -15,7 +15,8 @@ say where in an object a member goes, so the generator is careful where that mat
   ``N`` and adds ``A'`` whole, where a smaller patch would add ``N``. Commands with a list of
   records add at the end, so only a free-form list (``custom``, set by ``patch_item``) takes
   that shape, and it costs the edited element's patch plus the added one, never the list;
-- a list whose values repeat pays for pairing them first (``PAIR_COST`` per candidate pair,
+- a list whose values repeat pays for pairing them first (``PAIR_COST`` per candidate pair
+  beyond one per new element,
   against the budget below), and is replaced when that would pass the budget;
 - wherever the operations would encode larger than the replacement value, the value is replaced;
   they are built under that budget and abandoned as soon as they pass it;
@@ -32,32 +33,28 @@ Known limits (each with a test in ``test_history_patch.py``):
   a patch, twenty do not (the list, about 12 KB; 60 KB at 5,000); twenty in the middle of 5,000
   stay one. A kept patch of that kind counts its shifts toward the chain's checkpoint (A2.2).
 - Pairing a list with repeated values costs ``PAIR_COST`` per candidate pair in its changed
-  middle (between the common prefix and suffix): the sum, over the new elements there, of how
-  often each occurs among the old. Past the list's encoded bytes the list is stored whole, so
+  middle (between the common prefix and suffix) beyond the first each new element is offered:
+  the sum, over the new elements there, of one less than how often each occurs among the old,
+  never below zero. A one-to-one match is free, so a list whose values are nearly all
+  distinct pays almost nothing. Past the list's encoded bytes the list is stored whole, so
   the line moves with the list's bytes, and so with its values' length and how often each
   repeats. For a list with repeats, any two edits further apart than the line, and most moves,
   are stored as the whole list: an edit near the start plus an append, on 5,000 elements drawn
   from 125 two-character values, stores the list (about 30 KB) where distinct values store two
   operations (about 110 bytes). Two edits ``span`` elements apart stay a patch up to a span of
-  250 in 1,000 elements drawn at random from 125 two-character strings (635 in 5,000), and 50
-  in 1,000 drawn from four short scalars (112 in 5,000); other lengths and counts fall
+  311 in 1,000 elements drawn at random from 125 two-character strings (692 in 5,000), and 52
+  in 1,000 drawn from four short scalars (114 in 5,000); other lengths and counts fall
   elsewhere. Lists that can repeat: labels, assignees, external, acceptance, proof, changes,
   files and anything under ``custom``. ``provided`` and ``cleared`` cannot (``presence_of``
   refuses a duplicate), nor can the link lists (evidence, children, blockers, related,
   depends_on). A list that passes the charge pays a further ``log2`` of its length in
   time: pairing is a binary search per candidate pair, so a list of long ids each written
   twice, which passes it easily, costs about ``2 * log2(n)`` steps per element.
-- One repeated value is enough: the charge counts every pair offered, one-to-one matches
-  included, so a single duplicate in an otherwise distinct list makes its middle cost about
-  ``PAIR_COST`` per element. The list is stored whole when ``PAIR_COST`` times the pairs
-  offered passes the bytes of replacing it, path and operation included: short elements in a
-  long list cross that line, and the same elements in a short list, where the operation's own
-  bytes count for more, do not. 1,000 numbers with one duplicate, the first and last changed,
-  store about 4.9 KB where distinct ones store two replaces of about 100 bytes; 40
-  three-character strings with one duplicate still store two replaces (320 against 325).
 - A changed list without repeats costs time and memory in proportion to its length: one step
   over 100,000 distinct numbers with the first and last changed takes about 0.6 seconds and
-  50 MB of allocations, against 0.3 seconds and 11 MB for 100,000 repeated ones.
+  50 MB of allocations, against 0.3 seconds and 11 MB for 100,000 repeated ones. With one of
+  the distinct numbers written twice the pairing runs, free for its one-to-one matches: about
+  10% slower and 56 MB (41 bytes per encoded byte against the distinct path's 37).
 
 The operation set is a stored format: rows hold patches made of ``add``, ``remove``,
 ``replace`` and ``move`` only, and migration 9b2b58cd468b carries its own frozen copy of this
@@ -172,7 +169,7 @@ def object_operations(
     return True
 
 
-PAIR_COST = 8  # what pairing a list with repeats charges per candidate pair, in budget bytes
+PAIR_COST = 8  # budget bytes per candidate pair beyond one per new element
 
 
 def common(keys: list[str], pool: dict[str, list[int]]) -> list[tuple[int, int]]:
@@ -181,7 +178,9 @@ def common(keys: list[str], pool: dict[str, list[int]]) -> list[tuple[int, int]]
     Hunt and Szymanski's method: each new element offers the old ones equal to it, latest
     first, and a longest run of increasing old indexes among the offers is the subsequence.
     For ``P`` pairs offered and ``L`` old elements it takes time ``O(P log L)`` (a binary search
-    per pair) and memory ``O(P)`` (a node per pair); the caller has paid for ``P`` first.
+    per pair) and memory ``O(P)`` (a node per pair). The caller has paid for every pair beyond
+    one per new element first, so ``P`` is at most what that charge bought plus the number of
+    new elements.
     """
     ends: list[int] = []  # ends[k]: the smallest old index ending a common run of k + 1
     tails: list[int] = []  # the node that run ends with
@@ -212,9 +211,9 @@ def matched(
     directly. When values repeat, equal elements that kept their order are paired first, by a
     longest common subsequence, so repeats that did not move stay in place; the rest of the
     equal ones pair in order, and move. That pairing first charges ``PAIR_COST`` per pair the
-    new elements are offered against the patch's budget, before any work that grows with
-    them: past the budget the caller replaces the list, so its work and memory stay a small
-    multiple of the list's encoded size.
+    new elements are offered beyond one each against the patch's budget, before any work that
+    grows with them: past the budget the caller replaces the list, so its work and memory stay
+    a small multiple of the list's encoded size.
 
     Returns the old index of each matched new index, then the unmatched old indexes and the
     unmatched new indexes, each in order.
@@ -225,7 +224,7 @@ def matched(
     keys = [encoded(value) for value in after]
     found: dict[int, int] = {}
     if len(pool) < len(before):  # some old value repeats
-        edits.charge(PAIR_COST * sum(len(pool.get(key, ())) for key in keys))
+        edits.charge(PAIR_COST * sum(max(0, len(pool.get(key, ())) - 1) for key in keys))
         found = dict(common(keys, pool))
     used = set(found.values())
     left = {

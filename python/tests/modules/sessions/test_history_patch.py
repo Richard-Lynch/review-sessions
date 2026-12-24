@@ -431,6 +431,12 @@ def offered(old: list[JsonValue], new: list[JsonValue]) -> int:
     return sum(counts[encoded(value)] for value in new)
 
 
+def charged(old: list[JsonValue], new: list[JsonValue]) -> int:
+    """The pairs the charge counts: those beyond one per new element (N1)."""
+    counts = Counter(encoded(value) for value in old)
+    return sum(max(0, counts[encoded(value)] - 1) for value in new)
+
+
 def budget(new: list[JsonValue]) -> int:
     """What replacing the list at ``/xs`` costs: every list edit's work and bytes stay under it."""
     return patch_bytes([{"op": "replace", "path": "/xs", "value": new}])
@@ -462,7 +468,8 @@ def test_a_list_with_repeats_is_patched_as_if_distinct_or_replaced_for_its_pairi
     """Pairing repeats is paid for first: within the budget it costs what distinct values do.
 
     Past it the list is replaced, and only then: its middle, between the common prefix and
-    suffix, offered more pairs than the replacement's bytes over ``PAIR_COST`` (Y1, Y4).
+    suffix, offered more pairs beyond one per element than the replacement's bytes over
+    ``PAIR_COST`` (Y1, Y4, N1).
     """
     distinct: list[JsonValue] = ids(1_000, 4, "u")
     repeated = repeating(1_000, values, 7)
@@ -475,7 +482,7 @@ def test_a_list_with_repeats_is_patched_as_if_distinct_or_replaced_for_its_pairi
         (n for n in range(shortest - start) if encoded(new[-1 - n]) != encoded(repeated[-1 - n])),
         shortest - start,
     )
-    middle = offered(repeated[start : len(repeated) - end], new[start : len(new) - end])
+    middle = charged(repeated[start : len(repeated) - end], new[start : len(new) - end])
     if replaced(patch):
         assert history.PAIR_COST * middle > budget(new)
     else:
@@ -539,7 +546,7 @@ def widest(xs: list[JsonValue]) -> int:
     while low < high:
         span = (low + high + 1) // 2
         new = edited_between(xs, span)
-        fits = history.PAIR_COST * offered(xs[10 : 10 + span], new[10 : 10 + span]) <= budget(new)
+        fits = history.PAIR_COST * charged(xs[10 : 10 + span], new[10 : 10 + span]) <= budget(new)
         low, high = (span, high) if fits else (low, span - 1)
     return low
 
@@ -547,10 +554,10 @@ def widest(xs: list[JsonValue]) -> int:
 CAPPED = [
     pytest.param(length, values, span, id=f"{length}-long-{label}")
     for length, label, values, span in (
-        (1_000, "125-values", [f"{n:02x}" for n in range(125)], 250),
-        (1_000, "4-values", [True, None, 0, "a"], 50),
-        (5_000, "125-values", [f"{n:02x}" for n in range(125)], 635),
-        (5_000, "4-values", [True, None, 0, "a"], 112),
+        (1_000, "125-values", [f"{n:02x}" for n in range(125)], 311),
+        (1_000, "4-values", [True, None, 0, "a"], 52),
+        (5_000, "125-values", [f"{n:02x}" for n in range(125)], 692),
+        (5_000, "4-values", [True, None, 0, "a"], 114),
     )
 ]
 
@@ -562,8 +569,9 @@ def test_a_list_with_repeats_is_patched_at_its_pairing_budget_and_replaced_past_
     """Two edited elements ``span`` apart: two replaces up to the budget, the list one past it.
 
     ``span`` is where the line falls (the module's "Known limits"), so a change to it is a
-    change to a stated limit: 250 and 50 elements of 1,000 drawn from 125 and four values,
-    635 and 112 of 5,000.
+    change to a stated limit: 311 and 52 elements of 1,000 drawn from 125 and four values,
+    692 and 114 of 5,000, once only the pairs beyond one per new element are charged (N1;
+    250, 50, 635 and 112 before it).
     """
     xs = repeating(length, values, 7)
     assert widest(xs) == span
@@ -630,34 +638,84 @@ def test_one_step_over_a_long_list_of_distinct_values_is_bounded_by_its_size() -
     assert peak <= DISTINCT_TRACED * size, f"{peak / size:.1f} bytes per encoded byte"
 
 
+DUPLICATE_TRACED = 53  # bytes per encoded byte of both documents: measured 41 at 100,000
+
+
+def test_one_step_over_a_long_list_with_one_duplicate_pairs_within_its_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """100,000 distinct numbers, one written twice, first and last changed (N1 at size).
+
+    The pairing that one duplicate turns on is free for one-to-one matches, so it runs: two
+    replaces, never more pairs than new elements, and memory linear in the documents, a little
+    above the distinct path's.
+    """
+    paired = Paired(monkeypatch)
+    old: list[JsonValue] = [*range(50_000), 49_999, *range(50_001, 100_000)]
+    new = [-1, *old[1:-1], -2]
+    size = len(encoded({"xs": old})) + len(encoded({"xs": new}))
+    tracemalloc.start()
+    try:
+        patch, _ = step({"xs": old}, {"xs": new})
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert patch is not None
+    assert [(op["op"], op["path"]) for op in patch] == [
+        ("replace", "/xs/0"),
+        ("replace", "/xs/99999"),
+    ]
+    assert 0 < paired.pairs <= len(new)
+    assert peak <= DUPLICATE_TRACED * size, f"{peak / size:.1f} bytes per encoded byte"
+
+
 @pytest.mark.parametrize("duplicate", [True, False])
-def test_one_duplicate_among_short_elements_makes_two_distant_edits_store_the_list(
+def test_one_duplicate_among_short_elements_keeps_two_distant_edits_a_patch(
     duplicate: bool,
 ) -> None:
-    """The charge counts every pair offered, one-to-one matches too (C3, a stated limit).
+    """Only the pairs beyond one per new element are charged (N1): a one-to-one match is free.
 
-    1,000 numbers, the first and last changed: with one value written twice the middle's
-    1,000 pairs cost 8,000 against the list's 4,935 bytes, so the list is stored whole;
-    without it, two replaces.
+    1,000 numbers, the first and last changed: with one value written twice the middle offers
+    1,000 pairs, of which two are beyond one per element (the duplicate's two copies each meet
+    both), so the list still takes two replaces, as it does without the duplicate.
     """
     old: list[JsonValue] = [*range(500), 499, *range(501, 1_000)] if duplicate else [*range(1_000)]
     new = [-1, *old[1:-1], -2]
     patch = roundtrip({"xs": old}, {"xs": new})
-    assert replaced(patch) == duplicate, patch[:2]
-    if not duplicate:
-        assert patch_bytes(patch) <= 120
+    assert [(op["op"], op["path"]) for op in patch] == [
+        ("replace", "/xs/0"),
+        ("replace", "/xs/999"),
+    ]
+    assert patch_bytes(patch) <= 120
 
 
-def test_one_duplicate_in_a_short_list_of_short_elements_still_pairs() -> None:
-    """The line is the charge against the replacement's bytes, not the elements' size (K2b).
+def test_without_the_charge_a_long_list_of_repeats_would_be_paired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The charge is what keeps pairing off the long repeated list (N1's mutation check).
 
-    40 three-character strings with one written twice, the first and last changed: 40 pairs
-    cost 320, under the 325 bytes replacing the list costs, so two replaces.
+    With ``PAIR_COST`` at 0, 2,000 elements each repeated about 50 times, first and last
+    changed, are paired; with the charge they are not (the bounded-step test above).
+    """
+    monkeypatch.setattr(history, "PAIR_COST", 0)
+    paired = Paired(monkeypatch)
+    old: list[JsonValue] = [n % 40 for n in range(2_000)]
+    step({"xs": old}, {"xs": [-1, *old[1:-1], -2]})
+    assert paired.pairs > 0
+
+
+def test_one_duplicate_is_charged_only_where_it_repeats() -> None:
+    """A single duplicate is charged for its own extra pairs, not for the whole list (N1).
+
+    40 three-character strings with one written twice, the first and last changed: the new
+    elements are offered 40 pairs, of which two are beyond one per element (the duplicate's two
+    copies each meet both), so the charge is 16 of the 325 bytes replacing the list costs.
     """
     old: list[JsonValue] = [f"{n:03d}" for n in range(40)]
     old[20] = "019"
     new = ["aaa", *old[1:-1], "zzz"]
-    assert history.PAIR_COST * offered(old, new) == 320
+    assert offered(old, new) == 40
+    assert history.PAIR_COST * charged(old, new) == 16
     assert budget(new) == 325
     patch = roundtrip({"xs": old}, {"xs": new})
     assert [(op["op"], op["path"]) for op in patch] == [("replace", "/xs/0"), ("replace", "/xs/39")]
@@ -713,8 +771,9 @@ def test_long_lists_of_repeats_rebuild_exactly_and_pay_for_their_pairing(
 ) -> None:
     """Seeded: 1,000 to 5,000 elements of few values, scattered edits (Y4).
 
-    Every patch rebuilds the new text; pairing never considers more pairs than the list's
-    budget pays for; and a patch is never larger than the list it edits.
+    Every patch rebuilds the new text; pairing never considers more pairs than one per new
+    element plus what the list's budget pays for at ``PAIR_COST`` each; and a patch is never
+    larger than the list it edits.
     """
     rng = random.Random(seed)  # ruff: ignore[suspicious-non-cryptographic-random-usage] a seeded, repeatable test workload
     windowed = seed % 2 == 0  # half the seeds edit inside 30 elements, which pairs (C4)
@@ -722,7 +781,8 @@ def test_long_lists_of_repeats_rebuild_exactly_and_pay_for_their_pairing(
     new = edited_window(rng, old, 30) if windowed else edited_repeats(rng, old)
     paired = Paired(monkeypatch)
     patch = roundtrip({"xs": old}, {"xs": new})
-    assert history.PAIR_COST * paired.pairs <= budget(new)
+    # A pair per new element may be free (N1); every pair beyond those is paid for.
+    assert history.PAIR_COST * max(0, paired.pairs - len(new)) <= budget(new)
     assert patch_bytes(patch) <= budget(new)
     if windowed:
         assert paired.pairs > 0
