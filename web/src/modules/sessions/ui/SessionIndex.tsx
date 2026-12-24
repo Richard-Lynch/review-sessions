@@ -39,6 +39,10 @@ export function SessionIndex({
   const [source, setSource] = useState('');
   useDraft(Boolean(title.trim() || question.trim() || source.trim()));
   // The forms as typed now, read when a create or an import returns.
+  // A form is read-only while its own request is in flight: the page moves to the new session when
+  // it succeeds, so text typed meanwhile would be lost. Read-only, not disabled, keeps focus.
+  const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const typed = useRef({ title, question, source });
   useEffect(() => {
     typed.current = { title, question, source };
@@ -153,6 +157,7 @@ export function SessionIndex({
           onSubmit={(e) => {
             e.preventDefault();
             let made: Session | undefined;
+            setCreating(true);
             const content: ContentInput = {
               title,
               cards: question.trim() ? [{ id: 'Q1', title: question, kind: 'question' }] : [],
@@ -168,6 +173,9 @@ export function SessionIndex({
                 },
                 'Draft created',
               )
+              .finally(() => {
+                setCreating(false);
+              })
               .then((ok) => {
                 if (!ok || !made) return;
                 setTitle((now) => (now === title ? '' : now));
@@ -182,6 +190,8 @@ export function SessionIndex({
             <input
               required
               value={title}
+              readOnly={creating}
+              aria-describedby={creating ? 'create-pending' : undefined}
               onChange={(e) => {
                 setTitle(e.target.value);
               }}
@@ -191,11 +201,18 @@ export function SessionIndex({
             First question (optional)
             <input
               value={question}
+              readOnly={creating}
+              aria-describedby={creating ? 'create-pending' : undefined}
               onChange={(e) => {
                 setQuestion(e.target.value);
               }}
             />
           </label>
+          {creating && (
+            <p className="muted" id="create-pending" role="status">
+              Creating the draft: these fields can&apos;t be changed until it is answered.
+            </p>
+          )}
           <button className="primary">Create draft</button>
         </form>
         <form
@@ -211,6 +228,7 @@ export function SessionIndex({
             }
             setInvalid('');
             let made: Session | undefined;
+            setImporting(true);
             void writer
               .write(
                 'import',
@@ -221,6 +239,9 @@ export function SessionIndex({
                 },
                 'Package imported',
               )
+              .finally(() => {
+                setImporting(false);
+              })
               .then((ok) => {
                 if (!ok || !made) return;
                 setSource((now) => (now === sent ? '' : now));
@@ -236,7 +257,12 @@ export function SessionIndex({
               required
               value={source}
               aria-invalid={invalid !== ''}
-              aria-describedby={invalid ? 'import-error' : undefined}
+              readOnly={importing}
+              aria-describedby={
+                [invalid && 'import-error', importing && 'import-pending']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               onChange={(e) => {
                 setSource(e.target.value);
               }}
@@ -245,6 +271,11 @@ export function SessionIndex({
           {invalid && (
             <p id="import-error" className="notice">
               {invalid}
+            </p>
+          )}
+          {importing && (
+            <p className="muted" id="import-pending" role="status">
+              Importing the package: it can&apos;t be changed until it is answered.
             </p>
           )}
           <button>Import package</button>

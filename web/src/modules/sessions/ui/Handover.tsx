@@ -93,6 +93,10 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
   // is its signer's own judgement, so each one waits for this reader's deliberate approval.
   // Each approval is bound to the revision and the exact terms shown (approvalKey).
   const [approved, setApproved] = useState<string[]>([]);
+  // While a signature is in flight, its exceptions are read-only: its success clears them, so text
+  // typed meanwhile would be lost. Read-only, not disabled, so focus and the tab order stay.
+  const [signing, setSigning] = useState(false);
+  const pending = signing ? 'sign-pending' : undefined;
   const published = session.revision > 0;
   const signed = session.feedback.signatures.filter((s) => s.revision === session.revision);
   const mine = signed.some((s) => s.actor.id === session.actor.id);
@@ -313,7 +317,10 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                       <select
                         required
                         value={draft.owner}
+                        aria-readonly={signing || undefined}
+                        aria-describedby={pending}
                         onChange={(e) => {
+                          if (signing) return;
                           setDraft(b.item_id, { owner: e.target.value });
                         }}
                       >
@@ -329,6 +336,8 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                       <textarea
                         required
                         value={draft.reason}
+                        readOnly={signing}
+                        aria-describedby={pending}
                         onChange={(e) => {
                           setDraft(b.item_id, { reason: e.target.value });
                         }}
@@ -340,6 +349,8 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                         type="date"
                         required
                         value={draft.date}
+                        readOnly={signing}
+                        aria-describedby={pending}
                         onChange={(e) => {
                           setDraft(b.item_id, { date: e.target.value });
                         }}
@@ -350,6 +361,8 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                       <input
                         required
                         value={draft.scope}
+                        readOnly={signing}
+                        aria-describedby={pending}
                         onChange={(e) => {
                           setDraft(b.item_id, { scope: e.target.value });
                         }}
@@ -417,6 +430,11 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                 Start a new revision
               </button>
             )}
+            {signing && (
+              <p className="muted" id="sign-pending" role="status">
+                Sending the signature: its exceptions can&apos;t be changed until it is answered.
+              </p>
+            )}
             {signs && !mine && !readiness && (
               <p className="muted" id="sign-wait">
                 Sign stays disabled until readiness loads: use Reload to try again.
@@ -448,19 +466,24 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                     .filter(Boolean)
                     .join(' ') || undefined
                 }
-                onClick={() =>
-                  void writer.write(
-                    'sign',
-                    session,
-                    [session.revision, exceptions],
-                    async (w) => {
-                      ws.update(await api.sign(session.id, w, session.revision, exceptions));
-                      setExcepted(new Map());
-                      setApproved([]);
-                    },
-                    `Signed revision ${String(session.revision)}`,
-                  )
-                }
+                onClick={() => {
+                  setSigning(true);
+                  void writer
+                    .write(
+                      'sign',
+                      session,
+                      [session.revision, exceptions],
+                      async (w) => {
+                        ws.update(await api.sign(session.id, w, session.revision, exceptions));
+                        setExcepted(new Map());
+                        setApproved([]);
+                      },
+                      `Signed revision ${String(session.revision)}`,
+                    )
+                    .finally(() => {
+                      setSigning(false);
+                    });
+                }}
               >
                 {mine
                   ? `You signed revision ${String(session.revision)}`

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 
@@ -408,4 +408,68 @@ test('a failed later page keeps the list and its place, and the retry loads that
   await userEvent.click(screen.getByRole('button', { name: 'Previous page' }));
   expect(await screen.findByRole('link', { name: 'Alpha' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+});
+
+/** Holds `method`'s next call until the returned release runs. */
+function hold(api: Fake, method: 'create' | 'importPackage'): () => void {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  if (method === 'create') {
+    const real = api.create.bind(api);
+    api.create = async (...args) => {
+      await gate;
+      return real(...args);
+    };
+  } else {
+    const real = api.importPackage.bind(api);
+    api.importPackage = async (...args) => {
+      await gate;
+      return real(...args);
+    };
+  }
+  return release;
+}
+
+test('the new-session fields take no typing while the draft is being created', async () => {
+  const { api } = await connect();
+  const release = hold(api, 'create');
+  const form = await screen.findByRole('form', { name: 'New session' });
+  const title = within(form).getByLabelText('Title');
+  await userEvent.type(title, 'Café guide');
+  await userEvent.click(within(form).getByRole('button', { name: 'Create draft' }));
+  await userEvent.type(title, ' and shop');
+  await userEvent.type(within(form).getByLabelText('First question (optional)'), 'Which route?');
+  expect(title).toHaveValue('Café guide');
+  expect(within(form).getByLabelText('First question (optional)')).toHaveValue('');
+  release();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Café guide' })).toBeInTheDocument();
+});
+
+test('the package box takes no typing while the package is being imported', async () => {
+  const { api } = await connect();
+  const release = hold(api, 'importPackage');
+  // The list's first read holds the writer; an import pressed before it ends is refused as busy.
+  await screen.findByRole('list', { name: 'Sessions' });
+  await waitFor(() => {
+    expect(screen.queryByText('Working…')).toBeNull();
+  });
+  const form = await screen.findByRole('form', { name: 'Import a package' });
+  const box = within(form).getByLabelText('Portable package (JSON)');
+  box.focus();
+  const text = JSON.stringify({
+    schema_version: 3,
+    id: 'imported',
+    state: 'draft',
+    content: { title: 'Imported guide', cards: [], references: [], items: [] },
+  });
+  await userEvent.paste(text);
+  await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+  await userEvent.type(box, ' more');
+  expect(box).toHaveValue(text);
+  release();
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Imported guide' }),
+  ).toBeInTheDocument();
 });
