@@ -10,6 +10,7 @@ from collections.abc import Iterator
 import pytest
 from alembic import command
 from sqlalchemy import Connection, create_engine, text
+from sqlalchemy.exc import DBAPIError
 
 from conftest import alembic_config, scratch_database
 from review_sessions.modules.common.adapters.db import make_engine, make_session_factory
@@ -116,3 +117,62 @@ async def test_upgrade_reads_back_every_version_and_downgrade_restores_the_text(
         for number, record in enumerate(texts, 1)
     }
     assert after == expected
+
+
+VERSION = text("SELECT version_num FROM alembic_version")
+
+
+@pytest.mark.parametrize(
+    ("broken", "reason"),
+    [("rewritten history", "does not extend"), ("not a whole session", "not a whole session")],
+)
+def test_upgrade_stops_on_a_version_it_cannot_move_and_changes_nothing(
+    worker_id: str, broken: str, reason: str
+) -> None:
+    """Any version that would not read back exactly stops the upgrade, in its one transaction."""
+    versions = sessions("broken")[:3]
+    texts = [json.dumps(version.model_dump(mode="json")) for version in versions]
+    record = json.loads(texts[2])
+    if broken == "rewritten history":
+        record["history"][0]["action"] = "rewritten"
+    else:
+        del record["history"]
+    texts[2] = json.dumps(record)
+    with scratch_database(f"history_stop_{worker_id}") as url:
+        config = alembic_config(url)
+        command.upgrade(config, BEFORE)
+        engine = create_engine(url)
+        with engine.begin() as connection:
+            add = text("INSERT INTO sessions_index (sid, created_at) VALUES (:sid, :at)")
+            connection.execute(add, {"sid": "broken", "at": versions[0].history[0].at})
+            for number, data in enumerate(texts, 1):
+                row = {"sid": "broken", "version": number, "key": f"k{number}", "digest": "d"}
+                connection.execute(INSERT, {**row, "data": data})
+        with pytest.raises(RuntimeError, match=reason):
+            command.upgrade(config, "heads")
+        with engine.connect() as connection:
+            assert connection.scalar(VERSION) == BEFORE
+            assert [row[2] for row in connection.execute(TEXTS)] == texts
+        engine.dispose()
+
+
+def test_offline_sql_refuses_a_database_that_holds_sessions(
+    worker_id: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``alembic upgrade --sql`` cannot rebuild and compare versions: its SQL stops on any."""
+    command.upgrade(alembic_config("postgresql+psycopg://offline/app"), f"{BEFORE}:heads", sql=True)
+    rendered = capsys.readouterr().out
+    start = rendered.index("DO $$")
+    guard = rendered[start : rendered.index("END $$", start) + len("END $$")]
+    with scratch_database(f"history_offline_{worker_id}") as url:
+        command.upgrade(alembic_config(url), BEFORE)
+        engine = create_engine(url)
+        with engine.begin() as connection:
+            connection.execute(text(guard))  # an empty database converts offline
+        with engine.begin() as connection:
+            data = json.dumps(snapshot("held").model_dump(mode="json"))
+            row = {"sid": "held", "version": 1, "key": "k1", "digest": "d", "data": data}
+            connection.execute(INSERT, row)
+        with pytest.raises(DBAPIError, match="converted online only"), engine.begin() as connection:
+            connection.execute(text(guard))
+        engine.dispose()
