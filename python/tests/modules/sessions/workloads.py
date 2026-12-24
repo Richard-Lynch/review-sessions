@@ -374,7 +374,7 @@ def adopting() -> list[Command]:
     return [*many_items(), parent]
 
 
-POOL = 400  # leaves under one parent, adopted twenty at a time from the end of its list
+POOL = 200  # leaves under one parent, adopted twenty at a time from the end of its list
 
 
 def leaf(number: int) -> str:
@@ -387,7 +387,7 @@ def leaf(number: int) -> str:
 
 
 def pooled() -> list[Command]:
-    """Four hundred leaves, then a parent of them all: one long list of short ids."""
+    """Two hundred leaves, then a parent of them all: one long list of short ids."""
     leaves = [
         Command(action="add_item", data={"id": leaf(n), "title": f"Leaf {n}"}) for n in range(POOL)
     ]

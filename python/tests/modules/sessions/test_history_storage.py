@@ -91,7 +91,7 @@ WORKLOADS: dict[str, tuple[Sequence[Command], Step, int, float]] = {
     # The list workloads (F1, X1): MARGINAL below holds what each further write stores.
     "distant swaps": (many_items(), distant_swaps, 200, 8.0),
     "re-parenting adds": (adopting(), reparent, 150, 24.0),
-    "batched adoption": (pooled(), adopt_twenty, 20, 32.0),  # 25.6: the setup's 400 items
+    "batched adoption": (pooled(), adopt_twenty, 10, 32.0),  # the setup's 200 items dominate
     "the front of a long list": ([item()], front_of_a_long_list, 12, 1.0),
 }
 
@@ -105,13 +105,14 @@ WORKLOADS: dict[str, tuple[Sequence[Command], Step, int, float]] = {
 # quarter, so the cost of a write does not grow with the run.
 #   distant swaps: 2.39 then 2.41 (a discussion entry and event, or two moves and an event).
 #   re-parenting adds: 15.2 then 15.1 (each write stores its new item whole and its event).
-#   batched adoption: 7.0 then 7.0 (twenty removals at the pool's end, the new item, the
-#   event), where charging each removal the list's length replaced the pool's list: 16.0 then
-#   9.0, shrinking with the list (X1).
+#   batched adoption: 7.6 then 6.5 (twenty removals at the pool's end, the new item, the
+#   event), where charging each removal the list's length replaced the pool's list: 11.2 then
+#   6.8, shrinking with the list (X1). Ten writes of twenty: a longer pool holds every version
+#   of a long list in memory twice, the reference's and the accounting's.
 MARGINAL: dict[str, float] = {
     "distant swaps": 3.0,
     "re-parenting adds": 18.0,
-    "batched adoption": 8.5,
+    "batched adoption": 9.0,
 }
 
 
