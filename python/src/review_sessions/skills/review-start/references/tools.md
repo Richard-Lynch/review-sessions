@@ -1,6 +1,6 @@
 # Start a review with the tools
 
-Use these when the client offers the `sessions_*` and `review_*` tools. Each call carries your bearer token; the server decides who you are, so never put an actor in the arguments. Every write takes the session `version` you last read and a fresh `retry_key`. After a timeout, resend the same key with the same input exactly as you sent it, `version` included and keys in the same order: a retry has one effect.
+Use these when the client offers the `sessions_*` and `review_*` tools. Each call carries your bearer token; the server decides who you are, so never put an actor in the arguments. Every write takes the session `version` you last read and a fresh `retry_key`. After a timeout, resend the same key with the same input exactly as you sent it, `version` included and a free-form value's keys (such as an item's `custom`) in the same order: a retry has one effect.
 
 **T1 · Check for an existing session (S1).** List the sessions you can see before creating one.
 

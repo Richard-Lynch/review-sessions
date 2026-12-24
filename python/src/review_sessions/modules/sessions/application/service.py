@@ -4,6 +4,7 @@ import math
 import re
 from collections.abc import Awaitable, Generator
 from contextlib import aclosing, contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from json import dumps
@@ -13,6 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from review_sessions.modules.common.ports.outbound import Clock
+from review_sessions.modules.sessions.application.canonical import canonical, canonical_change
 from review_sessions.modules.sessions.application.feedback import (
     imported_feedback,
     public_feedback,
@@ -122,24 +124,50 @@ def digest(data: object) -> str:
     return sha256(dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-FINGERPRINT = "v2:"  # marks a receipt whose input kept its key order
+# Marks a receipt over the input as sent, key order kept, as written from
+# https://github.com/Richard-Lynch/review-sessions/pull/36 on.
+FINGERPRINT = "v2:"
+CANONICAL = "v3:"  # marks a receipt over the canonical input (application/canonical.py)
 
 
 def fingerprint(data: object) -> str:
-    """A write's input as a retry receipt names it: key order counts, as it does in content."""
+    """A ``v2:`` receipt: the input as sent, every key order counting."""
     return FINGERPRINT + sha256(dumps(data, allow_nan=False).encode()).hexdigest()
 
 
-def matches(stored: str, data: object) -> bool:
-    """Is ``data`` the input this receipt names?
+@dataclass(frozen=True)
+class Input:
+    """A write's input as sent and in its canonical form (``application/canonical.py``)."""
 
-    A receipt stored before key order counted is bare hex over key-sorted input; it is compared
-    that way, so a retry made before the change still replays. A ``v2:`` receipt is compared only
-    with the order-keeping hash.
+    sent: JsonValue
+    canonical: JsonValue
+
+    @property
+    def identity(self) -> str:
+        """The receipt a write stores: ``v3:`` over the canonical form."""
+        return CANONICAL + sha256(dumps(self.canonical, allow_nan=False).encode()).hexdigest()
+
+
+def typed_input(data: JsonValue) -> Input:
+    """An input whose canonical form is itself: typed throughout, parsed before it is hashed."""
+    return Input(sent=data, canonical=data)
+
+
+def matches(stored: str, data: Input) -> bool:
+    """Is ``data`` the input this receipt names? Each receipt is compared in its own form.
+
+    A ``v3:`` receipt by the canonical form; a ``v2:`` one by the input as sent, every key
+    order counting; a bare-hex one by the key-sorted input. ``v2:`` receipts were written from
+    https://github.com/Richard-Lynch/review-sessions/pull/36 on, bare hex before it. A receipt
+    holds only a hash, so an old one cannot be compared canonically: a reordered resend of a
+    write committed under a ``v2:`` receipt stays refused, as it was, while one under a
+    bare-hex receipt replays whatever keys moved, as it always did.
     """
+    if stored.startswith(CANONICAL):
+        return stored == data.identity
     if stored.startswith(FINGERPRINT):
-        return stored == fingerprint(data)
-    return stored == digest(data)
+        return stored == fingerprint(data.sent)
+    return stored == digest(data.sent)
 
 
 def scoped(actor: Actor, retry_key: str) -> str:
@@ -669,7 +697,7 @@ class Service:
             members={actor.id: "owner"},
             history=[Event(actor=actor, at=at, action="create", version=1)],
         )
-        data: JsonValue = ["create", content.model_dump(mode="json")]
+        data = typed_input(["create", content.model_dump(mode="json")])
         prior = await self.repo.receipt(session.id, retry)
         if prior is not None:
             if not matches(prior[0], data):
@@ -677,7 +705,7 @@ class Service:
                 raise RetryKeyReusedError(msg)
             return await self.receipted(actor, prior[1])
         try:
-            stored = await self.repo.append(sized(session), retry, fingerprint(data), create=True)
+            stored = await self.repo.append(sized(session), retry, data.identity, create=True)
         except RetryKeyReusedError:
             raced = await self.repo.receipt(session.id, retry)  # one committed meanwhile
             if raced is None or not matches(raced[0], data):
@@ -725,9 +753,10 @@ class Service:
         whole(payload)  # refused before anything, a kept recovery included, can hold it
         encoded(payload)
         retry = scoped(actor, target.retry_key)
-        data: JsonValue = [target.version, operation, payload]
+        typed = canonical_change(payload) if operation == "change" else payload
+        data = Input([target.version, operation, payload], [target.version, operation, typed])
         replay = await self.replay(actor, current, retry, data)
-        identity = fingerprint(data)
+        identity = data.identity
         if replay is not None:
             return replay
         operation, action = admit(actor, current, operation, payload)
@@ -790,14 +819,14 @@ class Service:
         return await self.seen(current if stored is None else stored, actor)
 
     async def settled(
-        self, actor: Actor, current: Session, retry: str, data: JsonValue, write: Awaitable[Session]
+        self, actor: Actor, current: Session, retry: str, data: Input, write: Awaitable[Session]
     ) -> Session:
         """``write``'s result, or the replay of a matching write that committed meanwhile.
 
         If the repository refuses ``write`` as reusing its key, what committed under that key is
         checked with the same rule as before the append. The repository compares receipts as
-        exact strings, so a receipt stored before key order counted, committed between this
-        write's ``replay`` and its append, is only matched here.
+        exact strings, so a receipt in an older form (``v2:`` or bare hex), committed between
+        this write's ``replay`` and its append, is only matched here.
         """
         try:
             return await write
@@ -805,7 +834,7 @@ class Service:
             return await self.replayed(actor, current, retry, data, error)
 
     async def replayed(
-        self, actor: Actor, current: Session, retry: str, data: JsonValue, error: Exception
+        self, actor: Actor, current: Session, retry: str, data: Input, error: Exception
     ) -> Session:
         """The replay of a write that committed under this key meanwhile, else ``error``.
 
@@ -818,7 +847,7 @@ class Service:
         return replay
 
     async def replay(
-        self, actor: Actor, current: Session, retry: str, data: JsonValue
+        self, actor: Actor, current: Session, retry: str, data: Input
     ) -> Session | None:
         """What an earlier write under this retry key returned, if there was one."""
         prior = await self.repo.receipt(current.id, retry)
@@ -936,7 +965,7 @@ class Service:
         check_package(parsed)
         retry = scoped(actor, retry_key)
         # The raw input, not the parsed model: defaults with ID or clock factories differ per call.
-        data: JsonValue = ["import", package]
+        data = Input(["import", package], ["import", canonical(Package, package)])
         prior = await self.repo.receipt(parsed.id, retry)
         if prior and matches(prior[0], data):
             return await self.receipted(actor, prior[1])
@@ -955,7 +984,7 @@ class Service:
         )
         try:
             stored = await self.repo.append(
-                sized(session), retry, fingerprint(data), create=True, earlier=earlier
+                sized(session), retry, data.identity, create=True, earlier=earlier
             )
             return await self.seen(stored, actor)
         except RetryKeyReusedError:

@@ -1512,13 +1512,14 @@ def test_a_replace_resent_reordered_replays_but_not_inside_an_items_custom(http:
     assert refused.json()["detail"] == "Retry key was used with different input"
 
 
-def test_an_item_command_resent_with_its_own_keys_swapped_is_409_over_rest(http: Http) -> None:
-    """An item command's ``data`` is as sent over REST too (see issue 37 for the client cost)."""
+def test_an_item_command_resent_with_its_own_keys_swapped_replays_over_rest(http: Http) -> None:
+    """An item command's own fields are compared by content over REST too (issue 37, O1)."""
     data = {"id": "T2", "kind": "task", "title": "y"}
-    assert resend(http, "add-order", {"action": "add_item", "data": data}).status_code == 200
+    first = resend(http, "add-order", {"action": "add_item", "data": data})
+    assert first.status_code == 200
     swapped = {"title": "y", "id": "T2", "kind": "task"}
-    refused = resend(http, "add-order", {"action": "add_item", "data": swapped})
-    assert refused.status_code == 409
+    again = resend(http, "add-order", {"action": "add_item", "data": swapped})
+    assert (again.status_code, again.json()) == (200, first.json())
 
 
 def test_an_action_route_resent_with_its_data_keys_reordered_replays(http: Http) -> None:
@@ -1535,11 +1536,61 @@ def test_an_action_route_resent_with_its_data_keys_reordered_replays(http: Http)
     assert again.json() == first.json()
 
 
-def test_a_typed_command_sent_with_an_explicit_null_is_other_input(http: Http) -> None:
-    """A parsed command keeps only the fields sent: an explicit null is not an omitted key."""
+def test_a_typed_command_sent_with_an_explicit_null_default_is_the_same_request(
+    http: Http,
+) -> None:
+    """A field whose default is null, sent as null, is the field left out (issue 37, O1)."""
     http.change("add_item", {"id": "T3", "kind": "task", "title": "a"})
     http.change("add_item", {"id": "T4", "kind": "task", "title": "b"})
     link = {"id": "T3", "relation": "related", "target": "T4"}
-    assert resend(http, "link", {"action": "link", "data": link}).status_code == 200
-    refused = resend(http, "link", {"action": "link", "data": link | {"position": None}})
+    first = resend(http, "link", {"action": "link", "data": link})
+    assert first.status_code == 200
+    again = resend(http, "link", {"action": "link", "data": link | {"position": None}})
+    assert (again.status_code, again.json()) == (200, first.json())
+
+
+def test_a_patch_item_resent_with_its_own_keys_swapped_replays_over_rest(http: Http) -> None:
+    http.change("add_item", {"id": "T5", "kind": "task", "title": "a"})
+    patch = {"id": "T5", "title": "b", "body": "c"}
+    first = resend(http, "patch-own", {"action": "patch_item", "data": patch})
+    assert first.status_code == 200
+    swapped = {"body": "c", "title": "b", "id": "T5"}
+    again = resend(http, "patch-own", {"action": "patch_item", "data": swapped})
+    assert (again.status_code, again.json()) == (200, first.json())
+
+
+def test_a_patch_item_resent_with_its_custom_reordered_is_409_over_rest(http: Http) -> None:
+    http.change("add_item", {"id": "T6", "kind": "task", "title": "a"})
+    patch = {"id": "T6", "custom": {"a": 1, "b": 2}}
+    assert resend(http, "patch-free", {"action": "patch_item", "data": patch}).status_code == 200
+    swapped = {"id": "T6", "custom": {"b": 2, "a": 1}}
+    refused = resend(http, "patch-free", {"action": "patch_item", "data": swapped})
+    assert refused.status_code == 409
+
+
+def test_a_replace_with_a_nested_null_default_given_against_left_out_is_409(http: Http) -> None:
+    """The null rule is for a typed command's own fields only: an item's ``form`` inside
+    ``replace``'s content, sent as null and then left out, is other input
+    (https://github.com/Richard-Lynch/review-sessions/issues/37)."""
+    http.action("revise")
+    http.change("add_item", {"id": "T7", "kind": "task", "title": "x"})
+    content = ok(http.client.get(f"{API}/{http.sid}", headers=ADA)).json()["content"]
+    content["cards"][0]["body"] = "Changed for the nested null."
+    assert content["items"][0]["form"] is None
+    first = resend(http, "nested-null", {"action": "replace", "data": content})
+    assert first.status_code == 200
+    del content["items"][0]["form"]
+    refused = resend(http, "nested-null", {"action": "replace", "data": content})
+    assert refused.status_code == 409
+
+
+def test_a_typed_field_given_empty_against_left_out_is_409(http: Http) -> None:
+    """A typed command keeps only the fields sent: ``"cards": []`` and no ``cards`` differ."""
+    http.action("revise")
+    content = ok(http.client.get(f"{API}/{http.sid}", headers=ADA)).json()["content"]
+    content["cards"] = []
+    first = resend(http, "empty-cards", {"action": "replace", "data": content})
+    assert first.status_code == 200
+    del content["cards"]
+    refused = resend(http, "empty-cards", {"action": "replace", "data": content})
     assert refused.status_code == 409
