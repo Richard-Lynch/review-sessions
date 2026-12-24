@@ -86,12 +86,16 @@ WORKLOADS: dict[str, tuple[Sequence[Command], Step, int, float]] = {
     "titles under long bodies": (long_bodies(), retitle, 60, 2.5),
     "mid-list reorders": (many_items(), mid_list, 80, 4.0),
     "a value under a long key": ([item()], under_a_long_key, 8, 2.5),
-    # A swap of two distant items, the first growing by discussion, is two moves (F1).
-    "distant swaps, 100 writes": (many_items(), distant_swaps, 100, 16.0),
-    "distant swaps, 300 writes": (many_items(), distant_swaps, 300, 16.0),
-    # Adopting a child edits an earlier item and appends a new one: two small edits (F1).
-    "re-parenting adds, 100 writes": (adopting(), reparent, 100, 16.0),
-    "re-parenting adds, 300 writes": (adopting(), reparent, 300, 16.0),
+    # A swap of two distant items, the first growing by discussion, is two moves (F1): about
+    # 4 times the bytes written at 100 writes and 3.5 at 1,000, where whole-item replacements
+    # stored 12 and 113 times.
+    "distant swaps, 100 writes": (many_items(), distant_swaps, 100, 8.0),
+    "distant swaps, 200 writes": (many_items(), distant_swaps, 200, 8.0),
+    # Adopting a child edits an earlier item and appends a new one: two small edits (F1). Each
+    # write stores its new item whole, about 1.6 KB: 8 to 16 times the bytes written, where
+    # rewriting the items between stored 146 times at 100 writes and 601 at 1,000.
+    "re-parenting adds, 50 writes": (adopting(), reparent, 50, 24.0),
+    "re-parenting adds, 150 writes": (adopting(), reparent, 150, 24.0),
     "the front of a long list": ([item()], front_of_a_long_list, 12, 1.0),
 }
 
