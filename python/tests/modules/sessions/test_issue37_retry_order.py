@@ -23,8 +23,8 @@ from review_sessions.module import Module
 from review_sessions.modules.sessions.domain.feedback import RETRY_KEY
 from review_sessions.modules.sessions.domain.models import Actor, Data
 from tests.conftest import app_settings, authorization
-from tests.modules.sessions.conftest import OWNER, TOKEN, guide
-from tests.modules.sessions.test_rest import ADA, API
+from tests.modules.sessions.conftest import OWNER, REVIEWER, TOKEN, guide
+from tests.modules.sessions.test_rest import ADA, API, CLEO, Http
 
 pytestmark = pytest.mark.anyio
 type MCP = Client[StreamableHttpTransport]
@@ -96,7 +96,9 @@ def says_reread_first(recovery: str) -> None:
     assert "after a create" in recovery
     assert "list your sessions" in recovery
     assert "after an import" in recovery
+    assert "history lists every committed change to the shared session" in recovery
     assert "find your own write" in recovery
+    assert "A private note is not in it: read your own notes instead" in recovery
 
 
 def says_read_the_session(recovery: str) -> None:
@@ -368,6 +370,27 @@ def test_an_import_resent_reordered_ends_as_one_session(
     listed = client.get(API, headers=ADA).json()["sessions"]
     copies = [s["id"] for s in listed if s["id"].startswith("C2-")]
     assert copies == ["C2-copy-0001"]
+
+
+def test_a_private_note_resent_changed_is_found_in_your_own_notes_not_the_history(
+    client: TestClient,
+) -> None:
+    """Note A commits under K; note B under K is refused. The history the text names holds no
+    note, as the text says, and the caller's own notes show A."""
+    http = Http(client)
+    http.create()
+    http.change("member", {"id": REVIEWER.id, "role": "reviewer"})
+    http.action("publish")
+    history = client.get(f"{API}/{http.sid}/history", headers=CLEO).json()
+    note = {"retry_key": "K", "item_id": "Q2", "private": True}
+    first = http.feedback(CLEO, **note, comment="A")
+    assert first.status_code == 200
+    refused = http.feedback(CLEO, **note, comment="B")
+    assert (refused.status_code, refused.json()["detail"]) == (409, REUSED)
+    says_reread_first(refused.json()["recovery"])
+    assert client.get(f"{API}/{http.sid}/history", headers=CLEO).json() == history
+    mine = client.get(f"{API}/{http.sid}/feedback", params={"scope": "private"}, headers=CLEO)
+    assert [event["comment"] for event in mine.json()["events"]] == ["A"]
 
 
 def retry_key_descriptions(node: object) -> list[object]:

@@ -146,7 +146,8 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   first one landed (https://github.com/Richard-Lynch/review-sessions/issues/37). A reused key's
   says: re-read the session (after a create, resend the original create, which returns its
   session, or list your sessions; after an import, read the package's ID); if the change is
-  there there is nothing to do, and if not, find your own write in the history. Resend, under
+  there there is nothing to do, and if not, find your own write in the history (shared changes
+  only: a private note is found by reading your own notes, feedback with scope private). Resend, under
   the same key, the input exactly as the attempt that committed sent it, its `version` included
   (after a version conflict, the version it was re-applied at) and keys in the same order, to
   get its result; use a new key only for a change meant as a different write, after re-reading.
