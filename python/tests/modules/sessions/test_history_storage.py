@@ -32,7 +32,9 @@ from review_sessions.modules.sessions.domain.models import Command
 from tests.modules.sessions.workloads import (
     SMALL_CUSTOM,
     Step,
+    adopting,
     discuss,
+    distant_swaps,
     front_of_a_long_list,
     item,
     long_bodies,
@@ -40,6 +42,7 @@ from tests.modules.sessions.workloads import (
     mid_list,
     remove_and_readd,
     reorder_custom,
+    reparent,
     retitle,
     run,
     under_a_long_key,
@@ -83,6 +86,12 @@ WORKLOADS: dict[str, tuple[Sequence[Command], Step, int, float]] = {
     "titles under long bodies": (long_bodies(), retitle, 60, 2.5),
     "mid-list reorders": (many_items(), mid_list, 80, 4.0),
     "a value under a long key": ([item()], under_a_long_key, 8, 2.5),
+    # A swap of two distant items, the first growing by discussion, is two moves (F1).
+    "distant swaps, 100 writes": (many_items(), distant_swaps, 100, 16.0),
+    "distant swaps, 300 writes": (many_items(), distant_swaps, 300, 16.0),
+    # Adopting a child edits an earlier item and appends a new one: two small edits (F1).
+    "re-parenting adds, 100 writes": (adopting(), reparent, 100, 16.0),
+    "re-parenting adds, 300 writes": (adopting(), reparent, 300, 16.0),
     "the front of a long list": ([item()], front_of_a_long_list, 12, 1.0),
 }
 

@@ -125,8 +125,30 @@ def edited_object(rng: random.Random, value: dict[str, JsonValue]) -> JsonValue:
     return {**value, key: mutated(rng, value[key])}
 
 
+def permuted(rng: random.Random, value: list[JsonValue]) -> JsonValue:
+    """A swap of two elements, a reversed run, or a shuffle; or an edit with an append."""
+    changed = json.loads(encoded(value))
+    assert isinstance(changed, list)
+    choice = rng.randrange(4)
+    if choice == 0 and len(changed) > 1:
+        a, b = rng.sample(range(len(changed)), 2)
+        changed[a], changed[b] = changed[b], changed[a]
+    elif choice == 1:
+        a = rng.randrange(len(changed))
+        changed[a : a + 3] = changed[a : a + 3][::-1]
+    elif choice == 2:
+        rng.shuffle(changed)
+    else:
+        index = rng.randrange(len(changed))
+        changed[index] = mutated(rng, changed[index])
+        changed.append(free_form(rng))
+    return changed
+
+
 def edited_list(rng: random.Random, value: list[JsonValue]) -> JsonValue:
-    """Remove, insert, or edit inside one element."""
+    """Remove, insert, or edit inside one element; or permute, or edit and append."""
+    if rng.random() < 0.4:
+        return permuted(rng, value)
     index = rng.randrange(len(value))
     choice = rng.randrange(3)
     middle = (
@@ -204,3 +226,28 @@ def test_one_moved_element_is_one_move(source: int, target: int) -> None:
     reordered.insert(target, reordered.pop(source))
     patch = roundtrip({"items": items}, {"items": reordered})
     assert patch == [{"op": "move", "from": f"/items/{source}", "path": f"/items/{target}"}]
+
+
+def long_list() -> list[JsonValue]:
+    return [{"id": f"i{n}", "body": "b" * 150, "children": []} for n in range(200)]
+
+
+def test_a_swap_of_two_distant_elements_is_two_moves() -> None:
+    items = long_list()
+    swapped = list(items)
+    swapped[0], swapped[-1] = swapped[-1], swapped[0]
+    patch = roundtrip({"items": items}, {"items": swapped})
+    assert [operation["op"] for operation in patch] == ["move", "move"]
+
+
+def test_an_edit_to_an_earlier_element_and_an_append_are_two_small_edits() -> None:
+    items = long_list()
+    adopted = json.loads(encoded(items))
+    assert isinstance(adopted, list)
+    parent = adopted[3]
+    assert isinstance(parent, dict)
+    parent["children"] = ["i200"]
+    adopted.append({"id": "i200", "body": "", "children": []})
+    patch = roundtrip({"items": items}, {"items": adopted})
+    assert patch_bytes(patch) < 200, patch
+    assert [operation["path"] for operation in patch] == ["/items/3/children/0", "/items/200"]

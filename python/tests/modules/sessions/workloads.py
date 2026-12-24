@@ -264,8 +264,36 @@ def item(**fields: JsonValue) -> Command:
     return Command(action="add_item", data={"id": "task-1", "title": "Task", **fields})
 
 
-def discuss(number: int, _: Session) -> Command:
-    return Command(action="discuss", data={"id": "task-1", "text": f"Entry {number:06d}."})
+def discuss(number: int, _: Session, item_id: str = "task-1") -> Command:
+    return Command(action="discuss", data={"id": item_id, "text": f"Entry {number:06d}."})
+
+
+def distant_swaps(number: int, session: Session) -> Command:
+    """Odd writes discuss the first item, so it grows; even ones swap it with the last."""
+    if number % 2:
+        return discuss(number, session, "i-0")
+    order = [entry.id for entry in session.content.items]
+    first = order.index("i-0")
+    last = len(order) - 1 if first == 0 else 0
+    order[first], order[last] = order[last], order[first]
+    return Command(action="reorder_items", data={"order": order})
+
+
+def adopting() -> list[Command]:
+    """Forty items, then a parent of them all: each write below takes one from an earlier item."""
+    children: list[JsonValue] = [f"i-{n}" for n in range(40)]
+    parent = Command(action="add_item", data={"id": "root", "title": "Root", "children": children})
+    return [*many_items(), parent]
+
+
+def reparent(number: int, _: Session) -> Command:
+    """A new item at the end that adopts a child from an earlier item: an edit and an append."""
+    data: dict[str, JsonValue] = {
+        "id": f"new-{number}",
+        "title": f"New {number}",
+        "children": [f"i-{number % 40}"],
+    }
+    return Command(action="add_item", data=data)
 
 
 def reorder_custom(number: int, session: Session) -> Command:
