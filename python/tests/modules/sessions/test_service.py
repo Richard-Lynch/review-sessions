@@ -2168,9 +2168,9 @@ async def test_a_feedback_write_with_an_explicit_null_is_the_same_request(flow: 
     assert again == first
 
 
-# Option O1 of https://github.com/Richard-Lynch/review-sessions/issues/37 (failing until it is
-# implemented): an item command's own keys and a package's typed structure are compared by
-# content; free-form values stay compared as sent; receipts already stored keep their form.
+# Option O1 of https://github.com/Richard-Lynch/review-sessions/issues/37: an item command's
+# own keys and a package's typed structure are compared by content; free-form values stay
+# compared as sent; receipts already stored keep their form.
 
 
 def add(data: dict[str, JsonValue]) -> Command:
@@ -2314,3 +2314,115 @@ async def test_o1_a_free_form_reorder_inside_a_package_is_still_refused(flow: Fl
     assert json.dumps(resent) != json.dumps(package)  # only the free-form order differs
     with pytest.raises(RetryKeyReusedError, match="different input"):
         await flow.service.import_package(OWNER, resent, "o1-free")
+
+
+# Option O1, round two: free-form maps in a package, v2 imports, and a reversal everywhere -------
+
+FREE_FORM = frozenset({"custom", "fields", "definitions", "answers", "changed", "session_changed"})
+
+
+def reversed_typed(value: JsonValue) -> JsonValue:
+    """``value`` with every dict's keys reversed, at every depth, except a free-form value's:
+    one under a ``FREE_FORM`` key is kept exactly as sent."""
+    if isinstance(value, dict):
+        return {
+            key: item if key in FREE_FORM else reversed_typed(item)
+            for key, item in reversed(value.items())
+        }
+    if isinstance(value, list):
+        return [reversed_typed(item) for item in value]
+    return value
+
+
+RICH_ITEM: dict[str, JsonValue] = {
+    "id": "T9",
+    "kind": "task",
+    "title": "Rich",
+    "labels": ["b", "a"],
+    "projects": [{"name": "Board", "fields": {"b": 2, "a": 1}}],
+    "form": {
+        "id": "F1",
+        "version": "1",
+        "definitions": {"b": 2, "a": 1},
+        "answers": {"y": 1, "x": 2},
+    },
+    "attachments": [
+        {"name": "plan", "media_type": "text/plain", "locator": "plan.txt", "digest": "d"}
+    ],
+    "custom": {"b": 2, "a": 1},
+}
+
+
+async def rich(flow: Flow) -> None:
+    """A session holding every typed shape a package carries, and an event with two changes."""
+    body = guide().cards[1].body
+    anchor = {"start": 0, "end": 4, "quote": body[:4]}
+    await flow.feedback(REVIEWER, item_id="Q2", choice="change", comment="Look.", anchor=anchor)
+    await flow.change("add_item", RICH_ITEM)
+    content = flow.session.content.model_dump(mode="json")
+    content["cards"][0]["body"] = "First, changed."
+    content["cards"][1]["body"] = "Second, changed."
+    await flow.change("replace", content)
+
+
+@pytest.mark.anyio
+async def test_o1_an_item_command_with_every_typed_dict_reversed_replays(flow: Flow) -> None:
+    """Reversing every model's keys in a real item, free-form values left as sent, replays: a
+    field whose type canonical did not follow would be refused here."""
+    target = flow.target("o1-rich-item")
+    first = await flow.service.mutate(OWNER, target, add(RICH_ITEM))
+    again = reversed_typed(RICH_ITEM)
+    assert isinstance(again, dict)
+    assert json.dumps(again) != json.dumps(RICH_ITEM)
+    assert await flow.service.mutate(OWNER, target, add(again)) == first
+
+
+@pytest.mark.anyio
+async def test_o1_an_import_with_every_typed_dict_reversed_replays(flow: Flow) -> None:
+    """The same on a real package: content, items, projects, form, attachments, history and its
+    actors, feedback and its anchor all reordered; every free-form value as sent."""
+    await rich(flow)
+    package = await portable(flow, "S-rich")
+    first = await flow.service.import_package(OWNER, package, "o1-rich")
+    again = reversed_typed(package)
+    assert isinstance(again, dict)
+    assert json.dumps(again) != json.dumps(package)
+    assert await flow.service.import_package(OWNER, again, "o1-rich") == first
+
+
+@pytest.mark.anyio
+async def test_o1_an_import_with_an_events_changed_records_swapped_is_refused(flow: Flow) -> None:
+    """An event's ``changed`` map is free-form: stored and exported in the order written, so a
+    resend with its two records swapped is other input."""
+    await rich(flow)
+    package = await portable(flow, "S-changed")
+    history = package["history"]
+    assert isinstance(history, list)
+    event = next(e for e in history if isinstance(e, dict) and e.get("action") == "replace")
+    changed = event["changed"]
+    assert isinstance(changed, dict)
+    assert len(changed) >= 2
+    await flow.service.import_package(OWNER, package, "o1-changed")
+    swapped_event = {**event, "changed": dict(reversed(changed.items()))}
+    again = {**package, "history": [swapped_event if e is event else e for e in history]}
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.import_package(OWNER, again, "o1-changed")
+
+
+@pytest.mark.anyio
+async def test_o1_an_import_receipt_from_before_o1_replays_only_as_sent(
+    flow: Flow, repo: MemorySessions
+) -> None:
+    """D5 for an import: a ``v2:`` receipt over a package sent in another order than its
+    models' replays that exact package, and refuses the same package in model order."""
+    package = await portable(flow, "S-v2")
+    sent = reversed_typed(package)
+    assert isinstance(sent, dict)
+    first = await flow.service.import_package(OWNER, sent, "o1-v2-import")
+    retry = scoped(OWNER, "o1-v2-import")
+    _, snapshot = repo.receipts["S-v2", retry]
+    planted = json.dumps(["import", sent], allow_nan=False).encode()
+    repo.receipts["S-v2", retry] = ("v2:" + hashlib.sha256(planted).hexdigest(), snapshot)
+    assert await flow.service.import_package(OWNER, sent, "o1-v2-import") == first
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.import_package(OWNER, package, "o1-v2-import")

@@ -29,8 +29,11 @@ def canonical(kind: object, value: JsonValue) -> JsonValue:
     A typed object is a dict whose type is a model: its known fields come first, in declaration
     order, each value made canonical by its field's type; then any unknown key, in the order
     sent (every model refuses unknown keys, so no write with one commits, and a request with
-    one never equals a request without it). A free-form value (``Data``), a scalar, or a union
-    with more than one model is returned exactly as sent.
+    one never equals a request without it). A free-form value is returned exactly as sent: a
+    ``Data`` field (an item's ``custom``, a project's ``fields``, a form's ``definitions`` and
+    ``answers``) and any other dict-typed field (a history event's ``changed`` and
+    ``session_changed``), whose order is stored and exported. So is a scalar, a union with
+    more than one model, and a union of a model with a free-form arm.
     """
     model = as_model(kind)
     if model is not None and isinstance(value, dict):
@@ -85,11 +88,28 @@ def as_model(kind: object) -> type[BaseModel] | None:
     kind = unwrapped(kind)
     members = arms(kind)
     if members is not None:
+        if any(free_form(arm) for arm in members):
+            return None  # the value may be the free-form arm: its order must not be lost
         models = [found for arm in members if (found := as_model(arm)) is not None]
         return models[0] if len(models) == 1 else None
     if isinstance(kind, type) and issubclass(kind, BaseModel):
         return kind
     return None
+
+
+def free_form(kind: object) -> bool:
+    """Is ``kind`` a dict, or a list whose elements are not a model, or a union holding one?"""
+    kind = unwrapped(kind)
+    members = arms(kind)
+    if members is not None:
+        return any(free_form(arm) for arm in members)
+    if kind is dict or get_origin(kind) is dict:
+        return True
+    if get_origin(kind) is list:
+        (element,) = get_args(kind)
+        element = unwrapped(element)
+        return not (isinstance(element, type) and issubclass(element, BaseModel))
+    return False
 
 
 def element_type(kind: object) -> object | None:

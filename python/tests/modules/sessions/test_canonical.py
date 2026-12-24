@@ -4,7 +4,7 @@ https://github.com/Richard-Lynch/review-sessions/issues/37
 """
 
 import json
-from typing import get_args
+from typing import Annotated, TypeAliasType, get_args, get_origin
 
 from pydantic import BaseModel, Field, JsonValue
 
@@ -15,7 +15,9 @@ from review_sessions.modules.sessions.application.canonical import (
     as_model,
     canonical,
     canonical_change,
+    free_form,
 )
+from review_sessions.modules.sessions.application.service import Package
 from review_sessions.modules.sessions.domain.models import Data, Item
 
 
@@ -42,6 +44,14 @@ class Right(BaseModel):
 
 class Either(BaseModel):
     one: Left | Right
+
+
+class Loose(BaseModel):
+    """A model beside a free-form arm: the value may be either, so its order is kept."""
+
+    mapped: Inner | Data
+    listed: Inner | list[str] = Field(default_factory=list)
+    optional: Inner | None = None
 
 
 def text(value: JsonValue) -> str:
@@ -137,3 +147,58 @@ def test_the_null_defaults_are_the_command_models_own() -> None:
             if nulls and action not in ITEM_COMMANDS:
                 found[action] = nulls
     assert found == NULL_DEFAULTS
+
+
+def test_a_union_of_a_model_and_a_free_form_arm_is_left_as_sent() -> None:
+    sent: JsonValue = {"mapped": {"y": 2, "x": 1}, "optional": {"y": 4, "x": 3}}
+    assert text(canonical(Loose, sent)) == text(
+        {"mapped": {"y": 2, "x": 1}, "optional": {"x": 3, "y": 4}}
+    )
+    assert as_model(Inner | Data) is None
+    assert as_model(Inner | list[str]) is None
+    assert as_model(Inner | list[Inner]) is Inner
+    assert as_model(Inner | None) is Inner
+    assert free_form(Data)
+    assert free_form(list[str])
+    assert free_form(Inner | Data)
+    assert not free_form(list[Inner])
+    assert not free_form(Inner | None)
+
+
+def keyed(kind: object) -> bool:
+    """Can a value of ``kind`` be a JSON object that is not a model? (No ``canonical`` helper.)"""
+    if isinstance(kind, TypeAliasType):
+        return keyed(kind.__value__)
+    if get_origin(kind) is Annotated:
+        return keyed(get_args(kind)[0])
+    if kind is dict or get_origin(kind) is dict:
+        return True
+    return get_origin(kind) is not list and any(keyed(arm) for arm in get_args(kind))
+
+
+def free_fields(kind: object, seen: frozenset[type[BaseModel]] = frozenset()) -> set[str]:
+    """The names of every free-form field reachable from ``kind``: walked on its own, so that a
+    shape ``canonical`` does not follow shows up here as a difference."""
+    if isinstance(kind, TypeAliasType):
+        return free_fields(kind.__value__, seen)
+    if get_origin(kind) is Annotated:
+        return free_fields(get_args(kind)[0], seen)
+    if get_origin(kind) is list:
+        return free_fields(get_args(kind)[0], seen)
+    found: set[str] = set()
+    if isinstance(kind, type) and issubclass(kind, BaseModel) and kind not in seen:
+        for name, field in kind.model_fields.items():
+            if keyed(field.annotation):
+                found.add(field.alias or name)
+            else:
+                found |= free_fields(field.annotation, seen | {kind})
+    for arm in get_args(kind) if get_origin(kind) is not list else ():
+        found |= free_fields(arm, seen)
+    return found
+
+
+def test_the_free_form_fields_are_the_ones_the_texts_name() -> None:
+    """MODULE.md, the retry-key description and the recovery text name these six."""
+    expected = {"custom", "fields", "definitions", "answers", "changed", "session_changed"}
+    assert free_fields(Package) == expected
+    assert free_fields(Item) == expected - {"changed", "session_changed"}

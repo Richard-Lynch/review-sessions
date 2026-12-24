@@ -159,31 +159,33 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
 - "Same input" is the JSON value sent, not its bytes (whitespace between tokens is read away;
   `1` and `1.0` stay different values). Since option O1 of
   https://github.com/Richard-Lynch/review-sessions/issues/37, a write's receipt (`v3:`) hashes
-  its canonical input (`application/canonical.py`): every typed object's keys in its model's
-  field order, and a free-form value exactly as sent. So only a free-form value's key order
-  counts. An item command's own fields and a package's typed keys, at every depth, reorder
-  freely; before O1 they counted too (pull request
+  its canonical input (`application/canonical.py`): every model field in its model's field
+  order, and a free-form value exactly as sent. So only a free-form value's key order counts.
+  An item command's own fields and every model field of a package reorder freely; before O1 they counted too (pull request
   https://github.com/Richard-Lynch/review-sessions/pull/36). No value is coerced: a number's
   form, a list's order and every free-form key order still differ.
 - A receipt holds only a hash, so one written before O1 cannot be compared canonically: a `v2:`
-  receipt (from pull request 36 on) matches only its input as sent, key order kept, and a
+  receipt (from https://github.com/Richard-Lynch/review-sessions/pull/36 on) matches only its input as sent, key order kept, and a
   bare-hex one (before it) its key-sorted input, also when it commits between a write's check
   and its append. A reordered resend of a write committed before O1 therefore stays refused,
   as it was; resending it exactly as first sent replays.
 
 | Free-form: key order counts | Typed: key order does not count |
 | --- | --- |
-| an item's `custom`, a project's `fields`, a form's `definitions` and `answers`, wherever they are sent (an item command, `replace`, a package) | the request envelope: a REST body's own keys and an MCP tool's arguments |
+| an item's `custom`, a project's `fields`, a form's `definitions` and `answers`, wherever they are sent (an item command, `replace`, a package); in a package, each history event's `changed` and `session_changed` (stored and exported in the order written, so an event with two changed records is resent with them in that order) | the request envelope: a REST body's own keys and an MCP tool's arguments |
 | any command's `data` when a `Command` is passed straight to the port's `mutate`; no interface does this, since REST and MCP always parse it through `adapters/commands.py` | an item command's `data` (`add_item`, `patch_item`): the item's own fields, over every interface |
-| | a whole package on import, every typed key at every depth |
+| | a whole package on import: every model field, at every depth |
 | | a create's content (cards and references; a create carries no items) |
 | | a feedback write, a private note included, with its anchor; a sign-off with its exception records |
 | | a command's own keys (`action`, `data`) |
 | | over REST and MCP, the `data` of `member`, the lifecycle actions, `replace`, `reorder_items`, `archive_item` and `restore_item`, `toggle_task`, `discuss`, `link` and `unlink`, which `adapters/commands.py` parses into fields; the same through `POST /{sid}/{action}` and `sessions_apply_action`, whose `data` is declared free-form but parsed the same way |
 
-Presence: a typed command keeps only the fields sent, but a field whose default is `null`
-(`link` and `unlink`'s `position`, `toggle_task`'s `line`) sent as `null` is the field left
-out, the same request. A required field sent as `null` (`member`'s `role`) is not. An item
+Presence: a typed command keeps only the fields sent, but a field of its own `data` whose
+default is `null` (`link` and `unlink`'s `position`, `toggle_task`'s `line`) sent as `null` is
+the field left out, the same request. The rule is for those top-level fields only: inside
+`replace`'s content, a nested field that defaults to `null` (an item's `form`, an
+attachment's `digest`) sent as `null` and left out are other input, and so is any field given
+empty against left out (`"cards": []` against no `cards`). A required field sent as `null` (`member`'s `role`) is not. An item
 command's `null` is never dropped: in `patch_item` it clears a field, and `add_item` records
 which fields were given. A create's content, a feedback write and a sign-off dump every field,
 so for them the two are the same request too.

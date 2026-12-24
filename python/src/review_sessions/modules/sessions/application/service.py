@@ -124,7 +124,9 @@ def digest(data: object) -> str:
     return sha256(dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-FINGERPRINT = "v2:"  # marks a receipt over the input as sent, key order kept (pull request 36)
+# Marks a receipt over the input as sent, key order kept, as written from
+# https://github.com/Richard-Lynch/review-sessions/pull/36 on.
+FINGERPRINT = "v2:"
 CANONICAL = "v3:"  # marks a receipt over the canonical input (application/canonical.py)
 
 
@@ -155,7 +157,8 @@ def matches(stored: str, data: Input) -> bool:
     """Is ``data`` the input this receipt names? Each receipt is compared in its own form.
 
     A ``v3:`` receipt by the canonical form; a ``v2:`` one by the input as sent, every key
-    order counting; a bare-hex one (before pull request 36) by the key-sorted input. A receipt
+    order counting; a bare-hex one by the key-sorted input. ``v2:`` receipts were written from
+    https://github.com/Richard-Lynch/review-sessions/pull/36 on, bare hex before it. A receipt
     holds only a hash, so an old one cannot be compared canonically: a reordered resend of a
     write committed before ``v3:`` stays refused, as it was.
     """

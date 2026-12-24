@@ -1,11 +1,12 @@
 """Where a client ends when it follows our texts after a refused retry.
 
-https://github.com/Richard-Lynch/review-sessions/issues/37: an honest retry whose as-sent input
-arrives with its keys in another order is refused as reusing its key (the comparison rule is
-the owner's choice and these tests do not change it). The texts' properties are checked on what
-is served, and the client below picks its next step from the served text, so a text that offers
-a new key before the re-read leads it to a second item. The tests that send a new key anyway
-record where that still leads: evidence, not a specification.
+https://github.com/Richard-Lynch/review-sessions/issues/37: under option O1 a retry is compared
+by its canonical input, so typed keys may come in any order, but a free-form value (an item's
+`custom`, say) resent with its keys in another order is still refused as reusing its key. The
+sequences below reorder such a value. The texts' properties are checked on what is served, and
+the client below picks its next step from the served text, so a text that offers a new key
+before the re-read leads it to a second item. The tests that send a new key anyway record where
+that still leads: evidence, not a specification. The tests marked O1 pin what replays.
 """
 
 from collections.abc import AsyncIterator, Callable
@@ -432,7 +433,7 @@ def test_every_rest_retry_key_says_a_retry_resends_the_committed_input(
     assert set(found) == {RETRY_KEY}
 
 
-# Option O1 (failing until it is implemented): the same sequences replay.
+# Option O1: a typed reorder, or a null that restates a default, replays.
 
 
 async def test_o1_an_add_item_without_an_id_resent_reordered_replays(connect: Connect) -> None:
@@ -532,3 +533,17 @@ def test_o1_the_served_texts_hold_a_retry_to_free_form_key_order_only() -> None:
         assert "free-form" in served
         assert "keys in the same order" not in served
         assert "item data and a package" not in served
+
+
+async def test_o1_a_patch_item_resent_with_its_own_keys_swapped_replays_over_mcp(
+    connect: Connect,
+) -> None:
+    async with connect(OWNER) as client:
+        agent = Agent(client)
+        version = await agent.two_items(await agent.start("o1-patch"))
+        patch: Data = {"id": "A", "title": "Sell", "body": "B"}
+        first = await agent.change(version, "k", {"action": "patch_item", "data": patch})
+        swapped: Data = {"body": "B", "title": "Sell", "id": "A"}
+        again = await agent.change(version, "k", {"action": "patch_item", "data": swapped})
+        assert agent.answers[-1] == "ok"
+        assert again == first

@@ -72,7 +72,8 @@ RETRY_KEY = (
     "Reuse it to retry the same write, resending the input exactly as the attempt that committed"
     " sent it: its `version` included (after a version conflict, the version it was re-applied"
     " at), and the same key order inside free-form values (an item's `custom`, a project's"
-    " `fields`, a form's definitions and answers)."
+    " `fields`, a form's definitions and answers, and in a package each history event's"
+    " `changed` and `session_changed`)."
 )
 
 
