@@ -24,8 +24,11 @@ refuses to start without `REVIEW_SESSIONS_ACTOR_TOKENS`.
 
 You need these on the host:
 
-- Docker with Compose, the devcontainer CLI (or `npx`) and `python3`: every `make` target runs
-  in this checkout's devcontainer through them.
+- A git clone of the repository (not an unpacked archive), with `git` and `make`: the make
+  bridge asks git where the checkout's git directory is, and `make setup` sets its hooks path.
+- Docker with Compose, the devcontainer CLI (or `npx`) and `python3`: `make` runs most targets
+  in this checkout's devcontainer through them (a few, such as `make urls` and `make clean`, run
+  on the host).
 - `curl` and `jq`: the shell steps below run on the host.
 - A browser, for the web reviewer.
 - An MCP client that speaks streamable HTTP and can send a header (below).
@@ -63,8 +66,11 @@ human reviewer signs.
 ### Reaching the MCP tools with a demo token
 
 The repository's `.mcp.json` bridge is for development: it connects your editor to this
-checkout's server, but sends no `Authorization` header, so every sessions tool answers 401 through
-it (https://github.com/Richard-Lynch/template-core/issues/280). To act as a demo person, point an
+checkout's server, but sends no `Authorization` header, so through it every sessions tool call
+fails with a tool error: "No valid bearer token was sent, so the request has no actor. Next: Send
+Authorization: Bearer <token> with a token this server issued."
+(https://github.com/Richard-Lynch/template-core/issues/280). Over REST the same refusal is a
+`401`. To act as a demo person, point an
 MCP client that speaks streamable HTTP at `$APP/mcp` and give it that person's header. For example,
 for Claude Code:
 
@@ -75,9 +81,10 @@ claude mcp add --transport http review-demo-cleo "$APP/mcp" --header "Authorizat
 That stores the token in your client's configuration. Remove the entry
 (`claude mcp remove review-demo-cleo`) when you are done. Another client has its own way to add a
 streamable HTTP server with a header and to remove it again: see its documentation. The tokens
-stay valid until you replace the file: a restart, like an automatic reload on a code change,
-starts with the same file. To retire them, stop `make demo`, run `make demo-tokens`, then start
-`make demo` again if you go on.
+stay valid until you replace the file and start `make demo` again: `make demo` reads the file
+once when it starts, so a restart with the same file, or an automatic reload on a code change,
+keeps them. To retire them, stop `make demo`, run `make demo-tokens`, then start `make demo`
+again if you go on.
 
 ### The content
 
@@ -120,15 +127,23 @@ the lift. A test keeps both files identical to what the journey test sends.
    ```
 
    Anchors count Unicode code points, and the end is exclusive. Call it again with the same
-   `retry_key`: the version doesn't move. Then accept Q2 (`"item_id": "Q2", "choice": "accept"`,
-   a new `retry_key`). A comment with `"private": true` is a note only cleo can read. A note-only
+   `retry_key`: the version doesn't move. Then accept Q2 with a new call of its own, with no
+   comment and no anchor (Q1's anchor quotes Q1's text, so Q2 would refuse it):
+
+   ```json
+   {"sid": "SID", "feedback": {"version": 7, "retry_key": "q2-r1", "revision": 1, "item_id": "Q2",
+     "choice": "accept"}}
+   ```
+
+   A comment with `"private": true` is a note only cleo can read. A note-only
    write leaves the session `version` alone. Editing or archiving a note sends `notes_seq`, the
    number of events in your own note stream as you read it, and a stale value gets 409.
 5. **Look in the web reviewer.** Open the web address `make urls` gives, paste cleo's token and
    open the session. Q1 shows "change" with the quoted text highlighted in its thread, and Q2
    shows "accept". The status filters ("Unresolved", "Changed", "Answered") are alternatives:
-   choosing a second one widens the list to the cards that match either. Search and the card graph
-   then narrow that list. "Reset filters" clears them all. A
+   choosing a second one widens the list to the cards that match either. Search then narrows that
+   list, and so does the card graph, which appears only when cards depend on each other; this
+   guide's two cards do not, so its session shows none. "Reset filters" clears them all. A
    reader sees the answers but is offered no decision. A decision needs a human owner or reviewer.
 
 ## Restart
@@ -235,7 +250,7 @@ GUIDE with GUIDE-1, and GUIDE-2 blocked by GUIDE-1). Item commands go through `c
 
 | ID | You see | Do |
 | --- | --- | --- |
-| RC1 | `401`: no token, or one the server didn't issue | Check the token. The web reviewer goes back to its Connect form, says the token was not accepted and asks for it again. Through the `.mcp.json` bridge every sessions tool is 401: use a client with your header (Setup). |
+| RC1 | `401`: no token, or one the server didn't issue | Check the token. The web reviewer goes back to its Connect form, says the token was not accepted and asks for it again. Over MCP the same refusal is a tool error ending "Next: Send Authorization: Bearer <token> …"; through the `.mcp.json` bridge every sessions tool gets it: use a client with your header (Setup). |
 | RC2 | `403` | Your role doesn't allow this (readers can't answer, agents can't sign, only the owner reopens, archives or packages); ask the owner. |
 | RC3 | `409` version conflict | Reload and reapply the same change under its original retry key, which settles the kept copy; a different change takes a new key and the old copy is dismissed. Your draft is kept in the web reviewer. For a private note, the conflict names your notes: reload and retry with the new `notes_seq`. |
 | RC4 | `409` "Retry key was used with different input" | Use a new retry key for a different write. |
@@ -248,8 +263,10 @@ GUIDE with GUIDE-1, and GUIDE-2 blocked by GUIDE-1). Item commands go through `c
 Stop `make demo`. `make db-reset` empties this checkout's database. Setup also left files that
 the database reset does not touch: the demo tokens in `logs/`, the `.env` file the make bridge
 writes at the checkout's root, the dependencies installed in this checkout's devcontainer, and
-any export or package you downloaded. Remove any MCP client entry you added, and run
+any export or package you downloaded. `make setup` also wrote `web/node_modules` into the
+checkout and set git's hooks path for this clone to `.githooks` (`git config --unset
+core.hooksPath` undoes it). Remove any MCP client entry you added, and run
 `make demo-tokens` to retire the tokens: a running server keeps accepting the tokens it started
 with, so retire them only once `make demo` has stopped. To remove this checkout's containers and
 volumes, use the `template-clean` skill (`make clean`); it touches only what this checkout
-created.
+created, and keeps the `uv-cache` and `pnpm-store` Docker volumes that every checkout shares.
