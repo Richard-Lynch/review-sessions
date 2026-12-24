@@ -2127,3 +2127,41 @@ async def test_a_note_resend_naming_notes_seq_that_races_its_twin_replays(
     note_hidden_once(monkeypatch, repo)
     flow.session = flow.session.model_copy(update={"version": version})
     assert await flow.send(REVIEWER, fields, "twin") == first
+
+
+@pytest.mark.anyio
+async def test_a_sign_off_resent_with_its_exception_keys_reordered_replays(flow: Flow) -> None:
+    """A sign-off and its exception records are typed: reordering their keys is the same request."""
+    await flow.feedback(REVIEWER, item_id="Q1", choice="accept")
+    await flow.feedback(REVIEWER, item_id="Q2", choice="defer")
+    exception: dict[str, object] = {
+        "item_id": "Q2",
+        "owner": OWNER.id,
+        "reason": "Lift survey due next month.",
+        "date": "2026-02-01",
+        "scope": "Step-free route only",
+    }
+    version = flow.session.version
+    first = await flow.sign(REVIEWER, "signed", exceptions=[exception])
+    flow.session = flow.session.model_copy(update={"version": version})
+    reordered = {key: exception[key] for key in reversed(list(exception))}
+    assert await flow.sign(REVIEWER, "signed", exceptions=[reordered]) == first
+
+
+@pytest.mark.anyio
+async def test_a_typed_command_reordered_through_the_port_is_a_reused_key(flow: Flow) -> None:
+    """The port takes a ``Command``'s ``data`` as sent: only the interfaces parse it into fields.
+
+    Over REST and MCP the same membership command, reordered, replays (test_rest); a caller of
+    ``Sessions.mutate`` itself sends the order it means.
+    """
+    target = flow.target("port-order")
+    data: dict[str, JsonValue] = {"id": EDITOR.id, "role": "editor"}
+    await flow.service.mutate(
+        OWNER, target, Command.model_validate({"action": "member", "data": data})
+    )
+    swapped: dict[str, JsonValue] = {"role": "editor", "id": EDITOR.id}
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(
+            OWNER, target, Command.model_validate({"action": "member", "data": swapped})
+        )

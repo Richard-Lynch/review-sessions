@@ -1464,3 +1464,20 @@ def test_a_resend_with_reordered_keys_is_a_reused_retry_key(http: Http) -> None:
     assert refused.status_code == 409
     assert refused.json()["detail"] == "Retry key was used with different input"
     assert refused.json()["recovery"].startswith("Send this input under a new retry key")
+
+
+def test_a_typed_command_resent_with_its_data_keys_reordered_replays(http: Http) -> None:
+    """A membership command's ``data`` is parsed into its fields: their order is not input."""
+    body = {"version": http.version, "retry_key": http.key()}
+    url = f"{API}/{http.sid}/change"
+    data = {"id": EDITOR.id, "role": "editor"}
+    first = http.client.post(
+        url, json=body | {"command": {"action": "member", "data": data}}, headers=ADA
+    )
+    assert first.status_code == 200
+    swapped = {"role": "editor", "id": EDITOR.id}
+    again = http.client.post(
+        url, json=body | {"command": {"data": swapped, "action": "member"}}, headers=ADA
+    )
+    assert again.status_code == 200
+    assert again.json() == first.json()
