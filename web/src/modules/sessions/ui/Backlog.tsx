@@ -57,6 +57,14 @@ function Details({
 }) {
   const { session } = ws;
   const [editing, setEditing] = useState(false);
+  // Focus returns to Edit item when the editor it opened closes (saved or cancelled).
+  const opener = useRef<HTMLButtonElement>(null);
+  const reopen = useRef(false);
+  useEffect(() => {
+    if (editing || !reopen.current) return;
+    reopen.current = false;
+    opener.current?.focus();
+  }, [editing]);
   useEffect(() => {
     onEditing(editing);
     return () => {
@@ -101,6 +109,7 @@ function Details({
           frozen={draft ? undefined : NO_LONGER_DRAFT}
           save={(data) => send('patch_item', { id: item.id, ...data }, `Saved ${itemName(item)}`)}
           close={() => {
+            reopen.current = true;
             setEditing(false);
           }}
         />
@@ -227,6 +236,7 @@ function Details({
           <div className="stack">
             <div className="actions">
               <button
+                ref={opener}
                 type="button"
                 onClick={() => {
                   setEditing(true);
@@ -410,6 +420,14 @@ export function Backlog({ ws }: { ws: Workspace }) {
     then?.();
   };
   const [creating, setCreating] = useState(false);
+  // Focus returns to New item when the editor it opened closes.
+  const newItem = useRef<HTMLButtonElement>(null);
+  const backToNew = useRef(false);
+  useEffect(() => {
+    if (creating || !backToNew.current) return;
+    backToNew.current = false;
+    newItem.current?.focus();
+  }, [creating]);
   const [changes, setChanges] = useState<{ title: string; rows: ItemChange[] }>();
   // What to compare the backlog with: the revision a draft started from, or the one before the
   // published revision.
@@ -449,6 +467,7 @@ export function Backlog({ ws }: { ws: Workspace }) {
         </h3>
         {session.state === 'draft' && permissions(session).edit && !creating && (
           <button
+            ref={newItem}
             type="button"
             className="primary"
             onClick={() => {
@@ -468,6 +487,7 @@ export function Backlog({ ws }: { ws: Workspace }) {
           }
           save={(data) => send('add_item', data, 'Item added')}
           close={() => {
+            backToNew.current = true;
             setCreating(false);
           }}
         />

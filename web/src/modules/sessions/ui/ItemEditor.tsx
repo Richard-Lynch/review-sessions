@@ -59,9 +59,16 @@ export function ItemEditor({
       alive.current = false;
     };
   }, []);
+  // Opening the editor moves keyboard focus into it, to its first field; closing hands focus back
+  // to the control that opened it (the backlog does that).
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    form.current?.querySelector<HTMLElement>('input, select, textarea')?.focus();
+  }, []);
   const heading = item ? `Edit ${itemName(item)}` : 'New item';
   return (
     <form
+      ref={form}
       className="panel stack"
       aria-label={heading}
       onChange={(e) => {

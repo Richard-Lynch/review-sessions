@@ -863,3 +863,38 @@ test('the item editor keeps the feedback panel beside it once there is one', asy
   expect(within(region).getByRole('complementary', { name: 'Feedback on I1' })).toBeInTheDocument();
   expect(region).not.toHaveClass('single');
 });
+
+test('keyboard focus moves into the item editor and back to Edit item on cancel and on save', async () => {
+  const base = museum({ role: 'owner', state: 'draft', revision: 0 });
+  show({ ...base, content: { ...base.content, items: [item('i1', 'Signs')] } });
+  await choose(/· Signs/);
+  const edit = () => screen.getByRole('button', { name: 'Edit item' });
+  edit().focus();
+  await userEvent.keyboard('{Enter}');
+  const form = screen.getByRole('form', { name: 'Edit I1' });
+  expect(form.contains(document.activeElement)).toBe(true);
+  within(form).getByRole('button', { name: 'Cancel' }).focus();
+  await userEvent.keyboard('{Enter}');
+  expect(edit()).toHaveFocus();
+
+  await userEvent.keyboard('{Enter}');
+  const again = screen.getByRole('form', { name: 'Edit I1' });
+  expect(again.contains(document.activeElement)).toBe(true);
+  const title = within(again).getByLabelText('Title');
+  title.focus();
+  await userEvent.keyboard(' for the hall{Enter}');
+  await screen.findByText('Saved I1');
+  expect(edit()).toHaveFocus();
+});
+
+test('keyboard focus moves into the new-item editor and back to New item on cancel', async () => {
+  const base = museum({ role: 'owner', state: 'draft', revision: 0 });
+  show({ ...base, content: { ...base.content, items: [] } });
+  screen.getByRole('button', { name: 'New item' }).focus();
+  await userEvent.keyboard('{Enter}');
+  const form = screen.getByRole('form', { name: 'New item' });
+  expect(form.contains(document.activeElement)).toBe(true);
+  within(form).getByRole('button', { name: 'Cancel' }).focus();
+  await userEvent.keyboard('{Enter}');
+  expect(screen.getByRole('button', { name: 'New item' })).toHaveFocus();
+});
