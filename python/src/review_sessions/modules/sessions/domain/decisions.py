@@ -34,6 +34,8 @@ STATUSES: tuple[Status, ...] = (
 )
 FULL_SCORE = 100
 MAX_VALUE = 2_000  # characters of one before/after value; get_record serves the whole record
+# Changes listed per impact, in cited order; the rest are counted in changes_omitted.
+MAX_IMPACT_CHANGES = 50
 MANIFEST_FORMAT = "review-manifest/2"  # the first published format; RFC 8785 (see canonical)
 HANDOVER_FORMAT = "review-handover/1"
 CARD_EDGES = ("evidence", "depends_on")
@@ -83,6 +85,15 @@ class Impact(Model):
     choice: str | None = None
     baseline: int | None = None
     changes: list[Change] = Field(default_factory=list)
+    changes_omitted: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            f"How many further changes ``changes`` leaves out: it lists at most"
+            f" {MAX_IMPACT_CHANGES}, in cited order; read the records for the rest. The status"
+            " counts them all."
+        ),
+    )
 
 
 class Impacts(Model):

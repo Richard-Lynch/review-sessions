@@ -192,7 +192,16 @@ test('the current answer names who gave it; “your answer” is only yours', ()
   const session = museum({
     feedback: {
       events: [event(1, { item_id: 'Q2', choice: 'accept', actor: { id: 'cleo', kind: 'human' } })],
-      impacts: [{ item_id: 'Q2', status: 'current', choice: 'accept', baseline: 1, changes: [] }],
+      impacts: [
+        {
+          item_id: 'Q2',
+          status: 'current',
+          choice: 'accept',
+          baseline: 1,
+          changes: [],
+          changes_omitted: 0,
+        },
+      ],
       signatures: [],
       blockers: [],
     },
@@ -605,7 +614,14 @@ test('text typed while a comment is saving is kept as the next draft', async () 
 test('the filter buttons toggle and combine, and All or reset clears them', async () => {
   const session = museum();
   session.feedback.impacts = [
-    { item_id: 'Q1', status: 'current', choice: 'accept', baseline: 1, changes: [] },
+    {
+      item_id: 'Q1',
+      status: 'current',
+      choice: 'accept',
+      baseline: 1,
+      changes: [],
+      changes_omitted: 0,
+    },
   ];
   show(session);
   const press = (name: RegExp) => user().click(screen.getByRole('button', { name }));
@@ -938,3 +954,53 @@ test.each([
     expect(drafts.any()).toBe(false);
   },
 );
+
+test('changes the server left out of an impact are counted in an announced notice', () => {
+  const session = museumRound2();
+  const q1 = session.feedback.impacts.find((i) => i.item_id === 'Q1');
+  if (!q1) throw new Error('the fixture has an impact for Q1');
+  q1.changes_omitted = 3;
+  show(session);
+  const changed = screen.getByRole('group', { name: 'What changed in Q1' });
+  const notice = within(changed).getByRole('status');
+  expect(notice).toHaveTextContent('3 further changes are not shown here.');
+  expect(notice).toHaveTextContent('Download handover on the Handover tab.');
+  // Backlog's Compare lists backlog items only, so it is not offered for changes it may not hold.
+  expect(notice).not.toHaveTextContent('Compare');
+  // The listed change is still shown in full.
+  expect(changed).toHaveTextContent(`Now: ${ROUTE_R2}`);
+});
+
+test('one change left out of an impact is counted in the singular', () => {
+  const session = museumRound2();
+  const q1 = session.feedback.impacts.find((i) => i.item_id === 'Q1');
+  if (!q1) throw new Error('the fixture has an impact for Q1');
+  q1.changes_omitted = 1;
+  show(session);
+  const changed = screen.getByRole('group', { name: 'What changed in Q1' });
+  expect(within(changed).getByRole('status')).toHaveTextContent(
+    '1 further change is not shown here.',
+  );
+});
+
+test('in a session of review cards only, the omitted-changes notice points only at the handover', () => {
+  const session = museumRound2();
+  session.content = { ...session.content, items: [] };
+  const q1 = session.feedback.impacts.find((i) => i.item_id === 'Q1');
+  if (!q1) throw new Error('the fixture has an impact for Q1');
+  q1.changes_omitted = 2;
+  show(session);
+  const notice = within(screen.getByRole('group', { name: 'What changed in Q1' })).getByRole(
+    'status',
+  );
+  expect(notice).toHaveTextContent('2 further changes are not shown here.');
+  expect(notice).toHaveTextContent('Download handover on the Handover tab.');
+  expect(notice).not.toHaveTextContent('Backlog');
+});
+
+test('an impact with nothing left out shows no omitted-changes notice', () => {
+  show(museumRound2());
+  const changed = screen.getByRole('group', { name: 'What changed in Q1' });
+  expect(within(changed).queryByRole('status')).toBeNull();
+  expect(changed).not.toHaveTextContent('not shown');
+});

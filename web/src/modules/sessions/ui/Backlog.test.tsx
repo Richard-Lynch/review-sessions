@@ -548,6 +548,7 @@ test('a published item shows its plan and proof, and a stale answer what changed
           truncated: false,
         },
       ],
+      changes_omitted: 0,
     },
   ];
   show(session);

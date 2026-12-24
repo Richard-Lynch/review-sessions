@@ -208,6 +208,17 @@ const VOLATILE = new Set(['created_at', 'updated_at', 'discussion', 'provided'])
  * The answered record's own changed fields, before and after, as the server's `compare` gives
  * them for the record itself (the server also compares what the record cites).
  */
+/** The server's cap on the changes listed per impact (MAX_IMPACT_CHANGES). */
+export const MAX_IMPACT_CHANGES = 50;
+
+/** An impact's changes as the server lists them: the first 50, and a count of the rest. */
+export function capped(changes: Change[]): Pick<Impact, 'changes' | 'changes_omitted'> {
+  return {
+    changes: changes.slice(0, MAX_IMPACT_CHANGES),
+    changes_omitted: Math.max(changes.length - MAX_IMPACT_CHANGES, 0),
+  };
+}
+
 function changesOf(id: string, before: Content, after: Content): Change[] {
   const find = (c: Content) =>
     [...c.cards, ...c.items, ...c.references].find((r) => r.id === id) ?? {};
@@ -294,7 +305,14 @@ export function fakeSessionsApi(...seed: Session[]): Fake {
     return questions.map((id): Impact => {
       const answer = answers.get(id);
       if (!answer)
-        return { item_id: id, status: 'unanswered', choice: null, baseline: null, changes: [] };
+        return {
+          item_id: id,
+          status: 'unanswered',
+          choice: null,
+          baseline: null,
+          changes: [],
+          changes_omitted: 0,
+        };
       const prior = seeded.get(id);
       if (prior?.baseline === answer.revision && prior.choice === answer.choice) return prior;
       const baseline = kept.revisions[answer.revision - 1];
@@ -304,7 +322,7 @@ export function fakeSessionsApi(...seed: Session[]): Fake {
         status: changes.length ? 'needs_review' : 'current',
         choice: answer.choice,
         baseline: answer.revision,
-        changes,
+        ...capped(changes),
       };
     });
   }

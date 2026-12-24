@@ -73,6 +73,9 @@ export const impact = z.object({
   choice: choice.nullable(),
   baseline: count.nullable(),
   changes: z.array(change),
+  /** At most 50 changes are listed, in cited order; this many more were left out (absent from
+   * older servers). Read the records for the rest. */
+  changes_omitted: count.default(0),
 });
 
 export const signature = z.object({

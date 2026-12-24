@@ -1,6 +1,8 @@
 // What changed in a record since the revision its answer was given on (the impact's baseline),
 // before and after, for a review card and a backlog item alike. A change the server clipped can be
-// compared in full from the two revisions' records.
+// compared in full from the two revisions' records. The server lists at most 50 changes: any it
+// left out are counted in a notice, with where the reader can see them, so nobody decides or signs
+// believing the list is complete.
 import { useState } from 'react';
 
 import { own } from '../domain/review.ts';
@@ -75,10 +77,20 @@ export function ImpactChanges({
 }) {
   const { session } = ws;
   const baseline = impact.baseline ?? 0;
-  if (!impact.changes.length) return null;
+  const omitted = impact.changes_omitted;
+  if (!impact.changes.length && omitted === 0) return null;
   return (
     <div className="notice" role="group" aria-label={`What changed in ${name}`}>
       <strong>What changed since R{String(baseline)}</strong>
+      {omitted > 0 && (
+        <p role="status">
+          <strong>
+            {String(omitted)} further {omitted === 1 ? 'change is' : 'changes are'} not shown here.
+          </strong>{' '}
+          The list stops at {String(impact.changes.length)}. Every record of this revision, in full,
+          is in Download handover on the Handover tab.
+        </p>
+      )}
       {impact.changes.map((c, i) => (
         <dl key={i}>
           <dt>

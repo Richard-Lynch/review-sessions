@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 
 import type { FeedbackInput, Session } from '../domain/schemas.ts';
 import { Refusal } from '../ports/SessionsApi.ts';
-import { fakeSessionsApi } from './fakeSessionsApi.ts';
+import { capped, fakeSessionsApi } from './fakeSessionsApi.ts';
 import { item, museum, museumRound2 } from './museum.ts';
 
 const w = (version: number, retry_key: string) => ({ version, retry_key });
@@ -512,4 +512,19 @@ test('a note-only write is checked against notes_seq, not the version, and bumps
     'Mine.',
     'Still mine.',
   ]);
+});
+
+test('an impact lists at most 50 changes and counts the rest, as the server does', () => {
+  const many = Array.from({ length: 53 }, (_, i) => ({
+    record: 'Q1',
+    field: `f${String(i).padStart(2, '0')}`,
+    before: null,
+    after: i,
+    reason: 'changed',
+    truncated: false,
+  }));
+  const listed = capped(many);
+  expect(listed.changes).toEqual(many.slice(0, 50));
+  expect(listed.changes_omitted).toBe(3);
+  expect(capped(many.slice(0, 50))).toEqual({ changes: many.slice(0, 50), changes_omitted: 0 });
 });

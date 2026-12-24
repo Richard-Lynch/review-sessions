@@ -46,7 +46,14 @@ const ALL: Row[] = [
 test('rows default to unanswered and take the impact status', () => {
   const session = museum();
   session.feedback.impacts = [
-    { item_id: 'Q2', status: 'current', choice: 'accept', baseline: 1, changes: [] },
+    {
+      item_id: 'Q2',
+      status: 'current',
+      choice: 'accept',
+      baseline: 1,
+      changes: [],
+      changes_omitted: 0,
+    },
   ];
   expect(rows(session).map((r) => r.status)).toEqual(['unanswered', 'current']);
 });
