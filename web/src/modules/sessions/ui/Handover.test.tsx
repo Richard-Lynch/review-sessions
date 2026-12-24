@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 
-import type { Session } from '../domain/schemas.ts';
+import type { Readiness, Session } from '../domain/schemas.ts';
 import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { event, museum, museumRound2 } from '../test/museum.ts';
 import { Handover } from './Handover.tsx';
@@ -300,6 +300,10 @@ test('a draft for an item that no longer blocks signing is not sent', async () =
   await user().type(within(form).getByLabelText('Scope'), 'Q1');
   await user().click(screen.getByRole('button', { name: 'Reload session' }));
   await screen.findByText('Nothing blocks signing this revision.');
+  // The typed text stays in view, and says why it is not sent.
+  expect(screen.getByRole('region', { name: 'Not sent: Exception for Q1' })).toHaveTextContent(
+    'Q1 no longer blocks signing, so this exception is not sent.',
+  );
   await user().click(screen.getByRole('button', { name: 'Sign revision 2' }));
   // The request carries no exception for Q1 (the fake's own rules still see it, so it refuses).
   await vi.waitFor(() => {
@@ -512,4 +516,202 @@ test('a second Sign press while the signature is in flight leaves the exception 
   release();
   await screen.findByText('Signed revision 2');
   expect(api.calls.filter((c) => c.method === 'sign')).toHaveLength(1);
+});
+
+test('an earlier exception whose owner has left can be replaced by one this signer writes', async () => {
+  const session = museumRound2();
+  session.members = { editor: 'reviewer', cleo: 'owner' };
+  const api = fakeSessionsApi(session);
+  const base = api.readiness.bind(api);
+  // Approved by an earlier signer for an owner who has since been removed from the session.
+  const gone = {
+    item_id: 'Q1',
+    owner: 'ada',
+    reason: 'Theirs',
+    date: '2026-03-01',
+    scope: 'Q1',
+    approved_by: { id: 'dev', kind: 'human' },
+  };
+  api.readiness = async (id, number) => ({
+    ...(await base(id, number)),
+    ready: true,
+    blockers: [],
+    exceptions: [gone],
+  });
+  render(<Harness api={api} initial={session} View={Handover} />);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  const approve = within(earlier).getByRole('checkbox', { name: /I approve this exception/ });
+  // It can't be approved, and says why.
+  expect(approve).toHaveAttribute('aria-disabled', 'true');
+  expect(within(earlier).getByText(/ada is no longer a member/)).toBeInTheDocument();
+  await user().click(approve);
+  expect(approve).not.toBeChecked();
+  const sign = screen.getByRole('button', { name: 'Sign revision 2' });
+  expect(sign).toBeDisabled();
+  await user().click(
+    screen.getByRole('checkbox', { name: 'Write a replacement exception for Q1' }),
+  );
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  await user().selectOptions(within(form).getByLabelText('Owner of the open work'), 'cleo');
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Replacement');
+  await user().type(within(form).getByLabelText('Due by'), '2026-04-01');
+  await user().type(within(form).getByLabelText('Scope'), 'Q1');
+  expect(sign).toBeEnabled();
+  await user().click(sign);
+  await screen.findByText('Signed revision 2');
+  expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
+    { item_id: 'Q1', owner: 'cleo', reason: 'Replacement', date: '2026-04-01', scope: 'Q1' },
+  ]);
+});
+
+/** A Handover whose readiness carries `exceptions` from earlier signers, and nothing else blocking. */
+function earlierExceptions(exceptions: Readiness['exceptions']) {
+  const session = museumRound2();
+  session.members = { editor: 'reviewer', cleo: 'owner' };
+  const api = fakeSessionsApi(session);
+  const base = api.readiness.bind(api);
+  api.readiness = async (id, number) => ({
+    ...(await base(id, number)),
+    ready: true,
+    blockers: [],
+    exceptions,
+  });
+  render(<Harness api={api} initial={session} View={Handover} />);
+  return api;
+}
+
+const owningSigner = () => {
+  const session = museumRound2();
+  session.members = { editor: 'reviewer', cleo: 'owner' };
+  return session;
+};
+
+const exception = (owner: string, approver: string, reason: string) => ({
+  item_id: 'Q1',
+  owner,
+  reason,
+  date: '2026-03-01',
+  scope: 'Q1',
+  approved_by: { id: approver, kind: 'human' },
+});
+
+test('an item with an exception whose owner left is covered once its member-owned exception is approved', async () => {
+  // An earlier signer excepted Q1 for ada, who has left; a later one replaced it with cleo's.
+  const api = earlierExceptions([
+    exception('ada', 'dev', 'Theirs'),
+    exception('cleo', 'bea', 'Replacement'),
+  ]);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  const sign = screen.getByRole('button', { name: 'Sign revision 2' });
+  expect(sign).toBeDisabled();
+  await user().click(within(earlier).getByRole('checkbox', { name: /owned by cleo/ }));
+  expect(sign).toBeEnabled();
+  expect(screen.queryByText(/left\)/)).toBeNull();
+  await user().click(sign);
+  await screen.findByText('Signed revision 2');
+  expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
+    { item_id: 'Q1', owner: 'cleo', reason: 'Replacement', date: '2026-03-01', scope: 'Q1' },
+  ]);
+});
+
+test('the reason an exception cannot be approved is its checkbox’s description, whatever its text', async () => {
+  earlierExceptions([exception('ada', 'dev', 'A reason of several words')]);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  const approve = within(earlier).getByRole('checkbox', { name: /I approve this exception/ });
+  expect(approve).toHaveAccessibleDescription(
+    "ada is no longer a member, so this exception can't be approved. Write your own for Q1 instead.",
+  );
+});
+
+test('writing a replacement keeps its toggle where it was, beside the exception it replaces', async () => {
+  earlierExceptions([exception('ada', 'dev', 'Theirs')]);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  const toggle = within(earlier).getByRole('checkbox', {
+    name: 'Write a replacement exception for Q1',
+  });
+  await user().click(toggle);
+  // The same control, still focused, and the exception being replaced is still shown with it.
+  expect(toggle).toBeChecked();
+  expect(toggle).toHaveFocus();
+  expect(within(earlier).getByText(/owned by ada/)).toBeInTheDocument();
+  expect(within(earlier).getByRole('group', { name: 'Exception for Q1' })).toBeInTheDocument();
+  expect(screen.queryByText('Nothing blocks signing this revision.')).toBeNull();
+  expect(
+    screen.getByText(/covered by the exceptions you approved or are writing/),
+  ).toBeInTheDocument();
+});
+
+test('a replacement whose form goes when the owner returns stays in view, and signing does not clear it', async () => {
+  const api = earlierExceptions([exception('ada', 'dev', 'Theirs')]);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  await user().click(
+    within(earlier).getByRole('checkbox', { name: 'Write a replacement exception for Q1' }),
+  );
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Typed replacement');
+  // Elsewhere, ada is added back: the earlier exception can be approved again, so the
+  // replacement's form goes on the next reload.
+  const stored = await api.read('G1');
+  stored.members = { editor: 'reviewer', cleo: 'owner', ada: 'reviewer' };
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  const kept = await screen.findByRole('region', { name: 'Not sent: Exception for Q1' });
+  expect(within(kept).getByRole('textbox')).toHaveValue(
+    'Why it is acceptable now: Typed replacement\nOwner: editor',
+  );
+  // Why it is not sent: the item still blocks, and the earlier exception can be approved again.
+  expect(kept).toHaveTextContent(
+    'The owner of the earlier exception for Q1 is a member again, so that exception can be approved above and this replacement is not sent.',
+  );
+  expect(kept).not.toHaveTextContent('no longer blocks signing');
+  expect(screen.queryByRole('group', { name: 'Exception for Q1' })).toBeNull();
+  await user().click(screen.getByRole('checkbox', { name: /owned by ada/ }));
+  await user().click(screen.getByRole('button', { name: 'Sign revision 2' }));
+  await screen.findByText('Signed revision 2');
+  // Only what was sent is cleared: the hidden draft is still in view.
+  expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
+    { item_id: 'Q1', owner: 'ada', reason: 'Theirs', date: '2026-03-01', scope: 'Q1' },
+  ]);
+  expect(screen.getByRole('region', { name: 'Not sent: Exception for Q1' })).toBeInTheDocument();
+});
+
+test('an exception typed before readiness fails to reload stays in view, not sent', async () => {
+  const session = owningSigner();
+  const api = fakeSessionsApi(session);
+  render(<Harness api={api} initial={session} View={Handover} />);
+  await user().click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Typed reason');
+  api.failNext(new Error('offline'), 'readiness');
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  const kept = await screen.findByRole('region', { name: 'Not sent: Exception for Q1' });
+  expect(kept).toHaveTextContent(
+    "Readiness could not be loaded, so this exception's form is hidden and it is not sent.",
+  );
+  expect(within(kept).getByRole('textbox')).toHaveValue(
+    'Why it is acceptable now: Typed reason\nOwner: editor',
+  );
+});
+
+test('with only exceptions that cannot be approved left, the summary says to write replacements', async () => {
+  earlierExceptions([exception('ada', 'dev', 'Theirs')]);
+  await screen.findByRole('list', { name: 'Earlier exceptions' });
+  expect(
+    screen.getByText(
+      "The earlier exceptions left can't be approved, as their owners are no longer members: write a replacement for each one above to sign (1 left).",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/approve each one above/)).toBeNull();
+});
+
+test('with an exception that can be approved and one that cannot, for two items, the summary says both', async () => {
+  earlierExceptions([
+    exception('ada', 'dev', 'Theirs'),
+    { ...exception('cleo', 'bea', 'Ours'), item_id: 'Q2', scope: 'Q2' },
+  ]);
+  await screen.findByRole('list', { name: 'Earlier exceptions' });
+  expect(
+    screen.getByText(
+      "Only earlier signers' exceptions cover this revision: approve each one above, or write a replacement where it can't be approved, to sign (2 left).",
+    ),
+  ).toBeInTheDocument();
 });

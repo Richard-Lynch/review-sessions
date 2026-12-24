@@ -309,8 +309,9 @@ export interface FeedbackInput {
   private?: boolean;
   anchor?: Anchor;
   comment_id?: string;
-  /** How many events your private-note stream had when you read it: required to edit or archive
-   * a private note, checked in place of the version by a write that changes only your notes. */
+  /** How many events your private-note stream had when you read it: required to share, edit or
+   * archive a private note, checked in place of the version by a write that changes only your
+   * notes. */
   notes_seq?: number;
 }
 

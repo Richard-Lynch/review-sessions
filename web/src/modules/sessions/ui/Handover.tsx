@@ -2,7 +2,7 @@
 // human reviewer once, with an owned exception for any blocker they accept; owners and agents do
 // not sign), and exports (the signed handover by its real MIME type, and the portable package).
 // Before the first publish there is no revision to check, sign or export.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { approvalKey, memberIds, permissions, reapproved } from '../domain/review.ts';
 
 import type { Readiness, SignException } from '../domain/schemas.ts';
@@ -19,6 +19,19 @@ interface Kept {
   text: string;
 }
 
+/** An exception's typed text, as it is kept in view. */
+function describe(d: Draft): string {
+  return [
+    d.reason && `Why it is acceptable now: ${d.reason}`,
+    d.scope && `Scope: ${d.scope}`,
+    d.date && `Due by: ${d.date}`,
+    d.owner && `Owner: ${d.owner}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+const emptyDraft: Draft = { owner: '', reason: '', date: '', scope: '' };
 const typedText = (d: Draft) => Boolean(d.reason.trim() || d.scope.trim() || d.date);
 
 /**
@@ -28,7 +41,7 @@ const typedText = (d: Draft) => Boolean(d.reason.trim() || d.scope.trim() || d.d
  */
 export function HandoverPanel({ ws }: { ws: Workspace }) {
   const [kept, setKept] = useState<Kept[]>([]);
-  useDraft(kept.length > 0);
+  useDraft(kept.length > 0, 'Unsent exception text');
   return (
     <div className="stack">
       {kept.map((k, i) => (
@@ -61,7 +74,7 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
   // Map, never an object, so no ID collides with a prototype's property.
   const [excepted, setExcepted] = useState<ReadonlyMap<string, Draft>>(new Map());
   // An exception's typed text is a draft; a ticked box alone is not.
-  useDraft([...excepted.values()].some(typedText));
+  useDraft([...excepted.values()].some(typedText), 'Exceptions being written');
   // When this revision's Handover goes (the session moved to another revision), its typed text is
   // handed to the panel to keep in view, never dropped unseen.
   const last = useRef({ excepted, revision: session.revision, keep });
@@ -76,14 +89,7 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
         .map(([item_id, d]) => ({
           revision,
           item_id,
-          text: [
-            d.reason && `Why it is acceptable now: ${d.reason}`,
-            d.scope && `Scope: ${d.scope}`,
-            d.date && `Due by: ${d.date}`,
-            d.owner && `Owner: ${d.owner}`,
-          ]
-            .filter(Boolean)
-            .join('\n'),
+          text: describe(d),
         }));
       if (kept.length) hand?.(kept);
     },
@@ -105,6 +111,9 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
   const writes = may.edit;
   const signs = may.sign;
   const people = memberIds(session);
+  // Element ids for the notes below: built from this panel and a position, never from text the
+  // server sent, so an id never holds a space.
+  const ids = useId();
 
   useEffect(() => {
     if (!published) return;
@@ -166,31 +175,151 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
   // with its reason and approver, and send only those this reader approves.
   // Only drafts for items that block signing now are sent: a draft never goes out unseen.
   const blocking = new Set(items.map((i) => i.item_id));
+  // An earlier signer's exception whose owner is no longer a member can't be approved (the server
+  // refuses it): this signer may write a replacement for its item instead.
+  const orphaned = (readiness?.exceptions ?? []).filter(
+    (e) => e.approved_by.id !== session.actor.id && !people.includes(e.owner),
+  );
+  const replaceable = new Set(orphaned.map((e) => e.item_id));
   // Without readiness (loading, or it failed) the forms are hidden, so nothing is sent.
-  const drafts = readiness ? [...excepted].filter(([item_id]) => blocking.has(item_id)) : [];
+  const drafts = readiness
+    ? [...excepted].filter(([item_id]) => blocking.has(item_id) || replaceable.has(item_id))
+    : [];
   const drafted = new Set(drafts.map(([item_id]) => item_id));
   // An earlier signer's exception is set aside only for an item whose own draft will be sent;
   // otherwise it stays listed, to approve, so every exception this signer needs has a control.
   const earlier = (readiness?.exceptions ?? []).filter(
     (e) => e.approved_by.id !== session.actor.id && !drafted.has(e.item_id),
   );
-  const again = reapproved(session.revision, earlier, approved);
+  const member = (e: { owner: string }) => people.includes(e.owner);
+  const again = reapproved(session.revision, earlier.filter(member), approved);
+  // Replacements being written, for items no blocker form covers.
+  const replacing = drafts.filter(([item_id]) => !blocking.has(item_id));
+  const replaced = new Set(replacing.map(([item_id]) => item_id));
+  // Listed: every earlier exception still to decide on, and those being replaced, which keep their
+  // place (with the replacement's toggle and form) rather than moving while the reader works.
+  const listed = (readiness?.exceptions ?? []).filter(
+    (e) =>
+      e.approved_by.id !== session.actor.id &&
+      (!drafted.has(e.item_id) || (replaced.has(e.item_id) && !member(e))),
+  );
+  // One replacement form per item, under the first of its exceptions whose owner has left.
+  const formAt = new Map<string, number>();
+  listed.forEach((e, i) => {
+    if (!member(e) && !formAt.has(e.item_id)) formAt.set(e.item_id, i);
+  });
   const exceptions: SignException[] = [
     ...drafts.map(([item_id, d]) => ({ item_id, ...d })),
     ...again.send,
   ];
   const complete = exceptions.every((e) => e.owner && e.reason.trim() && e.date && e.scope.trim());
+  // Counted per item, not per exception: an item an earlier signer excepted is covered once this
+  // signer approves one of its exceptions whose owner is a member (or writes a draft for it, which
+  // takes it out of `earlier`). An exception whose owner has left covers nothing by itself.
+  const approvedItems = new Set(again.send.map((e) => e.item_id));
+  const leftEarlier = [...new Set(earlier.map((e) => e.item_id))].filter(
+    (item_id) => !approvedItems.has(item_id),
+  );
   const uncovered = readiness
-    ? items.filter((i) => !drafted.has(i.item_id)).length + again.uncovered.length
+    ? items.filter((i) => !drafted.has(i.item_id)).length + leftEarlier.length
     : blockers.length;
   // Sign waits for readiness: without it, what blocks signing is not known.
   const ready = readiness !== undefined && uncovered === 0 && complete;
+  // Typed exception text whose form is not shown (readiness failed, or the item no longer blocks
+  // signing and has nothing to replace): kept in view, read-only, and never sent.
+  const hidden =
+    failed || readiness
+      ? [...excepted].filter(([item_id, d]) => typedText(d) && !drafted.has(item_id))
+      : [];
   const setDraft = (id: string, patch: Partial<Draft>) => {
     setExcepted((all) => {
       const current = all.get(id);
       return current ? new Map(all).set(id, { ...current, ...patch }) : all;
     });
   };
+
+  const toggle = (item_id: string, draft: Draft | undefined, label: string) => (
+    <label>
+      <input
+        type="checkbox"
+        checked={Boolean(draft)}
+        onChange={(e) => {
+          const on = e.target.checked;
+          setExcepted((all) => {
+            const next = new Map(all);
+            if (on) {
+              next.set(item_id, { owner: people[0] ?? '', reason: '', date: '', scope: '' });
+            } else {
+              next.delete(item_id);
+            }
+            return next;
+          });
+        }}
+      />{' '}
+      {label}
+    </label>
+  );
+  const exceptionForm = (item_id: string, draft: Draft) => (
+    <fieldset>
+      <legend>Exception for {item_id}</legend>
+      <label>
+        Owner of the open work
+        <select
+          required
+          value={draft.owner}
+          aria-readonly={signing || undefined}
+          aria-describedby={pending}
+          onChange={(e) => {
+            if (signing) return;
+            setDraft(item_id, { owner: e.target.value });
+          }}
+        >
+          {people.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Why it is acceptable now
+        <textarea
+          required
+          value={draft.reason}
+          readOnly={signing}
+          aria-describedby={pending}
+          onChange={(e) => {
+            setDraft(item_id, { reason: e.target.value });
+          }}
+        />
+      </label>
+      <label>
+        Due by
+        <input
+          type="date"
+          required
+          value={draft.date}
+          readOnly={signing}
+          aria-describedby={pending}
+          onChange={(e) => {
+            setDraft(item_id, { date: e.target.value });
+          }}
+        />
+      </label>
+      <label>
+        Scope
+        <input
+          required
+          value={draft.scope}
+          readOnly={signing}
+          aria-describedby={pending}
+          onChange={(e) => {
+            setDraft(item_id, { scope: e.target.value });
+          }}
+        />
+      </label>
+    </fieldset>
+  );
 
   if (!published) {
     return (
@@ -242,13 +371,35 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
           {session.feedback.blockers.length > 0 && ' Showing the session’s blockers.'}
         </p>
       )}
+      {hidden.map(([item_id, d]) => (
+        <KeptText
+          key={item_id}
+          label={`Exception for ${item_id}`}
+          text={describe(d)}
+          reason={
+            !readiness
+              ? `Readiness could not be loaded, so this exception's form is hidden and it is not sent. ${NOT_SENT}`
+              : listed.some((e) => e.item_id === item_id && member(e))
+                ? // The replacement's form went because the earlier owner is a member again.
+                  `The owner of the earlier exception for ${item_id} is a member again, so that exception can be approved above and this replacement is not sent. ${NOT_SENT}`
+                : `${item_id} no longer blocks signing, so this exception is not sent. ${NOT_SENT}`
+          }
+          dismiss={() => {
+            setExcepted((all) => {
+              const rest = new Map(all);
+              rest.delete(item_id);
+              return rest;
+            });
+          }}
+        />
+      ))}
       {readiness && (
         <p>
           Open {String(readiness.counts.open)} · deferred {String(readiness.counts.deferred)} ·
           changed {String(readiness.counts.changed)} · excepted {String(readiness.counts.excepted)}
         </p>
       )}
-      {earlier.length > 0 && (
+      {listed.length > 0 && (
         <fieldset>
           <legend>Exceptions earlier signers approved</legend>
           <p className="muted">
@@ -256,13 +407,16 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
             what you approve: read each one and approve it yourself, or resolve the blocker.
           </p>
           <ul aria-label="Earlier exceptions" className="stack">
-            {earlier.map((e) => (
+            {listed.map((e, i) => (
               <li key={approvalKey(session.revision, e)}>
                 <label>
                   <input
                     type="checkbox"
-                    checked={approved.includes(approvalKey(session.revision, e))}
+                    checked={member(e) && approved.includes(approvalKey(session.revision, e))}
+                    aria-disabled={!member(e) || undefined}
+                    aria-describedby={member(e) ? undefined : `${ids}-gone-${String(i)}`}
                     onChange={(ev) => {
+                      if (!member(e)) return; // the server refuses it: see the note below
                       const key = approvalKey(session.revision, e);
                       const on = ev.target.checked;
                       setApproved((all) => (on ? [...all, key] : all.filter((k) => k !== key)));
@@ -271,6 +425,25 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                   I approve this exception: {e.item_id}, owned by {e.owner}, due {e.date} ({e.scope}
                   ). Approved by {e.approved_by.id}: {e.reason}
                 </label>
+                {!member(e) && (
+                  <>
+                    <p className="muted" id={`${ids}-gone-${String(i)}`}>
+                      {e.owner} is no longer a member, so this exception can&apos;t be approved.
+                      Write your own for {e.item_id} instead.
+                    </p>
+                    {formAt.get(e.item_id) === i && (
+                      <>
+                        {toggle(
+                          e.item_id,
+                          excepted.get(e.item_id),
+                          `Write a replacement exception for ${e.item_id}`,
+                        )}
+                        {replaced.has(e.item_id) &&
+                          exceptionForm(e.item_id, excepted.get(e.item_id) ?? emptyDraft)}
+                      </>
+                    )}
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -285,91 +458,8 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                 {b.reasons.map((r) => (
                   <p key={r}>{r}</p>
                 ))}
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(draft)}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      setExcepted((all) => {
-                        const next = new Map(all);
-                        if (on) {
-                          next.set(b.item_id, {
-                            owner: people[0] ?? '',
-                            reason: '',
-                            date: '',
-                            scope: '',
-                          });
-                        } else {
-                          next.delete(b.item_id);
-                        }
-                        return next;
-                      });
-                    }}
-                  />{' '}
-                  Sign with an owned exception for {b.item_id}
-                </label>
-                {draft && (
-                  <fieldset>
-                    <legend>Exception for {b.item_id}</legend>
-                    <label>
-                      Owner of the open work
-                      <select
-                        required
-                        value={draft.owner}
-                        aria-readonly={signing || undefined}
-                        aria-describedby={pending}
-                        onChange={(e) => {
-                          if (signing) return;
-                          setDraft(b.item_id, { owner: e.target.value });
-                        }}
-                      >
-                        {people.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Why it is acceptable now
-                      <textarea
-                        required
-                        value={draft.reason}
-                        readOnly={signing}
-                        aria-describedby={pending}
-                        onChange={(e) => {
-                          setDraft(b.item_id, { reason: e.target.value });
-                        }}
-                      />
-                    </label>
-                    <label>
-                      Due by
-                      <input
-                        type="date"
-                        required
-                        value={draft.date}
-                        readOnly={signing}
-                        aria-describedby={pending}
-                        onChange={(e) => {
-                          setDraft(b.item_id, { date: e.target.value });
-                        }}
-                      />
-                    </label>
-                    <label>
-                      Scope
-                      <input
-                        required
-                        value={draft.scope}
-                        readOnly={signing}
-                        aria-describedby={pending}
-                        onChange={(e) => {
-                          setDraft(b.item_id, { scope: e.target.value });
-                        }}
-                      />
-                    </label>
-                  </fieldset>
-                )}
+                {toggle(b.item_id, draft, `Sign with an owned exception for ${b.item_id}`)}
+                {draft && exceptionForm(b.item_id, draft)}
               </li>
             );
           })}
@@ -384,12 +474,28 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
         </ul>
       ) : !readiness ? (
         !failed && <p>Checking readiness…</p>
-      ) : earlier.length === 0 ? (
+      ) : listed.length === 0 ? (
         <p>Nothing blocks signing this revision.</p>
-      ) : signs && !mine && again.uncovered.length > 0 ? (
+      ) : signs && !mine && leftEarlier.length > 0 ? (
         <p>
-          Only earlier signers&apos; exceptions cover this revision: approve each one above to sign
-          ({String(again.uncovered.length)} left).
+          {(() => {
+            // An item left is approved (one of its exceptions has a member owner) or replaced
+            // (none has): say which the reader must do.
+            const approvable = leftEarlier.filter((id) =>
+              listed.some((e) => e.item_id === id && member(e)),
+            ).length;
+            const left = `(${String(leftEarlier.length)} left)`;
+            return approvable === leftEarlier.length
+              ? `Only earlier signers' exceptions cover this revision: approve each one above to sign ${left}.`
+              : approvable === 0
+                ? `The earlier exceptions left can't be approved, as their owners are no longer members: write a replacement for each one above to sign ${left}.`
+                : `Only earlier signers' exceptions cover this revision: approve each one above, or write a replacement where it can't be approved, to sign ${left}.`;
+          })()}
+        </p>
+      ) : signs && !mine && replacing.length > 0 ? (
+        <p>
+          What blocks signing is covered by the exceptions you approved or are writing; Sign waits
+          until each one you are writing is complete.
         </p>
       ) : signs && !mine ? (
         <p>Every blocker is covered by an exception you approved.</p>
@@ -475,7 +581,12 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                       [session.revision, exceptions],
                       async (w) => {
                         ws.update(await api.sign(session.id, w, session.revision, exceptions));
-                        setExcepted(new Map());
+                        // Only what was sent is cleared: a draft whose form is hidden stays.
+                        setExcepted((all) => {
+                          const rest = new Map(all);
+                          for (const [item_id] of drafts) rest.delete(item_id);
+                          return rest;
+                        });
                         setApproved([]);
                       },
                       `Signed revision ${String(session.revision)}`,

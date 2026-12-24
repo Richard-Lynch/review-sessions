@@ -1,7 +1,9 @@
 // While a write is in flight, no other control sends one: each panel holds a write open, then
-// presses every enabled button (twice, so forms those buttons open are reached too). A control that
-// wrote around the writer's lock would reach the API here; one that uses the writer is told
-// "Busy" (useWriter.test.ts holds that every locked write says so).
+// types into every empty text box and presses every enabled button, three times over, so forms
+// those buttons open are filled and reached too, and buttons an earlier press hid come back. A
+// control that wrote around the writer's lock would reach the API here; one that uses the writer
+// is told "Busy" (useWriter.test.ts holds that every locked write says so). Typing matters: a save
+// with nothing changed, or a post with no text, sends nothing whatever the lock does.
 import { act, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { expect, test } from 'vitest';
@@ -46,7 +48,16 @@ function draft(items: Session['content']['items']): Session {
 }
 
 async function pressEverything() {
-  for (let pass = 0; pass < 2; pass += 1) {
+  for (let pass = 0; pass < 3; pass += 1) {
+    for (const box of screen.queryAllByRole('textbox')) {
+      if (!(box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement)) continue;
+      if (!box.isConnected || box.readOnly || box.disabled || box.value) continue;
+      // A typed quote must be words of the card, so an 'x' there would hold every post back.
+      if (box.labels?.[0]?.textContent.startsWith('Quote from')) continue;
+      await act(async () => {
+        await user().type(box, 'x');
+      });
+    }
     for (const button of screen.queryAllByRole('button')) {
       if (!button.isConnected || button.hasAttribute('disabled')) continue;
       await act(async () => {

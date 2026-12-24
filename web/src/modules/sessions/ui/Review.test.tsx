@@ -901,11 +901,14 @@ test('pressing an answer again after someone else changed it never claims a save
 function showCounting(session: Session) {
   const typed = new Set<string>();
   const drafts: Drafts = {
-    report(id, now) {
-      if (now) typed.add(id);
-      else typed.delete(id);
+    report(id, place) {
+      if (place === null) typed.delete(id);
+      else typed.add(id);
     },
     any: () => typed.size > 0,
+    places: () => [],
+    subscribe: () => () => undefined,
+    version: () => 0,
   };
   const api = fakeSessionsApi(session);
   render(
@@ -1003,4 +1006,26 @@ test('an impact with nothing left out shows no omitted-changes notice', () => {
   const changed = screen.getByRole('group', { name: 'What changed in Q1' });
   expect(within(changed).queryByRole('status')).toBeNull();
   expect(changed).not.toHaveTextContent('not shown');
+});
+
+test('a card hidden by the filters with unsent text is named in a visible notice that shows it', async () => {
+  const { card } = show();
+  await user().type(within(card('Q1')).getByLabelText('Comment on Q1'), 'Keep me');
+  await user().type(screen.getByLabelText('Find a card'), 'Q2');
+  expect(screen.queryByRole('textbox', { name: 'Comment on Q1' })).toBeNull(); // out of view
+  const notice = screen.getByRole('region', { name: 'Unsent text out of view' });
+  expect(notice).toHaveTextContent('Q1');
+  // Announced: it appears inside a live region that was there before it.
+  expect(notice.closest('[role="status"]')).not.toBeNull();
+  await user().click(within(notice).getByRole('button', { name: 'Show all cards' }));
+  const box = screen.getByRole('textbox', { name: 'Comment on Q1' });
+  expect(box).toHaveValue('Keep me');
+  expect(screen.queryByRole('region', { name: 'Unsent text out of view' })).toBeNull();
+  // Focus moves to the card shown: its article, named by the card's title.
+  const article = screen
+    .getAllByRole('article')
+    .find((a) => within(a).queryByText('Q1', { selector: '.tag' }));
+  if (!article) throw new Error('no card Q1');
+  expect(article).toHaveFocus();
+  expect(article).toHaveAccessibleName(within(article).getByRole('heading').textContent);
 });

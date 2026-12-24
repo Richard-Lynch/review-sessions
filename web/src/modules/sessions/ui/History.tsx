@@ -17,27 +17,41 @@ export function History({ ws }: { ws: Workspace }) {
   // so a reload never overtakes a later page; a reload starts the paging again.
   const [loadingFrom, setLoadingFrom] = useState<number | null>(null);
   const asked = useRef<number | null>(null);
+  // The later-page request whose end may clear `asked` and `loadingFrom`: a request that ends
+  // after a newer one began (a reload came between them) touches neither.
+  const pending = useRef<object | null>(null);
   const published = session.revision > 0;
+  // Which load of the first page the list is built on. A later page joins the list only if no
+  // reload began after it was asked for (else its cursor belongs to the old list: a gap), and
+  // while the first page is re-read Load later says so and asks for nothing.
+  const load = `${session.id}:${String(session.version)}:${String(ws.loaded)}`;
+  const current = useRef(load);
+  const [settled, setSettled] = useState<string>();
+  const rereading = settled !== load;
 
   useEffect(() => {
     let live = true;
     asked.current = null;
+    current.current = load;
     api.history(session.id, 0).then(
       (page) => {
         if (!live) return;
         setError('');
         setEvents(page.events);
         setNext(page.next_cursor);
+        setSettled(load);
       },
       () => {
-        if (live) setError('History could not be loaded. Reload the session to try again.');
+        if (!live) return;
+        setError('History could not be loaded. Reload the session to try again.');
+        setSettled(load);
       },
     );
     return () => {
       live = false;
     };
     // `ws.loaded` too: a reload retries a failed load even when the version has not moved.
-  }, [api, session.id, session.version, ws.loaded]);
+  }, [api, session.id, session.version, ws.loaded, load]);
 
   useEffect(() => {
     if (!published) return;
@@ -116,17 +130,25 @@ export function History({ ws }: { ws: Workspace }) {
           // One request per cursor: disabled while it runs, and a cursor already asked for is
           // never asked again (two presses would append the same page twice).
           disabled={loadingFrom === next}
+          aria-disabled={rereading || undefined}
+          aria-describedby={rereading ? 'history-rereading' : undefined}
           onClick={() => {
-            if (asked.current === next) return;
+            if (rereading || asked.current === next) return;
             asked.current = next;
             setLoadingFrom(next);
+            const from = load;
+            const mine = {};
+            pending.current = mine;
             void ws.writer
               .read(async () => {
                 const page = await api.history(session.id, next);
+                if (current.current !== from) return; // a reload began: its list starts afresh
                 setEvents((before) => [...before, ...page.events]);
                 setNext(page.next_cursor);
               })
               .then((ok) => {
+                if (pending.current !== mine) return;
+                pending.current = null;
                 // A failed read may be tried again for the same cursor.
                 if (!ok) asked.current = null;
                 setLoadingFrom(null);
@@ -135,6 +157,11 @@ export function History({ ws }: { ws: Workspace }) {
         >
           Load later history
         </button>
+      )}
+      {next !== null && rereading && (
+        <p className="muted" id="history-rereading" role="status">
+          Reloading the first page of history: later pages can be loaded once it is back.
+        </p>
       )}
     </div>
   );

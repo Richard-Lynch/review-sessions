@@ -29,6 +29,8 @@ export function CardView({ row, ws, keep }: { row: Row; ws: Workspace; keep?: Ke
       <article
         className={status === 'needs_review' ? 'card changed' : 'card'}
         aria-labelledby={`${ids}-t`}
+        // Focusable from script only: the unsent-text notice moves focus to the card it shows.
+        tabIndex={-1}
       >
         <div className="line">
           <span className="tag">{card.id}</span>

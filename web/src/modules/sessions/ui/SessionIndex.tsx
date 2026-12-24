@@ -1,5 +1,6 @@
 // The session index: one page at a time (cursor), stable links, a new draft and an import.
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import type { Catalog, ContentInput, Session } from '../domain/schemas.ts';
 import type { SessionsApi } from '../ports/SessionsApi.ts';
@@ -37,7 +38,8 @@ export function SessionIndex({
   const [title, setTitle] = useState('');
   const [question, setQuestion] = useState('');
   const [source, setSource] = useState('');
-  useDraft(Boolean(title.trim() || question.trim() || source.trim()));
+  useDraft(Boolean(title.trim() || question.trim()), 'New session');
+  useDraft(Boolean(source.trim()), 'Import a package');
   // The forms as typed now, read when a create or an import returns.
   // A form is read-only while its own request is in flight: the page moves to the new session when
   // it succeeds, so text typed meanwhile would be lost. Read-only, not disabled, keeps focus.
@@ -182,8 +184,12 @@ export function SessionIndex({
               })
               .then((ok) => {
                 if (!ok || !made) return;
-                setTitle((now) => (now === title ? '' : now));
-                setQuestion((now) => (now === question ? '' : now));
+                // Cleared and reported before the page is asked to leave: the sent text is not a
+                // draft any more, so the leave prompt never lists it.
+                flushSync(() => {
+                  setTitle((now) => (now === title ? '' : now));
+                  setQuestion((now) => (now === question ? '' : now));
+                });
                 finish(made, typed.current.source.trim() !== '');
               });
           }}
@@ -254,7 +260,9 @@ export function SessionIndex({
               })
               .then((ok) => {
                 if (!ok || !made) return;
-                setSource((now) => (now === sent ? '' : now));
+                flushSync(() => {
+                  setSource((now) => (now === sent ? '' : now));
+                });
                 const other = typed.current;
                 finish(made, Boolean(other.title.trim() || other.question.trim()));
               });

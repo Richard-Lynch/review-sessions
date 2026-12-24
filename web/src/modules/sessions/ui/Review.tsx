@@ -1,11 +1,12 @@
 // The review page: progress, a search, combinable filters, the dependency graph and the cards.
 // Filter totals, the graph selection and the rows shown come from one `view`, so they agree.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Filter } from '../domain/review.ts';
 import { cardGraph, FILTERS, isDecision, rows, view } from '../domain/review.ts';
 import { CardView } from './CardView.tsx';
 import type { Workspace } from './context.ts';
+import { DraftScope } from './DraftScope.tsx';
 import { useDraft } from './drafts.ts';
 import { Graph } from './Graph.tsx';
 import { KeptText, NOT_SENT } from './KeptText.tsx';
@@ -16,13 +17,31 @@ export function Review({ ws }: { ws: Workspace }) {
   const [selected, setSelected] = useState<string>();
   // Text typed on a card the session no longer has stays in view, read-only, until dismissed.
   const [gone, setGone] = useState<{ label: string; text: string }[]>([]);
-  useDraft(gone.length > 0);
+  useDraft(gone.length > 0, 'Unsent text from cards no longer in the session');
+  // Cards holding unsent text: one the filters hide is named in a notice, never only in the
+  // leave prompt.
+  const [holding, setHolding] = useState<string[]>([]);
+  // A card shown from the unsent-text notice takes focus once it is in view (the notice goes).
+  const boxes = useRef(new Map<string, HTMLDivElement>());
+  const reveal = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = reveal.current;
+    if (id === undefined) return;
+    reveal.current = undefined;
+    boxes.current.get(id)?.querySelector<HTMLElement>('article[aria-labelledby]')?.focus();
+  });
   const all = rows(ws.session);
   const { visible, totals } = view(all, query, chosen, selected);
   const graph = cardGraph(all);
   const decisions = all.filter(isDecision);
   const answered = decisions.filter((r) => r.status === 'current').length;
   const filtered = query !== '' || chosen.length > 0 || selected !== undefined;
+  const reset = () => {
+    setQuery('');
+    setChosen([]);
+    setSelected(undefined);
+  };
+  const unseen = all.filter((r) => !visible.includes(r) && holding.includes(r.card.id));
 
   const keptList = gone.map((g, i) => (
     <KeptText
@@ -86,15 +105,7 @@ export function Review({ ws }: { ws: Workspace }) {
                 {name} ({String(totals[name])})
               </button>
             ))}
-            <button
-              type="button"
-              disabled={!filtered}
-              onClick={() => {
-                setQuery('');
-                setChosen([]);
-                setSelected(undefined);
-              }}
-            >
+            <button type="button" disabled={!filtered} onClick={reset}>
               Reset filters
             </button>
           </div>
@@ -114,17 +125,46 @@ export function Review({ ws }: { ws: Workspace }) {
         Showing {String(visible.length)} of {String(all.length)} cards
         {selected ? ` near ${selected}` : ''}.
       </p>
+      {/* Always mounted, so the notice is announced when it appears. */}
+      <div role="status">
+        {unseen.length > 0 && (
+          <section className="notice" aria-label="Unsent text out of view">
+            <p>
+              Unsent text is kept on {unseen.map((r) => r.card.id).join(', ')}, hidden by the
+              filters.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                reveal.current = unseen[0]?.card.id;
+                reset();
+              }}
+            >
+              Show all cards
+            </button>
+          </section>
+        )}
+      </div>
       {keptList}
       {/* Hidden, not unmounted: a filtered-out card keeps its unsaved draft. */}
       {all.map((r) => (
-        <div key={r.card.id} hidden={!visible.includes(r)}>
-          <CardView
-            row={r}
-            ws={ws}
-            keep={(label, text) => {
-              setGone((all) => [...all, { label, text }]);
-            }}
-          />
+        <div
+          key={r.card.id}
+          hidden={!visible.includes(r)}
+          ref={(el) => {
+            if (el) boxes.current.set(r.card.id, el);
+            else boxes.current.delete(r.card.id);
+          }}
+        >
+          <DraftScope id={r.card.id} name={`Card ${r.card.id}`} holding={setHolding}>
+            <CardView
+              row={r}
+              ws={ws}
+              keep={(label, text) => {
+                setGone((all) => [...all, { label, text }]);
+              }}
+            />
+          </DraftScope>
         </div>
       ))}
     </div>

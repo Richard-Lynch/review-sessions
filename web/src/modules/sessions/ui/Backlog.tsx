@@ -23,6 +23,7 @@ import { ImpactChanges } from './ImpactChanges.tsx';
 import { BacklogReport, OtherFields, RolledUp } from './ItemFields.tsx';
 import { ItemEditor } from './ItemEditor.tsx';
 import { KeptText, NO_LONGER_DRAFT } from './KeptText.tsx';
+import { DraftScope } from './DraftScope.tsx';
 import { useDraft } from './drafts.ts';
 import type { Sent } from './useWriter.ts';
 
@@ -57,6 +58,18 @@ function Details({
 }) {
   const { session } = ws;
   const [editing, setEditing] = useState(false);
+  // Focus returns to Edit item when the editor it opened closes (saved or cancelled), if it was
+  // still in the editor: a save that lands after the reader moved on leaves focus where it is.
+  // With Edit item gone (the session left draft meanwhile), the item's title takes it.
+  const opener = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const editorBox = useRef<HTMLDivElement>(null);
+  const reopen = useRef(false);
+  useEffect(() => {
+    if (editing || !reopen.current) return;
+    reopen.current = false;
+    (opener.current ?? title.current)?.focus();
+  }, [editing]);
   useEffect(() => {
     onEditing(editing);
     return () => {
@@ -64,7 +77,7 @@ function Details({
     };
   }, [editing, onEditing]);
   const [text, setText] = useState('');
-  useDraft(text.trim() !== '');
+  useDraft(text.trim() !== '', 'Add to the shared discussion');
   const [target, setTarget] = useState('');
   const items = session.content.items;
   const parentId =
@@ -89,29 +102,53 @@ function Details({
   if (editing) {
     // The same root and child positions as the view below, so the feedback panel (and any text
     // typed or kept in it) stays mounted while the item is edited.
+    // With no feedback panel (revision 0) the editor takes the whole row: a class change, so the
+    // root stays the same element.
     return (
-      <section className="group" aria-label={`Item ${itemName(item)}`}>
-        <ItemEditor
-          item={item}
-          frozen={draft ? undefined : NO_LONGER_DRAFT}
-          save={(data) => send('patch_item', { id: item.id, ...data }, `Saved ${itemName(item)}`)}
-          close={() => {
-            setEditing(false);
-          }}
-        />
-        {null}
+      <section
+        className={feedback ? 'group' : 'group single'}
+        aria-label={`Item ${itemName(item)}`}
+        tabIndex={-1}
+      >
+        <div ref={editorBox}>
+          <ItemEditor
+            item={item}
+            frozen={draft ? undefined : NO_LONGER_DRAFT}
+            save={(data) => send('patch_item', { id: item.id, ...data }, `Saved ${itemName(item)}`)}
+            close={() => {
+              reopen.current = focusWasIn(editorBox.current);
+              setEditing(false);
+            }}
+          />
+        </div>
+        {text.trim() ? (
+          // The discussion box is not shown while the item is edited: its text stays in view.
+          <aside className="notice stack" aria-label="Unsent discussion text">
+            <p>
+              Your discussion text is kept, not sent. It can be edited and posted again once the
+              editor closes, if this revision is still a draft; if not, it stays in view to copy.
+            </p>
+            <label>
+              Add to the shared discussion (not sent)
+              <textarea readOnly value={text} />
+            </label>
+          </aside>
+        ) : null}
         {feedback}
       </section>
     );
   }
   return (
-    <section className="group" aria-label={`Item ${itemName(item)}`}>
+    // Focusable from script only: the unsent-text notice moves focus to the item it shows.
+    <section className="group" aria-label={`Item ${itemName(item)}`} tabIndex={-1}>
       <article>
         <p className="tag">
           {item.kind} · {itemName(item)}
           {item.archived && ' · archived'}
         </p>
-        <h3>{item.title}</h3>
+        <h3 ref={title} tabIndex={-1}>
+          {item.title}
+        </h3>
         {impact && <ImpactChanges impact={impact} name={itemName(item)} ws={ws} />}
         <div ref={body}>
           <Blocks
@@ -222,6 +259,7 @@ function Details({
           <div className="stack">
             <div className="actions">
               <button
+                ref={opener}
                 type="button"
                 onClick={() => {
                   setEditing(true);
@@ -382,6 +420,12 @@ function estimate(item: Item): string {
   return parts.join(' · ') || '—';
 }
 
+/** Whether focus is in `box`, or nowhere in particular (the page itself). */
+function focusWasIn(box: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || Boolean(box?.contains(active));
+}
+
 export function Backlog({ ws }: { ws: Workspace }) {
   const { session } = ws;
   const [mode, setMode] = useState<ViewName>('List');
@@ -394,6 +438,8 @@ export function Backlog({ ws }: { ws: Workspace }) {
   // unsaved discussion text and feedback drafts (comment, quote, comment edit) survive choosing
   // another item and coming back, as Review keeps a filtered-out card's draft.
   const [visited, setVisited] = useState<string[]>([]);
+  // Items holding unsent text: one not shown is named in a notice, never only in the leave prompt.
+  const [holding, setHolding] = useState<string[]>([]);
   const choose = (id: string | undefined, then?: () => void) => {
     if (editorOpen && id !== selected) {
       setHeld('Save or cancel the open edit first; it is kept until you do.');
@@ -404,7 +450,27 @@ export function Backlog({ ws }: { ws: Workspace }) {
     if (id !== undefined) setVisited((all) => (all.includes(id) ? all : [...all, id]));
     then?.();
   };
+  // An item shown from the unsent-text notice takes focus once it is in view (its button goes).
+  const boxes = useRef(new Map<string, HTMLDivElement>());
+  const reveal = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = reveal.current;
+    if (id === undefined) return;
+    reveal.current = undefined;
+    boxes.current.get(id)?.querySelector<HTMLElement>('section[aria-label]')?.focus();
+  });
   const [creating, setCreating] = useState(false);
+  // Focus returns to New item when the editor it opened closes, if it was still in the editor;
+  // with New item gone (the session left draft meanwhile), the backlog's heading takes it.
+  const newItem = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const newBox = useRef<HTMLDivElement>(null);
+  const backToNew = useRef(false);
+  useEffect(() => {
+    if (creating || !backToNew.current) return;
+    backToNew.current = false;
+    (newItem.current ?? heading.current)?.focus();
+  }, [creating]);
   const [changes, setChanges] = useState<{ title: string; rows: ItemChange[] }>();
   // What to compare the backlog with: the revision a draft started from, or the one before the
   // published revision.
@@ -439,11 +505,12 @@ export function Backlog({ ws }: { ws: Workspace }) {
   return (
     <div className="stack">
       <div className="line">
-        <h3>
+        <h3 ref={heading} tabIndex={-1}>
           Backlog · {String(visible.length)} of {String(items.length)} items
         </h3>
         {session.state === 'draft' && permissions(session).edit && !creating && (
           <button
+            ref={newItem}
             type="button"
             className="primary"
             onClick={() => {
@@ -456,16 +523,19 @@ export function Backlog({ ws }: { ws: Workspace }) {
       </div>
       <BacklogReport session={session} />
       {creating && (
-        <ItemEditor
-          item={undefined}
-          frozen={
-            session.state === 'draft' && permissions(session).edit ? undefined : NO_LONGER_DRAFT
-          }
-          save={(data) => send('add_item', data, 'Item added')}
-          close={() => {
-            setCreating(false);
-          }}
-        />
+        <div ref={newBox}>
+          <ItemEditor
+            item={undefined}
+            frozen={
+              session.state === 'draft' && permissions(session).edit ? undefined : NO_LONGER_DRAFT
+            }
+            save={(data) => send('add_item', data, 'Item added')}
+            close={() => {
+              backToNew.current = focusWasIn(newBox.current);
+              setCreating(false);
+            }}
+          />
+        </div>
       )}
       <div className="filters" role="search">
         <label>
@@ -580,12 +650,48 @@ export function Backlog({ ws }: { ws: Workspace }) {
         </div>
       )}
       {held && <p role="alert">{held}</p>}
+      {/* Always mounted, so the notice is announced when it appears. */}
+      <div role="status">
+        {(() => {
+          const unseen = items.filter((i) => i.id !== current?.id && holding.includes(i.id));
+          return (
+            unseen.length > 0 && (
+              <section className="notice" aria-label="Unsent text out of view">
+                <p>Unsent text is kept on an item not shown now:</p>
+                <div className="actions">
+                  {unseen.map((i) => (
+                    <button
+                      key={i.id}
+                      type="button"
+                      onClick={() => {
+                        reveal.current = i.id;
+                        choose(i.id);
+                      }}
+                    >
+                      Show {itemName(i)}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )
+          );
+        })()}
+      </div>
       {visited.map((id) => {
         const item = items.find((i) => i.id === id);
         return (
           item && (
-            <div key={id} hidden={id !== current?.id}>
-              <Details ws={ws} item={item} run={run} send={send} onEditing={setEditorOpen} />
+            <div
+              key={id}
+              hidden={id !== current?.id}
+              ref={(el) => {
+                if (el) boxes.current.set(id, el);
+                else boxes.current.delete(id);
+              }}
+            >
+              <DraftScope id={id} name={`Item ${itemName(item)}`} holding={setHolding}>
+                <Details ws={ws} item={item} run={run} send={send} onEditing={setEditorOpen} />
+              </DraftScope>
             </div>
           )
         );

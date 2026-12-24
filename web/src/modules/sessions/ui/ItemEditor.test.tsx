@@ -231,3 +231,69 @@ test('a save that landed closes the editor, and what it sent is not kept', async
   await user().click(screen.getByRole('button', { name: 'Save item' }));
   expect(close).toHaveBeenCalledTimes(1);
 });
+
+test('an earlier lost-answer value is still the reader’s own after a later one, while others are reported', async () => {
+  const before = item('hours', 'Hours copy');
+  const close = vi.fn();
+  // Two saves of different values, both without an answer: either may have landed.
+  const twice = async (save: ReturnType<typeof answers>) => {
+    const view = render(<ItemEditor item={before} save={save} close={close} />);
+    const title = screen.getByLabelText('Title');
+    await user().clear(title);
+    await user().type(title, 'Opening hours');
+    await user().click(screen.getByRole('button', { name: 'Save item' }));
+    await user().clear(title);
+    await user().type(title, 'Opening Hours');
+    await user().click(screen.getByRole('button', { name: 'Save item' }));
+    return { ...view, title };
+  };
+  // The reload shows the first value: the reader's own, so a new value saves with no notice.
+  const mine = answers('unknown', 'unknown', 'saved');
+  const first = await twice(mine);
+  first.rerender(
+    <ItemEditor item={{ ...before, title: 'Opening hours' }} save={mine} close={close} />,
+  );
+  await user().clear(first.title);
+  await user().type(first.title, 'Gallery hours');
+  await user().click(screen.getByRole('button', { name: 'Save item' }));
+  expect(screen.queryByText(/Someone else changed/)).toBeNull();
+  expect(mine).toHaveBeenCalledTimes(3);
+  first.unmount();
+  // The reload shows a value neither save sent: someone else's, so the notice appears.
+  const theirs = answers('unknown', 'unknown');
+  const second = await twice(theirs);
+  second.rerender(
+    <ItemEditor item={{ ...before, title: 'Visitor times' }} save={theirs} close={close} />,
+  );
+  await user().click(screen.getByRole('button', { name: 'Save item' }));
+  expect(screen.getByText(/Someone else changed title/)).toBeInTheDocument();
+  expect(theirs).toHaveBeenCalledTimes(2);
+});
+
+test('remembered lost-answer values are kept apart per field', async () => {
+  const before = item('hours', 'Hours copy');
+  const save = answers('unknown');
+  const close = vi.fn();
+  const { rerender } = render(<ItemEditor item={before} save={save} close={close} />);
+  const title = screen.getByLabelText('Title');
+  const owner = screen.getByLabelText('Owner');
+  await user().clear(title);
+  await user().type(title, 'Opening hours');
+  await user().clear(owner);
+  await user().type(owner, 'ada');
+  await user().click(screen.getByRole('button', { name: 'Save item' }));
+  // The reload shows the reader's own title, and an owner someone else set to the very text the
+  // reader sent as the title: remembered for title only, it is still their change to owner.
+  rerender(
+    <ItemEditor
+      item={{ ...before, title: 'Opening hours', owner: 'Opening hours' }}
+      save={save}
+      close={close}
+    />,
+  );
+  await user().click(screen.getByRole('button', { name: 'Save item' }));
+  const notice = screen.getByText(/Someone else changed/);
+  expect(notice).toHaveTextContent('Someone else changed owner since');
+  expect(notice).not.toHaveTextContent('title');
+  expect(save).toHaveBeenCalledTimes(1);
+});

@@ -49,7 +49,7 @@ export function ItemEditor({
   const [pending, setPending] = useState(false);
   // Typed input: any field that differs from where editing began (checked on every change).
   const [changed, setChanged] = useState(false);
-  useDraft(changed || source !== (baseline?.body ?? ''));
+  useDraft(changed || source !== (baseline?.body ?? ''), item ? 'Item editor' : 'New item');
   // False once this editor is gone: a late answer then neither updates nor closes anything (the
   // editor open by then is another one).
   const alive = useRef(true);
@@ -59,9 +59,16 @@ export function ItemEditor({
       alive.current = false;
     };
   }, []);
+  // Opening the editor moves keyboard focus into it, to its first field; closing hands focus back
+  // to the control that opened it (the backlog does that).
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    form.current?.querySelector<HTMLElement>('input, select, textarea')?.focus();
+  }, []);
   const heading = item ? `Edit ${itemName(item)}` : 'New item';
   return (
     <form
+      ref={form}
       className="panel stack"
       aria-label={heading}
       onChange={(e) => {
