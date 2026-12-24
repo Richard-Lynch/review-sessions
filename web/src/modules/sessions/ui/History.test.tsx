@@ -209,3 +209,42 @@ test('after a reload the later history can be loaded again, and a failed page re
     expect(screen.getAllByText(/v6 · feedback/)).toHaveLength(1);
   });
 });
+
+test('a later page asked for while a reload re-reads the first page never leaves a gap', async () => {
+  const session = museumRound2();
+  const api = fakeSessionsApi(session);
+  const pages: Record<number, HistoryPage> = {
+    0: { events: [entry(1, 'create')], next_cursor: 1 },
+    1: { events: [entry(2, 'add_item')], next_cursor: 2 },
+    2: { events: [entry(3, 'publish')], next_cursor: null },
+  };
+  const held = new Map<number, () => void>();
+  let hold = false;
+  api.history = (_id, cursor) => {
+    const page = pages[cursor] ?? { events: [], next_cursor: null };
+    if (!hold) return Promise.resolve(page);
+    return new Promise((resolve) => {
+      held.set(cursor, () => {
+        resolve(page);
+      });
+    });
+  };
+  render(<Harness api={api} initial={session} View={History} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Load later history' }));
+  await screen.findByText(/v2 · add_item/);
+  hold = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Reload session' }));
+  await vi.waitFor(() => {
+    expect(held.has(0)).toBe(true);
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Load later history' }));
+  held.get(0)?.();
+  held.get(2)?.();
+  await screen.findByText(/v1 · create/);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const versions = screen
+    .getAllByRole('listitem')
+    .map((li) => Number(/^v(\d+)/.exec(li.textContent)?.[1]));
+  // Contiguous from the first page: 1, then 2, then 3, with none missing.
+  expect(versions).toEqual(versions.map((_v, i) => i + 1));
+});
