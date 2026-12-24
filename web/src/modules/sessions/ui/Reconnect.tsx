@@ -3,7 +3,7 @@
 // tried with one read of the open session; only the same reader carries on, by the actor the
 // server names in that answer, never by anything typed or kept here. Nothing is sent again:
 // whatever was refused is sent by the reader pressing it again.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import type { Session } from '../domain/schemas.ts';
 import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
@@ -17,6 +17,11 @@ function why(error: unknown): string {
     return `The server did not accept that token either. ${KEPT}`;
   if (error instanceof Refusal && (error.status === 403 || error.status === 404))
     return `That token cannot open this session. ${KEPT}`;
+  // An answer that is an error on the server's side is not "no answer": say which it was.
+  if (error instanceof Refusal && error.status >= 500)
+    return `The token could not be checked: the server answered with an error of its own. ${KEPT} Try again.`;
+  if (error instanceof Refusal)
+    return `The token could not be checked: the server refused the check. ${KEPT}`;
   return `The token could not be checked: the server did not answer. ${KEPT} Try again.`;
 }
 
@@ -33,25 +38,52 @@ function typing(): boolean {
 export function Reconnect({
   connect,
   session,
+  accepted,
   resume,
 }: {
   connect: Connect;
+  /** Whether the server ever accepted the token now refused (a link opened with a wrong token
+   * was never accepted: it did not stop being accepted). */
+  accepted: boolean;
   /** The session in view, if any: a new token must open it as the same reader. */
   session: Session | undefined;
   /** Carry on over `next`; `back` is where focus was when the panel appeared. */
   resume: (next: SessionsApi, back: Element | null) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
+  const carryOn = useRef<HTMLButtonElement>(null);
+  const offeredText = useId();
   const back = useRef<Element | null>(null);
+  // Set once: under StrictMode the mount effect runs twice, and the second run would find focus
+  // already moved into this panel.
+  const recorded = useRef(false);
+  // A check that ends after the panel has gone (the reader disconnected, or carried on another
+  // way) changes nothing.
+  const alive = useRef(true);
   const [problem, setProblem] = useState('');
   const [checking, setChecking] = useState(false);
   // On the index no reader is known yet: a token that lists sessions is offered, not taken.
   const [offered, setOffered] = useState<SessionsApi>();
 
   useEffect(() => {
-    back.current = document.activeElement;
-    if (!typing()) field.current?.focus();
+    alive.current = true;
+    if (!recorded.current) {
+      recorded.current = true;
+      back.current = document.activeElement;
+      if (!typing()) field.current?.focus();
+    }
+    return () => {
+      alive.current = false;
+    };
   }, []);
+  // The accepted step is announced by moving focus to its first button, which it describes; going
+  // back from it ("Not this token") puts focus in the token field again.
+  const shownOffer = useRef(false);
+  useEffect(() => {
+    if (offered) carryOn.current?.focus();
+    else if (shownOffer.current) field.current?.focus();
+    shownOffer.current = offered !== undefined;
+  }, [offered]);
 
   async function check(token: string) {
     const next = connect(token);
@@ -60,10 +92,11 @@ export function Reconnect({
     try {
       if (!session) {
         await next.list(0);
-        setOffered(next);
+        if (alive.current) setOffered(next);
         return;
       }
       const read = await next.read(session.id);
+      if (!alive.current) return;
       if (read.actor.id !== session.actor.id || read.actor.kind !== session.actor.kind) {
         setProblem(
           `That token is for someone else, so it was not used. ${KEPT} To carry on, enter your own token, or copy your text and disconnect.`,
@@ -72,26 +105,33 @@ export function Reconnect({
       }
       resume(next, back.current);
     } catch (error) {
-      setProblem(why(error));
+      if (alive.current) setProblem(why(error));
     } finally {
-      setChecking(false);
+      if (alive.current) setChecking(false);
     }
   }
 
   return (
     <section className="notice stack" aria-label="Reconnect">
       <p role="alert">
-        <strong>The server no longer accepts your token.</strong> {KEPT} Enter a token to carry on.
+        <strong>
+          {accepted
+            ? 'The server no longer accepts your token.'
+            : 'The server did not accept your token.'}
+        </strong>{' '}
+        {KEPT} Enter a token to carry on.
       </p>
       {offered ? (
         <div className="stack">
-          <p>
+          <p id={offeredText}>
             That token was accepted. Nothing has been sent with it; carry on with it for the rest of
             this page?
           </p>
           <div className="actions">
             <button
               type="button"
+              ref={carryOn}
+              aria-describedby={offeredText}
               onClick={() => {
                 resume(offered, back.current);
               }}

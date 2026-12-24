@@ -352,8 +352,9 @@ test('a token the server does not accept is asked for again in place, which says
   api.failNext(new Refusal(401, 'Not authenticated', 'Send a valid bearer token.'), 'list');
   await connect(api);
   const panel = await screen.findByRole('region', { name: 'Reconnect' });
+  // The token was never accepted (the first list was refused), so it did not stop being.
   expect(within(panel).getByRole('alert')).toHaveTextContent(
-    'The server no longer accepts your token.',
+    'The server did not accept your token.',
   );
   expect(screen.queryByRole('form', { name: 'Connect' })).toBeNull();
   // Carrying on, then loading the list the 401 refused.

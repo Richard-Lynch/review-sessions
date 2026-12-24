@@ -194,8 +194,14 @@ export function Connected({
   const subscribe = useCallback((listener: () => void) => guard.subscribe(listener), [guard]);
   const isLapsed = useCallback(() => guard.lapsed(), [guard]);
   const lapsed = useSyncExternalStore(subscribe, isLapsed);
-  // Set when the reader carries on with a new token; shown only while the connection is current.
-  const [reconnected, setReconnected] = useState(false);
+  // The page's status when the reader carried on with a new token: the "connected again" line
+  // shows only while that is still the status, so it goes once anything new is said. `next`
+  // until the status the resume itself sets has settled. `reread` says the view could not be
+  // read again over the new token.
+  const [reconnected, setReconnected] = useState<Outcome | 'next'>();
+  const [reread, setReread] = useState(true);
+  // Adjusted while rendering (not in an effect), once the resume's own read or clear has settled.
+  if (reconnected === 'next' && !writer.busy) setReconnected(writer.outcome);
   const refocus = useRef<Element | null>(null);
   // Focus goes back once the view is read again (a control the read disables can't take it
   // before), and only if it is still nowhere in particular: the panel it was in has gone.
@@ -400,10 +406,36 @@ export function Connected({
   function resume(next: SessionsApi, back: Element | null) {
     refocus.current = back ?? document.body;
     guard.resume(next);
-    setReconnected(true);
-    // The refused request's notice goes; the view is read again over the new connection.
-    if (reload) reload();
-    else writer.clear();
+    setReread(true);
+    const outcome = writer.outcome;
+    const wrote =
+      (outcome.kind === 'failed' && !outcome.read) ||
+      outcome.kind === 'conflict' ||
+      outcome.kind === 'saved';
+    if (session && wrote) {
+      // Read again directly, not through the writer: its status (a write the server refused, or
+      // one whose answer was lost) is still true and stays in view until the reader acts again.
+      const id = session.id;
+      setReconnected(writer.outcome);
+      api.read(id).then(setSession, () => {
+        // A 401 asks for a token again (the guard lapses); anything else is said in the line.
+        setReread(false);
+      });
+    } else if (session && reload) {
+      // Only a read was refused: reading again through the writer answers its notice.
+      setReconnected('next');
+      reload();
+    } else if (wanted) {
+      // A link whose first read was refused: it is opened now, over the new token.
+      setReconnected('next');
+      void writer.read(async () => {
+        setSession(await api.read(wanted));
+      });
+    } else {
+      // The index: only reads were refused here, so their notice goes.
+      setReconnected('next');
+      writer.clear();
+    }
   }
 
   return (
@@ -437,12 +469,22 @@ export function Connected({
             </button>
           </div>
         </div>
-        {lapsed && <Reconnect connect={connect} session={session} resume={resume} />}
+        {lapsed && (
+          <Reconnect
+            connect={connect}
+            session={session}
+            accepted={guard.accepted()}
+            resume={resume}
+          />
+        )}
         {/* Always mounted, so the line is announced when it appears. */}
         <p role="status">
-          {reconnected &&
+          {reconnected !== undefined &&
+            reconnected === writer.outcome &&
             !lapsed &&
-            'Connected again. Nothing was sent: press again anything that was not saved.'}
+            (reread
+              ? 'Connected again. What the server refused was not sent: press it again to send it.'
+              : 'Connected again, but the session could not be read again: use Reload to see it. What the server refused was not sent: press it again to send it.')}
         </p>
         {leaving && (
           <div

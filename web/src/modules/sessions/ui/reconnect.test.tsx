@@ -1,8 +1,9 @@
 // A token the server stops accepting mid-review: the page asks for one in place and keeps every
 // typed text; only the same reader carries on, and nothing is sent again on its own
 // (https://github.com/Richard-Lynch/review-sessions/issues/21).
-import { render, screen, within } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import type { Session } from '../domain/schemas.ts';
 import { Refusal } from '../ports/SessionsApi.ts';
@@ -23,17 +24,18 @@ const WRITES = new Set(['create', 'change', 'feedback', 'sign', 'importPackage']
 const writes = (api: Fake) => api.calls.filter((c) => WRITES.has(c.method));
 
 /** Opens session G1 with the token `first`; `servers` answers each token given after it. */
-async function open(api: Fake, servers: Record<string, Fake> = {}) {
+async function open(api: Fake, servers: Record<string, Fake> = {}, strict = false) {
   const tokens: string[] = [];
   window.history.replaceState(null, '', '#session=G1');
-  render(
+  const page = (
     <SessionsPage
       connect={(token) => {
         tokens.push(token);
         return servers[token] ?? api;
       }}
-    />,
+    />
   );
+  render(strict ? <StrictMode>{page}</StrictMode> : page);
   await user().type(screen.getByLabelText('Access token'), 'first');
   await user().keyboard('{Enter}');
   await screen.findByRole('tab', { name: 'Review' });
@@ -150,7 +152,9 @@ test('the same reader carries on: a press refused while lapsed is not replayed, 
   expect(box).toHaveValue('Sent once');
   const field = await reconnect('second');
   expect(field).toHaveValue('');
-  expect(await screen.findByText(/Connected again\. Nothing was sent/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/Connected again\. What the server refused was not sent/),
+  ).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Reconnect' })).toBeNull();
   // Nothing is sent on its own after reconnecting.
   expect(writes(api)).toEqual([]);
@@ -285,4 +289,213 @@ test('on the index, a token that lists sessions is offered before it is used', a
   expect(await screen.findByText(/Connected again/)).toBeInTheDocument();
   expect(title).toHaveValue('Unsent title');
   expect(writes(api)).toEqual([]);
+});
+
+/** A promise and the function that settles it. */
+function gate() {
+  let open: () => void = () => undefined;
+  const shut = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { shut, open };
+}
+
+const reads = (api: Fake) => api.calls.filter((c) => c.method === 'read').length;
+
+test('a link opened with a token the server never accepted opens once a token is given', async () => {
+  const bad = fakeSessionsApi();
+  bad.failNext(rejected(), 'read');
+  const good = fakeSessionsApi();
+  window.history.replaceState(null, '', '#session=G1');
+  render(<SessionsPage connect={(token) => (token === 'good' ? good : bad)} />);
+  await user().type(screen.getByLabelText('Access token'), 'bad');
+  await user().keyboard('{Enter}');
+  const panel = await screen.findByRole('region', { name: 'Reconnect' });
+  // Never accepted, so it did not stop being.
+  expect(within(panel).getByRole('alert')).toHaveTextContent(
+    'The server did not accept your token.',
+  );
+  await reconnect('good');
+  await user().click(await screen.findByRole('button', { name: 'Carry on with this token' }));
+  expect(await screen.findByRole('tab', { name: 'Review' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 2, name: 'Visitor guide' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#session=G1');
+});
+
+test('the accepted step takes focus with its question, and Not this token returns to the field', async () => {
+  const api = fakeSessionsApi();
+  api.failNext(rejected(), 'list');
+  render(<SessionsPage connect={() => api} />);
+  await user().type(screen.getByLabelText('Access token'), 'first');
+  await user().keyboard('{Enter}');
+  await screen.findByRole('region', { name: 'Reconnect' });
+  await reconnect('second');
+  const carry = await screen.findByRole('button', { name: 'Carry on with this token' });
+  expect(carry).toHaveFocus();
+  expect(carry).toHaveAccessibleDescription(/That token was accepted/);
+  await user().click(screen.getByRole('button', { name: 'Not this token' }));
+  const form = screen.getByRole('form', { name: 'Reconnect with a token' });
+  expect(within(form).getByLabelText('Access token')).toHaveFocus();
+});
+
+test('a write the server answers 401 keeps its notice after reconnecting, and the next press sends once', async () => {
+  const api = fakeSessionsApi();
+  await open(api);
+  const box = screen.getByRole('textbox', { name: 'Comment on Q1' });
+  await user().type(box, 'Refused once');
+  api.failNext(rejected(), 'feedback');
+  const panel = screen.getByRole('complementary', { name: 'Feedback on Q1' });
+  await user().click(within(panel).getByRole('button', { name: 'Post comment' }));
+  await screen.findByRole('region', { name: 'Reconnect' });
+  expect(await screen.findByText(/Not saved: Not authenticated/)).toBeInTheDocument();
+  const sent = writes(api).length;
+  const before = reads(api);
+  await reconnect('second');
+  expect(
+    await screen.findByText(/Connected again\. What the server refused was not sent/),
+  ).toBeInTheDocument();
+  // The view is read again over the new token, but the write's notice is still what is true.
+  await vi.waitFor(() => {
+    expect(reads(api)).toBe(before + 2);
+  });
+  expect(screen.getByText(/Not saved: Not authenticated/)).toBeInTheDocument();
+  expect(writes(api)).toHaveLength(sent);
+  expect(box).toHaveValue('Refused once');
+  await user().click(within(panel).getByRole('button', { name: 'Post comment' }));
+  await screen.findByText('Comment posted');
+  expect(writes(api)).toHaveLength(sent + 1);
+  expect(screen.queryByText(/Connected again/)).toBeNull();
+});
+
+test('a second refusal after reconnecting asks again, and a token carries on again', async () => {
+  const api = fakeSessionsApi();
+  await open(api);
+  const box = screen.getByRole('textbox', { name: 'Comment on Q1' });
+  await user().type(box, 'Through two');
+  await lapse(api);
+  await reconnect('second');
+  await screen.findByText(/Connected again/);
+  const panel = await lapse(api);
+  // This token was accepted before, so now it is no longer.
+  expect(within(panel).getByRole('alert')).toHaveTextContent(
+    'The server no longer accepts your token.',
+  );
+  await reconnect('third');
+  await screen.findByText(/Connected again/);
+  expect(box).toHaveValue('Through two');
+  expect(writes(api)).toEqual([]);
+});
+
+test('an answer the old token gets after reconnecting is never shown: it is read again', async () => {
+  const api = fakeSessionsApi();
+  const second = fakeSessionsApi();
+  await open(api, { second });
+  const late = gate();
+  api.read = async (...args) => {
+    api.calls.push({ method: 'read', args });
+    await late.shut;
+    return museum({ title: 'Read with the old token' });
+  };
+  await user().click(screen.getByRole('button', { name: 'Reload' }));
+  // Meanwhile the old token is refused on another read.
+  api.failNext(rejected(), 'history');
+  await user().click(screen.getByRole('tab', { name: 'History' }));
+  await screen.findByRole('region', { name: 'Reconnect' });
+  await reconnect('second');
+  // The held read keeps the page busy: the line comes once it has settled.
+  await act(async () => {
+    late.open();
+    await late.shut;
+  });
+  await screen.findByText(/Connected again/);
+  await vi.waitFor(() => {
+    expect(reads(second)).toBeGreaterThanOrEqual(2);
+  });
+  expect(screen.queryByText('Read with the old token')).toBeNull();
+  expect(screen.getByRole('heading', { level: 2, name: 'Visitor guide' })).toBeInTheDocument();
+});
+
+test.each([
+  ['readiness', async () => user().click(screen.getByRole('tab', { name: 'Handover' }))],
+  ['impacts', async () => user().click(screen.getByRole('tab', { name: 'History' }))],
+  [
+    'exportRevision',
+    async () => {
+      await user().click(screen.getByRole('tab', { name: 'Handover' }));
+      await user().click(await screen.findByRole('button', { name: 'Download handover (HTML)' }));
+    },
+  ],
+  [
+    'record',
+    async () => user().click(screen.getByRole('button', { name: 'Compare the full body' })),
+  ],
+])('a 401 from %s also asks in place and keeps the view', async (method, act_) => {
+  const session = museumRound2();
+  const [q1] = session.feedback.impacts;
+  if (q1?.changes[0]) q1.changes[0].truncated = true;
+  const api = fakeSessionsApi(session);
+  await open(api);
+  if (method === 'exportRevision') {
+    await user().click(screen.getByRole('tab', { name: 'Handover' }));
+    await screen.findByRole('button', { name: 'Download handover (HTML)' });
+    await user().click(screen.getByRole('tab', { name: 'Review' }));
+  }
+  api.failNext(rejected(), method);
+  await act_();
+  expect(await screen.findByRole('region', { name: 'Reconnect' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Review' })).toBeInTheDocument();
+  expect(writes(api)).toEqual([]);
+});
+
+test('a check that ends after the reader disconnected changes nothing', async () => {
+  const api = fakeSessionsApi();
+  const second = fakeSessionsApi();
+  await open(api, { second });
+  await lapse(api);
+  const held = gate();
+  const read = second.read.bind(second);
+  second.read = async (...args) => {
+    await held.shut;
+    return read(...args);
+  };
+  await reconnect('second');
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(await screen.findByRole('form', { name: 'Connect' })).toBeInTheDocument();
+  await act(async () => {
+    held.open();
+    await held.shut;
+  });
+  // Only the check's own read reached the new server: nothing carried on over it.
+  expect(reads(second)).toBe(1);
+  expect(screen.getByRole('form', { name: 'Connect' })).toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+});
+
+test('under StrictMode focus still goes back to where it was before the panel', async () => {
+  const api = fakeSessionsApi();
+  await open(api, {}, true);
+  const reload = screen.getByRole('button', { name: 'Reload' });
+  const panel = await lapse(api);
+  expect(within(panel).getByLabelText('Access token')).toHaveFocus();
+  await reconnect('second');
+  await screen.findByText(/Connected again/);
+  expect(reload).toHaveFocus();
+});
+
+test.each([
+  [
+    'the server answers the check with an error of its own',
+    new Refusal(500, 'Unexpected error. Error id: 7c1e', 'Try again.'),
+    /the server answered with an error of its own/,
+  ],
+  ['no answer comes', new TypeError('Failed to fetch'), /the server did not answer/],
+])('when %s, the reader is told which', async (_, error, says) => {
+  const api = fakeSessionsApi();
+  const flaky = fakeSessionsApi();
+  flaky.failNext(error, 'read');
+  await open(api, { flaky });
+  await lapse(api);
+  await reconnect('flaky');
+  expect(await screen.findByText(says)).toBeInTheDocument();
+  expect(screen.getByRole('form', { name: 'Reconnect with a token' })).toBeInTheDocument();
 });
