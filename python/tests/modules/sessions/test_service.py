@@ -10,6 +10,7 @@ import json
 import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 from pydantic import JsonValue, ValidationError
@@ -634,6 +635,25 @@ def test_the_extended_digest_vector() -> None:
     # Pinned from an independent run in Node (JSON.stringify, keys by default .sort()).
     node = "sha256:7edff5f3851db6bb0169c762f6092c3b73a7517883cd88ca84e713f4e48a3203"
     assert sha256(CANONICAL_VECTOR) == node
+
+
+# Published for other clients: docs/examples/digest-vectors.json, parsed as any client parses it.
+VECTORS = Path(__file__).parents[4] / "docs" / "examples" / "digest-vectors.json"
+
+
+def test_the_published_digest_vectors_are_the_ones_this_server_computes() -> None:
+    """Each published input gives exactly its canonical text and digest here, and they are the
+    vectors above, so the file a second client runs cannot drift from the server."""
+    published = json.loads(VECTORS.read_text(encoding="utf-8"))
+    vectors = {v["name"]: v for v in published["vectors"]}
+    assert set(vectors) == {"basic", "extended"}
+    for vector in vectors.values():
+        assert canonical(vector["input"]) == vector["canonical"]
+        assert sha256(vector["input"]) == vector["digest"]
+    assert canonical(vectors["extended"]["input"]) == canonical(CANONICAL_VECTOR)
+    assert vectors["basic"]["digest"] == (
+        "sha256:287addffff333852a89ed85ac532c88ed94708a69174f52dee69fac61596b46d"
+    )
 
 
 @pytest.mark.parametrize("value", [2**53, -(2**53), float("nan"), float("inf"), {1: "x"}])
