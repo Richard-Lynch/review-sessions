@@ -6,6 +6,32 @@ export function link(id: string): string {
   return `#session=${encodeURIComponent(id)}`;
 }
 
+/**
+ * A pasted package's retry identity: the text with JSON-insignificant whitespace outside strings
+ * removed. The server fingerprints the parsed package, so a re-paste that differs only there (a
+ * trailing newline, re-indentation) is the same import; number lexemes, everything inside strings
+ * and key order are left exactly as pasted, since JavaScript would read some of them alike.
+ */
+export function packageIdentity(text: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r') {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 /** The package in `source`, or why it is not one. */
 export function parsePackage(source: string): Portable | string {
   let json: unknown;

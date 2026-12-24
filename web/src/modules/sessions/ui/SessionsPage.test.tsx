@@ -651,3 +651,48 @@ test('a busy note can be dismissed', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
   expect(screen.queryByText(/^Busy: /)).toBeNull();
 });
+
+const guide = (title: string, n = '1') =>
+  `{"schema_version":3,"id":"imported","state":"draft","content":{"title":"${title}","cards":[],"references":[],"items":[{"id":"i1","title":"Signs","custom":{"n":${n}}}]}}`;
+
+test.each([
+  ['the same text', 'the same', guide('Imported guide'), guide('Imported guide')],
+  [
+    'a whitespace-only variant',
+    'the same',
+    guide('Imported guide'),
+    `${JSON.stringify(JSON.parse(guide('Imported guide')), null, 2)}\n`,
+  ],
+  ['whitespace inside a string', 'a new', guide('Imported guide'), guide('Imported  guide')],
+])(
+  'after a lost import answer, %s re-pasted is sent under %s retry key',
+  async (_what, expected, first, second) => {
+    const api = fakeSessionsApi();
+    const keys: string[] = [];
+    const real = api.importPackage.bind(api);
+    api.importPackage = async (text, retryKey) => {
+      keys.push(retryKey);
+      if (keys.length === 1) {
+        throw new NetworkError('/api/sessions/v1/import', new TypeError('Failed to fetch'));
+      }
+      return real(text, retryKey);
+    };
+    await connect(api);
+    await listSettled();
+    const form = screen.getByRole('form', { name: 'Import a package' });
+    const box = within(form).getByLabelText('Portable package (JSON)');
+    box.focus();
+    await userEvent.paste(first);
+    await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+    await screen.findByRole('alert');
+    await userEvent.clear(box);
+    box.focus();
+    await userEvent.paste(second);
+    await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+    await waitFor(() => {
+      expect(keys).toHaveLength(2);
+    });
+    if (expected === 'the same') expect(keys[1]).toBe(keys[0]);
+    else expect(keys[1]).not.toBe(keys[0]);
+  },
+);

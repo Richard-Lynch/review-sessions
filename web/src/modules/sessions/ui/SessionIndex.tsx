@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Catalog, ContentInput, Session } from '../domain/schemas.ts';
 import type { SessionsApi } from '../ports/SessionsApi.ts';
-import { link, parsePackage } from './links.ts';
+import { link, packageIdentity, parsePackage } from './links.ts';
 import type { Writer } from './useWriter.ts';
 import { useDraft } from './drafts.ts';
 
@@ -240,7 +240,8 @@ export function SessionIndex({
                 { id: '', version: 0 }, // no session yet: only the retry key is sent
                 // The identity is the text sent, not its parsed value: two pastes JavaScript reads
                 // alike (an integer above 2^53, 1.0 and 1) are different packages to the server.
-                sent,
+                // Whitespace between tokens is not: the server reads past it, and so does this.
+                packageIdentity(sent),
                 async (w) => {
                   mine = true;
                   setImporting(true);
