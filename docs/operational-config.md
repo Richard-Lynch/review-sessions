@@ -67,10 +67,9 @@ nothing imports, registers, serves or builds them into the app.
 ruleset requires a status check; its closing line still names PR checks and a `repo-gate` skill
 that this tree does not have. Read it as "the gate is `make check` on a clean checkout".
 
-The root `README.md` is deliberately unchanged by this change: it describes the repository as it
-was before the service landed (so it still says there is no running service or MCP server). Its
-update is tracked on https://github.com/Richard-Lynch/review-sessions/issues/17. What the service
-is and how to run it is in `REPO.md`, `AGENTS.md` and `python/README.md`.
+The root `README.md` says what runs and how to start it, and that this repository has no CI yet
+and withholds its operational configuration, pointing here
+(https://github.com/Richard-Lynch/review-sessions/issues/17).
 
 ## Telemetry (Logfire)
 
@@ -125,8 +124,8 @@ seeded marker, matching template v2.1.0), so it is not changed here. The templat
 
 Accepted for this release, each tracked on its own issue:
 
-1. The root `README.md` still describes the repository before the service landed:
-   https://github.com/Richard-Lynch/review-sessions/issues/17.
+1. Resolved: the root `README.md` now describes the service
+   (https://github.com/Richard-Lynch/review-sessions/issues/17).
 2. A workspace package carries the whole content of every earlier version that changed, so a
    session stops exporting after roughly 32,000,000 bytes divided by its content's size in
    content-changing writes, about two dozen for large content; discussion writes grow the
