@@ -638,6 +638,37 @@ def test_one_step_over_a_long_list_of_distinct_values_is_bounded_by_its_size() -
     assert peak <= DISTINCT_TRACED * size, f"{peak / size:.1f} bytes per encoded byte"
 
 
+DUPLICATE_TRACED = 53  # bytes per encoded byte of both documents: measured 41 at 100,000
+
+
+def test_one_step_over_a_long_list_with_one_duplicate_pairs_within_its_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """100,000 distinct numbers, one written twice, first and last changed (N1 at size).
+
+    The pairing that one duplicate turns on is free for one-to-one matches, so it runs: two
+    replaces, never more pairs than new elements, and memory linear in the documents, a little
+    above the distinct path's.
+    """
+    paired = Paired(monkeypatch)
+    old: list[JsonValue] = [*range(50_000), 49_999, *range(50_001, 100_000)]
+    new = [-1, *old[1:-1], -2]
+    size = len(encoded({"xs": old})) + len(encoded({"xs": new}))
+    tracemalloc.start()
+    try:
+        patch, _ = step({"xs": old}, {"xs": new})
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert patch is not None
+    assert [(op["op"], op["path"]) for op in patch] == [
+        ("replace", "/xs/0"),
+        ("replace", "/xs/99999"),
+    ]
+    assert 0 < paired.pairs <= len(new)
+    assert peak <= DUPLICATE_TRACED * size, f"{peak / size:.1f} bytes per encoded byte"
+
+
 @pytest.mark.parametrize("duplicate", [True, False])
 def test_one_duplicate_among_short_elements_keeps_two_distant_edits_a_patch(
     duplicate: bool,
@@ -645,8 +676,8 @@ def test_one_duplicate_among_short_elements_keeps_two_distant_edits_a_patch(
     """Only the pairs beyond one per new element are charged (N1): a one-to-one match is free.
 
     1,000 numbers, the first and last changed: with one value written twice the middle offers
-    1,000 pairs, of which one is beyond one per element, so the list still takes two replaces,
-    as it does without the duplicate.
+    1,000 pairs, of which two are beyond one per element (the duplicate's two copies each meet
+    both), so the list still takes two replaces, as it does without the duplicate.
     """
     old: list[JsonValue] = [*range(500), 499, *range(501, 1_000)] if duplicate else [*range(1_000)]
     new = [-1, *old[1:-1], -2]
@@ -740,8 +771,9 @@ def test_long_lists_of_repeats_rebuild_exactly_and_pay_for_their_pairing(
 ) -> None:
     """Seeded: 1,000 to 5,000 elements of few values, scattered edits (Y4).
 
-    Every patch rebuilds the new text; pairing never considers more pairs than the list's
-    budget pays for; and a patch is never larger than the list it edits.
+    Every patch rebuilds the new text; pairing never considers more pairs than one per new
+    element plus what the list's budget pays for at ``PAIR_COST`` each; and a patch is never
+    larger than the list it edits.
     """
     rng = random.Random(seed)  # ruff: ignore[suspicious-non-cryptographic-random-usage] a seeded, repeatable test workload
     windowed = seed % 2 == 0  # half the seeds edit inside 30 elements, which pairs (C4)

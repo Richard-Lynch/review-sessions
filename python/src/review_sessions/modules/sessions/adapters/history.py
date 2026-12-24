@@ -34,9 +34,9 @@ Known limits (each with a test in ``test_history_patch.py``):
   stay one. A kept patch of that kind counts its shifts toward the chain's checkpoint (A2.2).
 - Pairing a list with repeated values costs ``PAIR_COST`` per candidate pair in its changed
   middle (between the common prefix and suffix) beyond the first each new element is offered:
-  the sum, over the new elements there, of how often each occurs among the old, less one. A
-  one-to-one match is free, so a list whose values are nearly all distinct pays almost
-  nothing. Past the list's encoded bytes the list is stored whole, so
+  the sum, over the new elements there, of one less than how often each occurs among the old,
+  never below zero. A one-to-one match is free, so a list whose values are nearly all
+  distinct pays almost nothing. Past the list's encoded bytes the list is stored whole, so
   the line moves with the list's bytes, and so with its values' length and how often each
   repeats. For a list with repeats, any two edits further apart than the line, and most moves,
   are stored as the whole list: an edit near the start plus an append, on 5,000 elements drawn
@@ -52,7 +52,9 @@ Known limits (each with a test in ``test_history_patch.py``):
   twice, which passes it easily, costs about ``2 * log2(n)`` steps per element.
 - A changed list without repeats costs time and memory in proportion to its length: one step
   over 100,000 distinct numbers with the first and last changed takes about 0.6 seconds and
-  50 MB of allocations, against 0.3 seconds and 11 MB for 100,000 repeated ones.
+  50 MB of allocations, against 0.3 seconds and 11 MB for 100,000 repeated ones. With one of
+  the distinct numbers written twice the pairing runs, free for its one-to-one matches: about
+  10% slower and 56 MB (41 bytes per encoded byte against the distinct path's 37).
 
 The operation set is a stored format: rows hold patches made of ``add``, ``remove``,
 ``replace`` and ``move`` only, and migration 9b2b58cd468b carries its own frozen copy of this
@@ -176,7 +178,9 @@ def common(keys: list[str], pool: dict[str, list[int]]) -> list[tuple[int, int]]
     Hunt and Szymanski's method: each new element offers the old ones equal to it, latest
     first, and a longest run of increasing old indexes among the offers is the subsequence.
     For ``P`` pairs offered and ``L`` old elements it takes time ``O(P log L)`` (a binary search
-    per pair) and memory ``O(P)`` (a node per pair); the caller has paid for ``P`` first.
+    per pair) and memory ``O(P)`` (a node per pair). The caller has paid for every pair beyond
+    one per new element first, so ``P`` is at most what that charge bought plus the number of
+    new elements.
     """
     ends: list[int] = []  # ends[k]: the smallest old index ending a common run of k + 1
     tails: list[int] = []  # the node that run ends with
