@@ -233,7 +233,9 @@ export function SessionIndex({
               .write(
                 'import',
                 { id: '', version: 0 }, // no session yet: only the retry key is sent
-                pack,
+                // The identity is the text sent, not its parsed value: two pastes JavaScript reads
+                // alike (an integer above 2^53, 1.0 and 1) are different packages to the server.
+                sent,
                 async (w) => {
                   made = await api.importPackage(sent, w.retry_key);
                 },

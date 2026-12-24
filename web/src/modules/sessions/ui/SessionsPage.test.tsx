@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 
-import { HttpError } from '../../../common/errors.ts';
+import { HttpError, NetworkError } from '../../../common/errors.ts';
 import { Refusal } from '../ports/SessionsApi.ts';
 import type { Fake } from '../test/fakeSessionsApi.ts';
 import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
@@ -507,4 +507,38 @@ test('an import refused as busy during the list read still says so after the rea
   expect(
     await screen.findByRole('heading', { level: 2, name: 'Imported guide' }),
   ).toBeInTheDocument();
+});
+
+test('a corrected paste after a lost import answer is a new attempt, even where numbers collapse', async () => {
+  const api = fakeSessionsApi();
+  const keys: string[] = [];
+  const real = api.importPackage.bind(api);
+  api.importPackage = async (text, retryKey) => {
+    keys.push(retryKey);
+    if (keys.length === 1)
+      throw new NetworkError('/api/sessions/v1/import', new TypeError('Failed to fetch'));
+    return real(text, retryKey);
+  };
+  await connect(api);
+  await screen.findByRole('list', { name: 'Sessions' });
+  await waitFor(() => {
+    expect(screen.queryByText('Working…')).toBeNull();
+  });
+  const form = screen.getByRole('form', { name: 'Import a package' });
+  const box = within(form).getByLabelText('Portable package (JSON)');
+  // Two texts JavaScript reads as the same value: 2^53 + 1 parses to 2^53.
+  const pack = (n: string) =>
+    `{"schema_version":3,"id":"imported","state":"draft","content":{"title":"Imported guide","cards":[],"references":[],"items":[{"id":"i1","title":"Signs","custom":{"n":${n}}}]}}`;
+  box.focus();
+  await userEvent.paste(pack('9007199254740993'));
+  await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+  await screen.findByRole('alert');
+  await userEvent.clear(box);
+  box.focus();
+  await userEvent.paste(pack('9007199254740992'));
+  await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+  await waitFor(() => {
+    expect(keys).toHaveLength(2);
+  });
+  expect(keys[1]).not.toBe(keys[0]);
 });
