@@ -1,6 +1,6 @@
 // Typed text is not silently discarded by something the reader did not choose (a rejected token
-// is the known exception: https://github.com/Richard-Lynch/review-sessions/issues/21): when the
-// session moves on elsewhere (revised, published, a new revision) and a form can no longer send, its text
+// included: it is asked for in place, https://github.com/Richard-Lynch/review-sessions/issues/21):
+// when the session moves on elsewhere (revised, published, a new revision) and a form can no longer send, its text
 // stays in view, read-only, with the reason, until the reader dismisses it. Nothing is sent.
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
