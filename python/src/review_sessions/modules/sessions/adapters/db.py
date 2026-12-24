@@ -26,7 +26,7 @@ import hashlib
 import json
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
@@ -523,6 +523,32 @@ def stored(
     return row, after
 
 
+class ChangedListsError(ValueError):
+    """A version that changes the history or revisions stored before it."""
+
+
+async def compared(
+    db: AsyncSession, split: Split, version: int, before: Tip
+) -> tuple[list[EventRow], list[RevisionRow], str]:
+    """``appended``, rechecked against the rows when the stored digest alone disagrees.
+
+    The digest is of the text as the model encoded it then. A model that has since gained or
+    dropped a field encodes the same events otherwise, so a mismatch is settled against the
+    rows read back as the model reads them now: a write never fails for that alone, and a
+    changed earlier event or revision still differs from them.
+    """
+    try:
+        return appended(split, version, before)
+    except ChangedListsError:
+        if before.doc is None or before.previous is not None:
+            raise
+    rebuilt = await session_at(db, str(split.doc["id"]), version - 1)
+    if rebuilt is None:
+        msg = f"Version {version - 1} of {split.doc['id']} cannot be read back"
+        raise RuntimeError(msg)
+    return appended(split, version, replace(before, digest=None, previous=Split.of(rebuilt)))
+
+
 def appended(
     split: Split, version: int, before: Tip
 ) -> tuple[list[EventRow], list[RevisionRow], str]:
@@ -544,7 +570,7 @@ def appended(
         unchanged = prefix == (before.digest or lists_digests([], [], (0, 0))[0])
     if not unchanged:
         msg = "A version extends its session's history and revisions, never changes them"
-        raise ValueError(msg)
+        raise ChangedListsError(msg)
     sid = str(split.doc["id"])
     events = [
         EventRow(sid=sid, position=position, data=document(event))
@@ -743,7 +769,7 @@ class SqlSessions:
                 before = Tip() if create else await tip(db, snapshot.id, first - 1)
                 for version, key in [*writes, (snapshot, retry)]:
                     split = Split.of(version)
-                    events, revisions, held = appended(split, version.version, before)
+                    events, revisions, held = await compared(db, split, version.version, before)
                     row, before = stored(split, version.version, before, key, digest, held)
                     db.add(row)
                     await db.flush()
