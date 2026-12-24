@@ -7,10 +7,12 @@ Review Sessions is a project to help people and agents answer those questions to
 
 - a REST API under `/api/sessions/v1`, described by its OpenAPI document at `/openapi.json` (an
   interactive page at `/docs`);
-- a Model Context Protocol (MCP) server at `/mcp`, with the same operations as tools, and the
-  three review guides below as MCP skills (with fallback tools for clients without the skills
-  extension);
-- an optional web reviewer.
+- a Model Context Protocol (MCP) server at `/mcp`, with the same operations as tools;
+- the three review guides below, as MCP skills (with fallback tools for clients without the
+  skills extension) and over REST under `/api/review/v1/skills`.
+
+The optional web reviewer is a separate development server, on its own address, that passes its
+API calls to the service.
 
 The [delivery roadmap](https://github.com/Richard-Lynch/review-sessions/issues/1) tracks the work.
 
@@ -72,4 +74,7 @@ test ! -e review-sessions && test ! -L review-sessions &&
   make check
 ```
 
-Run `make web-check` separately to exercise the web checks.
+In that fresh baseline the generated `test_the_migrations_render_as_sql` fails, because it has no
+migrations yet (https://github.com/Richard-Lynch/template-core/issues/255), so `make check`
+stops before the web checks; `make web-check` runs them. This repository ships its migrations,
+and its own `make check` passes.

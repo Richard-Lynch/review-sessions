@@ -6,9 +6,7 @@ Reusable review sessions for people and agents over REST, MCP and web
 The Python app: the package in `src/review_sessions/`, its tests in `tests/`. Run everything
 through `make` from the repo root (`make` lists the targets; the python ones start with `python-`).
 
-The root `README.md` still describes the repository before this service landed; it is left
-unchanged on purpose until https://github.com/Richard-Lynch/review-sessions/issues/17
-(`docs/operational-config.md` says why). This file and `REPO.md` describe the service as it is.
+The root `README.md` says what runs and how to start it; this file covers the Python app.
 
 ## Actor tokens
 
