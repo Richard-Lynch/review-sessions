@@ -225,6 +225,9 @@ export function Connected({
   useSyncExternalStore(subscribeDrafts, draftsVersion);
   const places = leaving ? drafts.places() : [];
   const stay = useRef<HTMLButtonElement>(null);
+  // Whether the prompt is open, read by a request that ends while it is (the index's create or
+  // import): it must neither navigate nor ask again.
+  const prompted = useRef(false);
   // Where focus goes once the prompt has closed with Stay: only then is the page no longer inert.
   const returnTo = useRef<Element | null>(null);
   function leave(go: () => void, onStay?: () => void) {
@@ -232,6 +235,7 @@ export function Connected({
       go();
       return;
     }
+    prompted.current = true;
     setLeaving({ go, back: document.activeElement, ...(onStay ? { stay: onStay } : {}) });
   }
   useEffect(() => {
@@ -246,10 +250,12 @@ export function Connected({
   function stayHere() {
     leaving?.stay?.();
     returnTo.current = leaving?.back ?? null;
+    prompted.current = false;
     setLeaving(undefined);
   }
   function discardAndLeave() {
     const go = leaving?.go;
+    prompted.current = false;
     setLeaving(undefined);
     go?.();
   }
@@ -416,6 +422,7 @@ export function Connected({
                 if (listing === listed.current) open(next);
               }}
               ask={leave}
+              prompting={() => prompted.current}
               choose={(id) => {
                 // Leaving the index discards both of its forms' input: ask first.
                 leave(() => {

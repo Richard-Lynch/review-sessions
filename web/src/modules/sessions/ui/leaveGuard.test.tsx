@@ -2,7 +2,7 @@
 // only then; the guard never sends anything. The last tests type into every text box each panel
 // shows, so a form that does not report its draft fails here.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import type { Session } from '../domain/schemas.ts';
 import type { Fake } from '../test/fakeSessionsApi.ts';
@@ -396,4 +396,131 @@ test('a package imported while New session holds text asks first; Discard opens 
   expect(places()).toEqual(['New session']);
   await user().click(within(prompt).getByRole('button', { name: 'Discard and leave' }));
   expect(await screen.findByRole('tab', { name: 'Review' })).toBeInTheDocument();
+});
+
+/** Holds `api[method]` until the returned function is called; the call then goes through. */
+function hold(api: Fake, method: 'create' | 'importPackage') {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  if (method === 'create') {
+    const real = api.create.bind(api);
+    api.create = async (...args) => {
+      await held;
+      return real(...args);
+    };
+  } else {
+    const real = api.importPackage.bind(api);
+    api.importPackage = async (...args) => {
+      await held;
+      return real(...args);
+    };
+  }
+  return async () => {
+    await act(async () => {
+      release();
+      await held;
+    });
+  };
+}
+
+/** A package of session G1 under another ID, ready to paste into the import box. */
+async function copyOf(api: Fake) {
+  return (await api.exportPackage('G1')).replace('"id":"G1"', '"id":"G1-copy"');
+}
+
+async function pasteInto(pack: HTMLElement, text: string) {
+  await user().click(within(pack).getByRole('textbox'));
+  await user().paste(text);
+}
+
+/** After Stay: still on the index, focus back on Disconnect, and the new session listed. */
+async function stayedOnIndex(name: string, listed = 1) {
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Disconnect' })).toHaveFocus();
+  await vi.waitFor(() => {
+    expect(screen.getAllByRole('link', { name })).toHaveLength(listed);
+  });
+}
+
+test('a create answered while the leave prompt is open does not open the session behind it', async () => {
+  const api = fakeSessionsApi();
+  const { create } = await index(api);
+  const release = hold(api, 'create');
+  await user().type(within(create).getByLabelText('Title'), 'Held title');
+  await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['New session']);
+  await release();
+  // Accepted: its text is cleared and leaves the list; nothing navigated, the prompt still asks.
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Nothing unsaved is left now');
+  expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  await stayedOnIndex('Held title');
+});
+
+test('a create answered while the prompt is open, with the import box filled, keeps the question', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const { create, pack } = await index(api);
+  await pasteInto(pack, 'not yet');
+  const release = hold(api, 'create');
+  await user().type(within(create).getByLabelText('Title'), 'Held title');
+  await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['Import a package', 'New session']);
+  await release();
+  expect(places()).toEqual(['Import a package']);
+  expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  await stayedOnIndex('Held title');
+  expect(within(pack).getByRole('textbox')).toHaveValue('not yet');
+});
+
+test('an import answered while the leave prompt is open does not open the session behind it', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const { pack } = await index(api);
+  await pasteInto(pack, await copyOf(api));
+  const release = hold(api, 'importPackage');
+  await user().click(within(pack).getByRole('button', { name: 'Import package' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['Import a package']);
+  await release();
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Nothing unsaved is left now');
+  expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+  // The copy has the same title as the session it came from: both are listed.
+  await stayedOnIndex(museum().title, 2);
+});
+
+test('an import answered while the prompt is open, with New session filled, keeps the question', async () => {
+  const api = fakeSessionsApi(museum({ role: 'owner' }));
+  const { create, pack } = await index(api);
+  await user().type(within(create).getByLabelText('Title'), 'Half typed');
+  await pasteInto(pack, await copyOf(api));
+  const release = hold(api, 'importPackage');
+  await user().click(within(pack).getByRole('button', { name: 'Import package' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(places()).toEqual(['New session', 'Import a package']);
+  await release();
+  expect(places()).toEqual(['New session']);
+  expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  // The copy has the same title as the session it came from: both are listed.
+  await stayedOnIndex(museum().title, 2);
+  expect(within(create).getByLabelText('Title')).toHaveValue('Half typed');
+});
+
+test('Discard and leave after a held create goes where the reader asked, not into what was made', async () => {
+  const api = fakeSessionsApi();
+  const { create, pack } = await index(api);
+  await pasteInto(pack, 'not yet');
+  const release = hold(api, 'create');
+  await user().type(within(create).getByLabelText('Title'), 'Held title');
+  await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+  // The reader asks to open a listed session instead.
+  await user().click(screen.getByRole('link', { name: 'Visitor guide' }));
+  await release();
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  expect(await screen.findByRole('tab', { name: 'Review' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Visitor guide');
 });
