@@ -58,13 +58,17 @@ function Details({
 }) {
   const { session } = ws;
   const [editing, setEditing] = useState(false);
-  // Focus returns to Edit item when the editor it opened closes (saved or cancelled).
+  // Focus returns to Edit item when the editor it opened closes (saved or cancelled), if it was
+  // still in the editor: a save that lands after the reader moved on leaves focus where it is.
+  // With Edit item gone (the session left draft meanwhile), the item's title takes it.
   const opener = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const editorBox = useRef<HTMLDivElement>(null);
   const reopen = useRef(false);
   useEffect(() => {
     if (editing || !reopen.current) return;
     reopen.current = false;
-    opener.current?.focus();
+    (opener.current ?? title.current)?.focus();
   }, [editing]);
   useEffect(() => {
     onEditing(editing);
@@ -105,15 +109,17 @@ function Details({
         className={feedback ? 'group' : 'group single'}
         aria-label={`Item ${itemName(item)}`}
       >
-        <ItemEditor
-          item={item}
-          frozen={draft ? undefined : NO_LONGER_DRAFT}
-          save={(data) => send('patch_item', { id: item.id, ...data }, `Saved ${itemName(item)}`)}
-          close={() => {
-            reopen.current = true;
-            setEditing(false);
-          }}
-        />
+        <div ref={editorBox}>
+          <ItemEditor
+            item={item}
+            frozen={draft ? undefined : NO_LONGER_DRAFT}
+            save={(data) => send('patch_item', { id: item.id, ...data }, `Saved ${itemName(item)}`)}
+            close={() => {
+              reopen.current = focusWasIn(editorBox.current);
+              setEditing(false);
+            }}
+          />
+        </div>
         {null}
         {feedback}
       </section>
@@ -126,7 +132,9 @@ function Details({
           {item.kind} · {itemName(item)}
           {item.archived && ' · archived'}
         </p>
-        <h3>{item.title}</h3>
+        <h3 ref={title} tabIndex={-1}>
+          {item.title}
+        </h3>
         {impact && <ImpactChanges impact={impact} name={itemName(item)} ws={ws} />}
         <div ref={body}>
           <Blocks
@@ -398,6 +406,12 @@ function estimate(item: Item): string {
   return parts.join(' · ') || '—';
 }
 
+/** Whether focus is in `box`, or nowhere in particular (the page itself). */
+function focusWasIn(box: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || Boolean(box?.contains(active));
+}
+
 export function Backlog({ ws }: { ws: Workspace }) {
   const { session } = ws;
   const [mode, setMode] = useState<ViewName>('List');
@@ -423,13 +437,16 @@ export function Backlog({ ws }: { ws: Workspace }) {
     then?.();
   };
   const [creating, setCreating] = useState(false);
-  // Focus returns to New item when the editor it opened closes.
+  // Focus returns to New item when the editor it opened closes, if it was still in the editor;
+  // with New item gone (the session left draft meanwhile), the backlog's heading takes it.
   const newItem = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const newBox = useRef<HTMLDivElement>(null);
   const backToNew = useRef(false);
   useEffect(() => {
     if (creating || !backToNew.current) return;
     backToNew.current = false;
-    newItem.current?.focus();
+    (newItem.current ?? heading.current)?.focus();
   }, [creating]);
   const [changes, setChanges] = useState<{ title: string; rows: ItemChange[] }>();
   // What to compare the backlog with: the revision a draft started from, or the one before the
@@ -465,7 +482,7 @@ export function Backlog({ ws }: { ws: Workspace }) {
   return (
     <div className="stack">
       <div className="line">
-        <h3>
+        <h3 ref={heading} tabIndex={-1}>
           Backlog · {String(visible.length)} of {String(items.length)} items
         </h3>
         {session.state === 'draft' && permissions(session).edit && !creating && (
@@ -483,17 +500,19 @@ export function Backlog({ ws }: { ws: Workspace }) {
       </div>
       <BacklogReport session={session} />
       {creating && (
-        <ItemEditor
-          item={undefined}
-          frozen={
-            session.state === 'draft' && permissions(session).edit ? undefined : NO_LONGER_DRAFT
-          }
-          save={(data) => send('add_item', data, 'Item added')}
-          close={() => {
-            backToNew.current = true;
-            setCreating(false);
-          }}
-        />
+        <div ref={newBox}>
+          <ItemEditor
+            item={undefined}
+            frozen={
+              session.state === 'draft' && permissions(session).edit ? undefined : NO_LONGER_DRAFT
+            }
+            save={(data) => send('add_item', data, 'Item added')}
+            close={() => {
+              backToNew.current = focusWasIn(newBox.current);
+              setCreating(false);
+            }}
+          />
+        </div>
       )}
       <div className="filters" role="search">
         <label>

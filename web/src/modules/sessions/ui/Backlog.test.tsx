@@ -887,6 +887,50 @@ test('keyboard focus moves into the item editor and back to Edit item on cancel 
   expect(edit()).toHaveFocus();
 });
 
+test('a save that lands after the reader moved on leaves focus where the reader is typing', async () => {
+  const base = museum({ role: 'owner', state: 'draft', revision: 0 });
+  const api = show({ ...base, content: { ...base.content, items: [item('i1', 'Signs')] } });
+  let land: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const real = api.change.bind(api);
+  api.change = async (...args) => {
+    await held;
+    return real(...args);
+  };
+  await choose(/· Signs/);
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
+  const form = screen.getByRole('form', { name: 'Edit I1' });
+  await user().type(within(form).getByLabelText('Title'), ' for the hall');
+  await user().click(within(form).getByRole('button', { name: 'Save item' }));
+  const search = screen.getByRole('searchbox', { name: 'Search the backlog' });
+  await user().type(search, 'sig');
+  land();
+  await screen.findByText('Saved I1');
+  expect(search).toHaveFocus();
+  // Typing goes on into the search box: Edit item did not take focus, so no editor reopened.
+  await user().keyboard('ns');
+  expect(search).toHaveValue('signs');
+  expect(screen.queryByRole('form', { name: 'Edit I1' })).toBeNull();
+});
+
+test('when Edit item is gone as the editor closes, focus goes to the item’s title', async () => {
+  const base = museum({ role: 'owner', state: 'draft', revision: 0 });
+  const api = show({ ...base, content: { ...base.content, items: [item('i1', 'Signs')] } });
+  await choose(/· Signs/);
+  await user().click(screen.getByRole('button', { name: 'Edit item' }));
+  // Elsewhere the draft is published: the editor stays, read-only, with Dismiss.
+  const stored = await api.read('G1');
+  stored.state = 'published';
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  const form = await screen.findByRole('form', { name: 'Edit I1' });
+  await within(form).findByRole('button', { name: 'Dismiss' });
+  await user().click(within(form).getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByRole('button', { name: 'Edit item' })).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Signs' })).toHaveFocus();
+});
+
 test('keyboard focus moves into the new-item editor and back to New item on cancel', async () => {
   const base = museum({ role: 'owner', state: 'draft', revision: 0 });
   show({ ...base, content: { ...base.content, items: [] } });
