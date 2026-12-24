@@ -8,6 +8,7 @@ import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
+from unittest import mock
 from uuid import uuid4
 
 from pydantic import JsonValue
@@ -22,6 +23,7 @@ from review_sessions.modules.sessions.adapters.db import (
     SqlSessions,
 )
 from review_sessions.modules.sessions.adapters.history import step
+from review_sessions.modules.sessions.application import service as service_module
 from review_sessions.modules.sessions.application.service import Service
 from review_sessions.modules.sessions.domain.models import Command, Session
 from review_sessions.modules.sessions.ports.inbound import Target
@@ -374,9 +376,11 @@ async def run(
     service = Service(repo=repo, clock=TickingClock())
     memory = MemorySessions()  # what the reference stores: the service returns more than that
     reference = Service(repo=memory, clock=TickingClock())
-    key = f"create-{uuid4()}"  # a new session; the id derives from the key, so both share it
-    session = await service.create(OWNER, question(), key)
-    await reference.create(OWNER, question(), key)
+    key = f"create-{uuid4()}"
+    # A create's ID is random: both stores get the same one, so the reference is that session.
+    with mock.patch.object(service_module, "uuid4", return_value=uuid4()):
+        session = await service.create(OWNER, question(), key)
+        await reference.create(OWNER, question(), key)
     sid = session.id
     versions = [await held(memory, sid)]
     sent: list[int] = []

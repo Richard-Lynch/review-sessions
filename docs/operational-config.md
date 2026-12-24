@@ -132,10 +132,9 @@ Accepted for this release, each tracked on its own issue:
    content too, so a one-small-item session reaches it at about 700 writes (extrapolated from
    the measurements in the sessions module's MODULE.md, not measured):
    https://github.com/Richard-Lynch/review-sessions/issues/18.
-3. A create's session ID is derived from its actor and retry key, so whoever knows both can
-   import a package under that ID first; the creator then gets a "session ID already taken"
-   conflict and creates again under a new retry key:
-   https://github.com/Richard-Lynch/review-sessions/issues/19.
+3. Resolved: a create's session ID is random, so nobody can work out in advance which ID a
+   create will take, and a retry finds its session through a stored create receipt
+   (https://github.com/Richard-Lynch/review-sessions/issues/19).
 4. The template-owned `web/pnpm-workspace.yaml` ignores four advisories (three in cross-spawn,
    one in minimatch) past their revisit date of 2026-12-08. The locked versions are fixed
    (cross-spawn 7.1.2, minimatch 11.0.13), but if a vulnerable version came back, `make

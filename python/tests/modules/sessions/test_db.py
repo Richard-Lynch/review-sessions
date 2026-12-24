@@ -330,7 +330,7 @@ async def test_listing_reads_the_membership_index_kept_with_each_version(
 async def test_a_created_sessions_package_restores_unchanged_into_a_clean_database(
     db_sessions: async_sessionmaker[AsyncSession],
 ) -> None:
-    """A move or a restore: the package carries the created (version-5 UUID) ID, kept as is."""
+    """A move or a restore: the package carries the created (random) ID, kept as is."""
     source = Service(repo=MemorySessions(), clock=TickingClock())
     driver = await built_museum(source)
     package = await source.export_package(OWNER, driver.sid)

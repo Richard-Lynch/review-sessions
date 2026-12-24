@@ -29,6 +29,8 @@ class MemorySessions:
     def __init__(self) -> None:
         self.snapshots: dict[str, list[Session]] = {}
         self.receipts: dict[tuple[str, str], tuple[str, Session]] = {}
+        # A create's retry key: the digest and first version of the session it made.
+        self.creates: dict[str, tuple[str, Session]] = {}
         self.lost: list[Recovery] = []
         self.streams: dict[tuple[str, str], list[Response]] = {}
         self.note_keys: dict[tuple[str, str, str], str] = {}
@@ -61,6 +63,25 @@ class MemorySessions:
     async def receipt(self, sid: str, retry: str) -> tuple[str, Session] | None:
         found = self.receipts.get((sid, retry))
         return (found[0], found[1].model_copy(deep=True)) if found else None
+
+    async def created(self, retry: str) -> tuple[str, Session] | None:
+        found = self.creates.get(retry)
+        return (found[0], found[1].model_copy(deep=True)) if found else None
+
+    async def append_create(self, snapshot: Session, retry: str, digest: str) -> Session:
+        made = self.creates.get(retry)
+        if made:
+            if made[0] == digest:
+                return made[1].model_copy(deep=True)
+            msg = "Retry key was used with different input"
+            raise RetryKeyReusedError(msg)
+        if self.snapshots.get(snapshot.id):
+            msg = "Another writer committed this version first"
+            raise StaleVersionError(msg)
+        # Atomic only because ``append`` never suspends: a racing create cannot slip in between.
+        stored = await self.append(snapshot, retry, digest, create=True)
+        self.creates[retry] = (digest, stored.model_copy(deep=True))
+        return stored
 
     async def append(
         self,

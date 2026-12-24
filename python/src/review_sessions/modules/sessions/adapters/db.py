@@ -183,6 +183,21 @@ class RetryClaim(Base):
     digest: Mapped[str]
 
 
+class CreateRow(Base):
+    """Which session a create made under an actor-scoped retry key: one row per key.
+
+    A create's session ID is random, so a retry finds what its create made here. Only a create
+    writes one, in the transaction that claims the session's ID; a racing create under the same
+    key fails on this primary key and reads the winner's.
+    """
+
+    __tablename__ = "sessions_creates"
+
+    retry_key: Mapped[str] = mapped_column(primary_key=True)
+    sid: Mapped[str] = mapped_column(ForeignKey("sessions_index.sid", ondelete="CASCADE"))
+    digest: Mapped[str]
+
+
 class MemberRow(Base):
     """The members of each session's latest version, rewritten by every append: the list's index."""
 
@@ -618,6 +633,44 @@ def appended(
     return events, revisions, held
 
 
+@dataclass(frozen=True)
+class Appending:
+    """What an append writes beside its snapshot: see ``Repository.append``."""
+
+    create: bool = False
+    earlier: Sequence[Session] = ()
+    notes: NoteAppend | None = None
+
+
+async def committing(
+    db: AsyncSession, snapshot: Session, retry: str, digest: str, how: Appending
+) -> None:
+    """Write ``snapshot`` (and ``how``'s earlier versions and notes) in ``db``'s transaction."""
+    if how.create:
+        created = snapshot.history[-1].at
+        db.add(SessionRow(sid=snapshot.id, created_at=created))
+        await db.flush()
+    # An earlier version's key cannot collide with a retry digest (hex, no colon).
+    writes = [(old, f"{retry}:{old.version}") for old in how.earlier]
+    first = (how.earlier[0] if how.earlier else snapshot).version
+    before = Tip() if how.create else await tip(db, snapshot.id, first - 1)
+    for version, key in [*writes, (snapshot, retry)]:
+        split = Split.of(version)
+        events, revisions, held = await compared(db, split, version.version, before)
+        row, before = stored(split, version.version, before, key, digest, held)
+        db.add(row)
+        await db.flush()
+        db.add_all([*events, *revisions])
+    await settling(db, snapshot.id, retry)
+    db.add(RetryClaim(sid=snapshot.id, retry_key=retry, digest=digest))
+    await db.flush()
+    await resolved(db, snapshot.id, retry)
+    await members(db, snapshot)
+    if how.notes:
+        notes = how.notes
+        db.add_all(note_rows(snapshot.id, notes.author_id, notes.base, notes.events, None, None))
+
+
 class SqlSessions:
     """``ports.outbound.Repository`` on Postgres."""
 
@@ -778,6 +831,14 @@ class SqlSessions:
             found = await session_at(db, sid, row.version)
             return (row.digest, found) if found else None
 
+    async def created(self, retry: str) -> tuple[str, Session] | None:
+        async with self._sessions() as db:
+            row = await db.get(CreateRow, retry)
+            if row is None:
+                return None
+            found = await session_at(db, row.sid, 1)
+            return (row.digest, found) if found else None
+
     async def append(
         self,
         snapshot: Session,
@@ -793,48 +854,65 @@ class SqlSessions:
             raise ValueError(msg)
         try:
             async with transaction(self._sessions) as db:
-                if create:
-                    created = snapshot.history[-1].at
-                    db.add(SessionRow(sid=snapshot.id, created_at=created))
-                    await db.flush()
-                # An earlier version's key cannot collide with a retry digest (hex, no colon).
-                writes = [(old, f"{retry}:{old.version}") for old in earlier]
-                first = (earlier[0] if earlier else snapshot).version
-                before = Tip() if create else await tip(db, snapshot.id, first - 1)
-                for version, key in [*writes, (snapshot, retry)]:
-                    split = Split.of(version)
-                    events, revisions, held = await compared(db, split, version.version, before)
-                    row, before = stored(split, version.version, before, key, digest, held)
-                    db.add(row)
-                    await db.flush()
-                    db.add_all([*events, *revisions])
-                await settling(db, snapshot.id, retry)
-                db.add(RetryClaim(sid=snapshot.id, retry_key=retry, digest=digest))
-                await db.flush()
-                await resolved(db, snapshot.id, retry)
-                await members(db, snapshot)
-                if notes:
-                    rows = note_rows(
-                        snapshot.id, notes.author_id, notes.base, notes.events, None, None
-                    )
-                    db.add_all(rows)
+                await committing(db, snapshot, retry, digest, Appending(create, earlier, notes))
         except IntegrityError as error:
-            prior = await self.receipt(snapshot.id, retry)
-            if prior and prior[0] == digest:
-                return prior[1]
-            claimed = await self.claim(snapshot.id, retry)
-            if prior or (claimed is not None and claimed != digest):
+            return await self.refused(snapshot, retry, digest, notes, error)
+        return snapshot
+
+    async def append_create(self, snapshot: Session, retry: str, digest: str) -> Session:
+        try:
+            async with transaction(self._sessions) as db:
+                await committing(db, snapshot, retry, digest, Appending(create=True))
+                db.add(CreateRow(retry_key=retry, sid=snapshot.id, digest=digest))
+                await db.flush()
+        except IntegrityError as error:
+            # The key is looked up first: a racing create under it holds another (random) ID,
+            # so nothing about this snapshot's ID would find it. Same input: that create is
+            # returned; other input: refused as reused; no create under the key: the ID itself
+            # is taken.
+            made = await self.created(retry)
+            if made is None:  # no create holds the key: the ID itself is taken
+                msg = "Another writer committed this version first"
+                raise StaleVersionError(msg) from error
+            if made[0] != digest:
                 msg = "Retry key was used with different input"
                 raise RetryKeyReusedError(msg) from error
-            if claimed is not None:
-                msg = "Retry key already committed this input as a private note"
-                raise RetryKeyReusedError(msg) from error
-            if notes and await self.at_version(snapshot.id, snapshot.version) is None:
-                msg = "Your private notes changed: refresh and try again"
-                raise NotesChangedError(msg) from error
-            msg = "Another writer committed this version first"
-            raise StaleVersionError(msg) from error
+            return made[1]
         return snapshot
+
+    async def refused(
+        self,
+        snapshot: Session,
+        retry: str,
+        digest: str,
+        notes: NoteAppend | None,
+        error: IntegrityError,
+    ) -> Session:
+        """An append that lost at commit: an identical retry's receipt, or why it was refused.
+
+        Returns:
+            The receipt of an identical retry.
+
+        Raises:
+            RetryKeyReusedError: the key committed other input, or a private note.
+            NotesChangedError: the author's notes moved on.
+            StaleVersionError: another snapshot holds the version, or the ID exists.
+        """
+        prior = await self.receipt(snapshot.id, retry)
+        if prior and prior[0] == digest:
+            return prior[1]
+        claimed = await self.claim(snapshot.id, retry)
+        if prior or (claimed is not None and claimed != digest):
+            msg = "Retry key was used with different input"
+            raise RetryKeyReusedError(msg) from error
+        if claimed is not None:
+            msg = "Retry key already committed this input as a private note"
+            raise RetryKeyReusedError(msg) from error
+        if notes and await self.at_version(snapshot.id, snapshot.version) is None:
+            msg = "Your private notes changed: refresh and try again"
+            raise NotesChangedError(msg) from error
+        msg = "Another writer committed this version first"
+        raise StaleVersionError(msg) from error
 
     async def claim(self, sid: str, retry: str) -> str | None:
         """The digest a retry key committed on ``sid``, by either kind of write."""

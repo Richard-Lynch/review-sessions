@@ -101,6 +101,38 @@ async def test_one_snapshot_wins_each_version_and_a_retry_commits_once(repo: Rep
     assert await repo.at_version("s", 1) == snapshot("s")
 
 
+async def test_only_a_create_records_which_session_its_retry_key_made(repo: Repository) -> None:
+    """A create's key finds its session by itself; an import of a new session records nothing."""
+    assert await repo.created("k-made") is None
+    await repo.append(snapshot("imported"), "k-imported", "d1", create=True)
+    assert await repo.created("k-imported") is None
+    await repo.append_create(snapshot("made"), "k-made", "d2")
+    assert await repo.created("k-made") == ("d2", snapshot("made"))
+    assert await repo.append(snapshot("made", 2), "k-later", "d3") == snapshot("made", 2)
+    assert await repo.created("k-made") == ("d2", snapshot("made"))  # still the first version
+
+
+async def test_a_second_create_under_one_key_returns_the_first_or_is_refused(
+    repo: Repository,
+) -> None:
+    """Under one key, a create with another ID returns the first's receipt, or is reused."""
+    await repo.append_create(snapshot("first"), "k", "d")
+    assert await repo.append_create(snapshot("second"), "k", "d") == snapshot("first")
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await repo.append_create(snapshot("third"), "k", "other")
+    assert await repo.read("second") is None
+    assert await repo.read("third") is None
+    assert await repo.created("k") == ("d", snapshot("first"))
+
+
+async def test_a_create_at_an_existing_id_is_stale_and_records_nothing(repo: Repository) -> None:
+    """Even under the key and input that made the session: only a create's own key returns it."""
+    await repo.append(snapshot("taken"), "k", "d", create=True)
+    with pytest.raises(StaleVersionError):
+        await repo.append_create(snapshot("taken"), "k", "d")
+    assert await repo.created("k") is None
+
+
 async def test_notes_are_one_append_only_stream_per_author(repo: Repository) -> None:
     await repo.append(snapshot("s"), "r", "d", create=True)
     await repo.append_notes("s", REVIEWER.id, 0, [note("a"), note("b")], "n1", "x")

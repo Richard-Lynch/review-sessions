@@ -8,6 +8,7 @@ appearance: no timestamp, ordering, count, version or history entry may differ.
 
 import json
 import re
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -17,6 +18,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from pydantic import JsonValue
 
 from review_sessions.main import create_app
+from review_sessions.modules.sessions.application import service as service_module
 from review_sessions.modules.sessions.application.service import Service
 from review_sessions.modules.sessions.module import build_module
 from tests.conftest import FixedClock, app_settings, authorization
@@ -162,7 +164,13 @@ async def mcp_reads(app: FastAPI, sid: str) -> list[JsonValue]:
     return found
 
 
-async def test_no_response_shows_another_members_private_notes() -> None:
+async def test_no_response_shows_another_members_private_notes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A create takes a random ID: both twins take this one, so digests over it agree too.
+    monkeypatch.setattr(
+        service_module, "uuid4", lambda: UUID("00000000-0000-4000-8000-000000000001")
+    )
     quiet = await owner_reads(with_notes=False)
     noted = await owner_reads(with_notes=True)
     assert numbered(json.dumps(noted, sort_keys=True)) == numbered(
