@@ -309,23 +309,46 @@ class Chain:
         return Chain(list(await db.scalars(query)))
 
     def document(self, version: int) -> dict[str, JsonValue] | None:
+        """``version``'s document, or None when it is not stored; a gap in its chain is an error."""
         row = self.rows.get(version)
         if row is None:
             return None
-        doc: JsonValue = json.loads(encoded(self.rows[row.base].data))
+        doc: JsonValue = json.loads(encoded(self.link(row, row.base).data))
         for number in range(row.base + 1, version + 1):
-            patch = self.rows[number].data
+            patch = self.link(row, number).data
             if not isinstance(patch, list):
                 msg = f"Version {number} is stored as neither a document nor a patch"
                 raise TypeError(msg)
             doc, _ = apply(doc, [document(op) for op in patch])
         return document(doc)
 
+    def link(self, row: Snapshot, number: int) -> Snapshot:
+        """Row ``number`` of ``row``'s chain: never skipped, or the rebuild would lose a write."""
+        found = self.rows.get(number)
+        if found is None:
+            raise RuntimeError(missing_link(row.sid, number, row.version))
+        return found
+
+
+def missing_link(sid: str, number: int, version: int) -> str:
+    return f"Session {sid} is missing stored version {number}, which version {version} replays"
+
 
 def assembled(
     doc: dict[str, JsonValue], events: Sequence[Data], revisions: Sequence[Data]
 ) -> Session:
     return Session.model_validate({**doc, "revisions": list(revisions), "history": list(events)})
+
+
+def replayed(doc: JsonValue, row: Snapshot) -> JsonValue:
+    """``doc`` carried through ``row``: its whole document, or its patch applied."""
+    if row.whole:
+        return json.loads(encoded(row.data))
+    if not isinstance(row.data, list):
+        msg = f"Version {row.version} is stored as neither a document nor a patch"
+        raise TypeError(msg)
+    doc, _ = apply(doc, [document(op) for op in row.data])
+    return doc
 
 
 async def contents_at(db: AsyncSession, sid: str, versions: Sequence[int]) -> dict[int, JsonValue]:
@@ -348,11 +371,12 @@ async def contents_at(db: AsyncSession, sid: str, versions: Sequence[int]) -> di
             .where(Snapshot.sid == sid, Snapshot.version.between(first, version))
             .order_by(Snapshot.version)
         )
+        expected = first  # every row from ``first`` to ``version``, none skipped
         for step_row in await db.scalars(query):
-            if step_row.whole:
-                doc = json.loads(encoded(step_row.data))
-            elif isinstance(step_row.data, list):
-                doc, _ = apply(doc, [document(op) for op in step_row.data])
+            if step_row.version != expected:
+                raise RuntimeError(missing_link(sid, expected, version))
+            expected += 1
+            doc = replayed(doc, step_row)
         at = version
         found[version] = content_of(document(doc))
     return found
