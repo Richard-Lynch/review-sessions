@@ -25,7 +25,7 @@ function Status({ outcome, reload }: { outcome: Outcome; reload: (() => void) | 
       <p role="status" aria-live="polite">
         {outcome.kind === 'working'
           ? (outcome.refused ?? 'Working…')
-          : outcome.kind === 'saved'
+          : outcome.kind === 'saved' || outcome.kind === 'note'
             ? outcome.message
             : ''}
       </p>

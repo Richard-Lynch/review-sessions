@@ -26,7 +26,7 @@ export function Harness({
   return (
     <>
       <p role="status">
-        {outcome.kind === 'saved'
+        {outcome.kind === 'saved' || outcome.kind === 'note'
           ? outcome.message
           : outcome.kind === 'working' && outcome.refused
             ? outcome.refused

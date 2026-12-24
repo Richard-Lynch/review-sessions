@@ -473,3 +473,38 @@ test('the package box takes no typing while the package is being imported', asyn
     await screen.findByRole('heading', { level: 2, name: 'Imported guide' }),
   ).toBeInTheDocument();
 });
+
+test('an import refused as busy during the list read still says so after the read ends', async () => {
+  const api = fakeSessionsApi();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const list = api.list.bind(api);
+  api.list = async (...args) => {
+    await gate;
+    return list(...args);
+  };
+  await connect(api);
+  const form = await screen.findByRole('form', { name: 'Import a package' });
+  within(form).getByLabelText('Portable package (JSON)').focus();
+  await userEvent.paste(
+    JSON.stringify({
+      schema_version: 3,
+      id: 'imported',
+      state: 'draft',
+      content: { title: 'Imported guide', cards: [], references: [], items: [] },
+    }),
+  );
+  await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+  expect(screen.getByText(/^Busy: /)).toBeInTheDocument();
+  release();
+  await screen.findByRole('list', { name: 'Sessions' });
+  expect(screen.getByText(/^Busy: /)).toBeInTheDocument();
+  expect(api.calls.some((c) => c.method === 'importPackage')).toBe(false);
+  // The typed package is kept; pressing again imports it.
+  await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Imported guide' }),
+  ).toBeInTheDocument();
+});

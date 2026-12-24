@@ -36,6 +36,8 @@ export type Outcome =
   /** `refused`: a write was asked for while this request held the lock, and was not sent. */
   | { kind: 'working'; refused?: string }
   | { kind: 'saved'; message: string }
+  /** A note that outlives the request it was made during: a press refused as busy. */
+  | { kind: 'note'; message: string }
   | { kind: 'conflict'; message: string; recovery: string }
   | { kind: 'failed'; message: string; recovery: string; status?: number };
 
@@ -144,7 +146,12 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
       try {
         const result = await attempt(work);
         if (result.kind === 'ok') {
-          setOutcome({ kind: 'idle' });
+          // A write refused while this read ran still says so: otherwise the press looks ignored.
+          setOutcome((now) =>
+            now.kind === 'working' && now.refused
+              ? { kind: 'note', message: now.refused }
+              : { kind: 'idle' },
+          );
           return true;
         }
         show(result, 'Not loaded', 'Nothing was changed. Try again.');
