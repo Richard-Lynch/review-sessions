@@ -19,6 +19,7 @@ interface Kept {
   text: string;
 }
 
+const emptyDraft: Draft = { owner: '', reason: '', date: '', scope: '' };
 const typedText = (d: Draft) => Boolean(d.reason.trim() || d.scope.trim() || d.date);
 
 /**
@@ -189,6 +190,19 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
   const again = reapproved(session.revision, earlier.filter(member), approved);
   // Replacements being written, for items no blocker form covers.
   const replacing = drafts.filter(([item_id]) => !blocking.has(item_id));
+  const replaced = new Set(replacing.map(([item_id]) => item_id));
+  // Listed: every earlier exception still to decide on, and those being replaced, which keep their
+  // place (with the replacement's toggle and form) rather than moving while the reader works.
+  const listed = (readiness?.exceptions ?? []).filter(
+    (e) =>
+      e.approved_by.id !== session.actor.id &&
+      (!drafted.has(e.item_id) || (replaced.has(e.item_id) && !member(e))),
+  );
+  // One replacement form per item, under the first of its exceptions whose owner has left.
+  const formAt = new Map<string, number>();
+  listed.forEach((e, i) => {
+    if (!member(e) && !formAt.has(e.item_id)) formAt.set(e.item_id, i);
+  });
   const exceptions: SignException[] = [
     ...drafts.map(([item_id, d]) => ({ item_id, ...d })),
     ...again.send,
@@ -352,7 +366,7 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
           changed {String(readiness.counts.changed)} · excepted {String(readiness.counts.excepted)}
         </p>
       )}
-      {earlier.length > 0 && (
+      {listed.length > 0 && (
         <fieldset>
           <legend>Exceptions earlier signers approved</legend>
           <p className="muted">
@@ -360,7 +374,7 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
             what you approve: read each one and approve it yourself, or resolve the blocker.
           </p>
           <ul aria-label="Earlier exceptions" className="stack">
-            {earlier.map((e, i) => (
+            {listed.map((e, i) => (
               <li key={approvalKey(session.revision, e)}>
                 <label>
                   <input
@@ -384,10 +398,16 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                       {e.owner} is no longer a member, so this exception can&apos;t be approved.
                       Write your own for {e.item_id} instead.
                     </p>
-                    {toggle(
-                      e.item_id,
-                      excepted.get(e.item_id),
-                      `Write a replacement exception for ${e.item_id}`,
+                    {formAt.get(e.item_id) === i && (
+                      <>
+                        {toggle(
+                          e.item_id,
+                          excepted.get(e.item_id),
+                          `Write a replacement exception for ${e.item_id}`,
+                        )}
+                        {replaced.has(e.item_id) &&
+                          exceptionForm(e.item_id, excepted.get(e.item_id) ?? emptyDraft)}
+                      </>
                     )}
                   </>
                 )}
@@ -395,16 +415,6 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
             ))}
           </ul>
         </fieldset>
-      )}
-      {replacing.length > 0 && (
-        <ul aria-label="Replacement exceptions" className="stack">
-          {replacing.map(([item_id, d]) => (
-            <li key={item_id} className="notice">
-              {toggle(item_id, d, `Write a replacement exception for ${item_id}`)}
-              {exceptionForm(item_id, d)}
-            </li>
-          ))}
-        </ul>
       )}
       {readiness && found.length > 0 ? (
         <ul aria-label="Blockers" className="stack">
@@ -431,12 +441,17 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
         </ul>
       ) : !readiness ? (
         !failed && <p>Checking readiness…</p>
-      ) : earlier.length === 0 ? (
+      ) : listed.length === 0 ? (
         <p>Nothing blocks signing this revision.</p>
       ) : signs && !mine && leftEarlier.length > 0 ? (
         <p>
           Only earlier signers&apos; exceptions cover this revision: approve each one above to sign
           ({String(leftEarlier.length)} left).
+        </p>
+      ) : signs && !mine && replacing.length > 0 ? (
+        <p>
+          What blocks signing is covered by the exceptions you approved or are writing; Sign waits
+          until each one you are writing is complete.
         </p>
       ) : signs && !mine ? (
         <p>Every blocker is covered by an exception you approved.</p>

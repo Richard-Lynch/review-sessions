@@ -612,3 +612,21 @@ test('the reason an exception cannot be approved is its checkbox’s description
     "ada is no longer a member, so this exception can't be approved. Write your own for Q1 instead.",
   );
 });
+
+test('writing a replacement keeps its toggle where it was, beside the exception it replaces', async () => {
+  earlierExceptions([exception('ada', 'dev', 'Theirs')]);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  const toggle = within(earlier).getByRole('checkbox', {
+    name: 'Write a replacement exception for Q1',
+  });
+  await user().click(toggle);
+  // The same control, still focused, and the exception being replaced is still shown with it.
+  expect(toggle).toBeChecked();
+  expect(toggle).toHaveFocus();
+  expect(within(earlier).getByText(/owned by ada/)).toBeInTheDocument();
+  expect(within(earlier).getByRole('group', { name: 'Exception for Q1' })).toBeInTheDocument();
+  expect(screen.queryByText('Nothing blocks signing this revision.')).toBeNull();
+  expect(
+    screen.getByText(/covered by the exceptions you approved or are writing/),
+  ).toBeInTheDocument();
+});
