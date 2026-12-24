@@ -22,7 +22,7 @@ export function SessionIndex({
   /** Show a session this index just made (a create or an import): its input was sent. */
   open: (session: Session) => void;
   /** Open an existing session from the list: the page asks first while input is typed. */
-  choose: (id: string) => void;
+  choose: (id: string, again: () => void) => void;
   /** The page's leave guard: ask before `go`, or call `stay` if the reader stays. */
   ask: (go: () => void, stay: () => void) => void;
   /** Whether the page's leave prompt is open now (the reader asked to go somewhere else). */
@@ -131,7 +131,11 @@ export function SessionIndex({
                     href={link(s.id)}
                     onClick={(e) => {
                       e.preventDefault();
-                      choose(s.id);
+                      // If the session cannot be read, the list is read again (a draft made
+                      // meanwhile then shows).
+                      choose(s.id, () => {
+                        setAsked((now) => ({ ...now, attempt: now.attempt + 1 }));
+                      });
                     }}
                   >
                     {s.title}

@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import type { Session } from '../domain/schemas.ts';
+import { IDENTIFIER } from '../domain/schemas.ts';
 import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
 import { Backlog } from './Backlog.tsx';
 import { DraftsContext, PlaceContext, useDrafts } from './drafts.ts';
@@ -368,7 +369,8 @@ export function Connected({
           latest.forget();
           setWanted(next);
         },
-        `the linked session ${next}`,
+        // Named only when the address holds a valid identifier: anything else is not echoed.
+        IDENTIFIER.test(next) ? `the linked session ${next}` : 'the linked session',
         () => {
           window.history.replaceState(null, '', here ? link(here) : '#sessions');
         },
@@ -580,13 +582,21 @@ export function Connected({
               }}
               prompting={() => prompted.current}
               departed={() => departed.current}
-              choose={(id) => {
+              choose={(id, again) => {
                 // Leaving the index discards both of its forms' input: ask first.
                 leave(() => {
-                  void writer.read(async () => {
-                    const next = await api.read(id);
-                    if (listing === listed.current) open(next);
-                  });
+                  // Taken after this leave's own departure: a later one means the reader went
+                  // elsewhere, and the read's answer is not acted on.
+                  const ticket = departed.current;
+                  const still = () => listing === listed.current && departed.current === ticket;
+                  void writer
+                    .read(async () => {
+                      const next = await api.read(id);
+                      if (still()) open(next);
+                    })
+                    .then((ok) => {
+                      if (!ok && still()) again();
+                    });
                 }, 'the session chosen from the list');
               }}
             />
