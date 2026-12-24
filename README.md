@@ -3,16 +3,45 @@
 A proposal changes after someone reviews it. Which answers still apply, and what needs another look?
 Review Sessions is a project to help people and agents answer those questions together.
 
-**Available now** — Three written guides for running a review by hand. The
-[delivery roadmap](https://github.com/Richard-Lynch/review-sessions/issues/1) tracks the planned
-REST API, Model Context Protocol (MCP) server, persistent storage and optional web interface.
-There is no running service or installable MCP server in this branch.
+**What runs** — One service, with sessions stored in PostgreSQL:
+
+- a REST API under `/api/sessions/v1`, described by its OpenAPI document at `/openapi.json` (an
+  interactive page at `/docs`);
+- a Model Context Protocol (MCP) server at `/mcp`, with the same operations as tools, and the
+  three review guides below as MCP skills (with fallback tools for clients without the skills
+  extension);
+- an optional web reviewer.
+
+The [delivery roadmap](https://github.com/Richard-Lynch/review-sessions/issues/1) tracks the work.
+
+## Start it locally
+
+From a git clone (not an unpacked archive), on a host with `git`, `make`, Docker (with Compose),
+the devcontainer CLI (or `npx`) and `python3`, `make` runs most targets in this checkout's
+devcontainer; the walkthrough lists the rest of what you need. The service starts only with
+bearer tokens, so make throwaway ones for the fictional demo people first:
+
+```sh
+make demo-tokens   # fresh tokens for the demo people, in the gitignored logs/
+make demo          # starts the service with them; it holds this terminal
+make urls          # in a second terminal: the app's and the web reviewer's addresses
+```
+
+`make demo` reads the tokens once when it starts: to retire them, stop it, run `make demo-tokens`
+and start `make demo` again.
+
+The [review walkthrough](docs/review-walkthrough.md) goes on from there: one session, three
+clients, two rounds and a backlog.
+
+This repository has no CI yet. Its operational configuration (CI workflows, rulesets, Renovate
+and the rest) is withheld until the owner approves each item, as
+[the withheld-configuration record](docs/operational-config.md) explains; `make check` is the gate.
 
 ## Run a review today
 
 A museum editor accepts the opening hours text but asks for clearer directions. Show the new route beside the original wording, ask about the route again and keep the decision on hours.
 
-Use these guides directly with a private document. Each includes prompts, a reference guide and part of a fictional museum review. The JSON files demonstrate the process. They do not define an API. Automated delivery through MCP and the review service are planned.
+Use these guides directly with a private document, or let an MCP client read them from the service. Each includes prompts, a reference guide and part of a fictional museum review. The JSON files are worked examples; the API is the service's REST contract and MCP tools, walked through in [the review walkthrough](docs/review-walkthrough.md).
 
 | ID | Guide | Worked example |
 | --- | --- | --- |
@@ -43,6 +72,4 @@ test ! -e review-sessions && test ! -L review-sessions &&
   make check
 ```
 
-With the examples disabled, the baseline has no database migrations. The generated
-`test_the_migrations_render_as_sql` check currently fails because it expects a version table.
 Run `make web-check` separately to exercise the web checks.
