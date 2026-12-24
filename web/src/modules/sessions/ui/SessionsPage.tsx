@@ -211,8 +211,15 @@ export function Connected({
   const drafts = useDrafts();
   const [leaving, setLeaving] = useState<{
     go: () => void;
+    /** Where Discard and leave goes, as the prompt says it. */
+    where: string;
+    /** Set once a later request to leave replaced the first destination. */
+    changed: boolean;
     back: Element | null;
-    stay?: () => void;
+    /** Each request's own Stay step, in the order they were asked. */
+    stays: (() => void)[];
+    /** The page's status when the prompt opened: only a later one is said in the prompt. */
+    since: Outcome;
   }>();
   // The places are read live while the prompt is open: a save that lands, or a sent form that
   // clears, leaves the list at once. The page behind the prompt is inert meanwhile, so nothing
@@ -230,13 +237,44 @@ export function Connected({
   const prompted = useRef(false);
   // Where focus goes once the prompt has closed with Stay: only then is the page no longer inert.
   const returnTo = useRef<Element | null>(null);
-  function leave(go: () => void, onStay?: () => void) {
+  // A request to leave while the prompt is open (the address changed: browser Back, or an edited
+  // address; inert does not stop those) takes the place of the first: Discard and leave goes to
+  // the latest destination, and the prompt says so. Focus still returns to where it was before the
+  // prompt opened, and every request's Stay step runs on Stay. With nothing typed any more, the
+  // prompt closes and the page leaves: no prompt stays open over a page that has gone.
+  function leave(go: () => void, where: string, onStay?: () => void) {
+    const stays = onStay ? [onStay] : [];
     if (!drafts.any()) {
+      if (prompted.current) {
+        prompted.current = false;
+        setLeaving(undefined);
+      }
       go();
       return;
     }
+    if (prompted.current) {
+      setLeaving((now) =>
+        now
+          ? {
+              ...now,
+              go,
+              where,
+              changed: now.where !== where || now.changed,
+              stays: [...now.stays, ...stays],
+            }
+          : now,
+      );
+      return;
+    }
     prompted.current = true;
-    setLeaving({ go, back: document.activeElement, ...(onStay ? { stay: onStay } : {}) });
+    setLeaving({
+      go,
+      where,
+      changed: false,
+      back: document.activeElement,
+      stays,
+      since: writer.outcome,
+    });
   }
   useEffect(() => {
     if (leaving) {
@@ -248,7 +286,7 @@ export function Connected({
     if (back instanceof HTMLElement && back.isConnected) back.focus();
   }, [leaving]);
   function stayHere() {
-    leaving?.stay?.();
+    for (const step of leaving?.stays ?? []) step();
     returnTo.current = leaving?.back ?? null;
     prompted.current = false;
     setLeaving(undefined);
@@ -284,6 +322,7 @@ export function Connected({
           latest.forget();
           setWanted(next);
         },
+        'the linked session',
         () => {
           window.history.replaceState(null, '', here ? link(here) : '#sessions');
         },
@@ -325,7 +364,7 @@ export function Connected({
           <button
             type="button"
             onClick={() => {
-              leave(index);
+              leave(index, 'the session list');
             }}
           >
             All sessions
@@ -341,7 +380,7 @@ export function Connected({
               onClick={() => {
                 leave(() => {
                   disconnect();
-                });
+                }, 'the connect screen, disconnecting');
               }}
             >
               Disconnect
@@ -361,7 +400,9 @@ export function Connected({
             <p id="leave-title">
               <strong>Leave with unsaved input?</strong>
             </p>
-            <div id="leave-why">
+            {/* Polite: the reader hears the prompt change while it is open (a save that lands, a
+                new destination). The page's own status is inert behind it, so it is said here. */}
+            <div id="leave-why" aria-live="polite">
               {places.length > 0 ? (
                 <>
                   <p>Something typed has not been saved. Leaving discards it; nothing is sent.</p>
@@ -375,6 +416,17 @@ export function Connected({
               ) : (
                 <p>Nothing unsaved is left now: leaving discards nothing.</p>
               )}
+              <p>
+                {leaving.changed
+                  ? `You asked to go somewhere else meanwhile: Discard and leave now goes to ${leaving.where}.`
+                  : `Discard and leave goes to ${leaving.where}.`}
+              </p>
+              {writer.outcome !== leaving.since &&
+                (writer.outcome.kind === 'saved' ||
+                  writer.outcome.kind === 'failed' ||
+                  writer.outcome.kind === 'conflict') && (
+                  <p>Behind this prompt: {writer.outcome.message}</p>
+                )}
             </div>
             <div className="actions">
               <button type="button" ref={stay} onClick={stayHere}>
@@ -421,7 +473,9 @@ export function Connected({
                 // leave-guard: asked by the index first when its other form holds text (`ask`).
                 if (listing === listed.current) open(next);
               }}
-              ask={leave}
+              ask={(go, onStay) => {
+                leave(go, 'the session just made', onStay);
+              }}
               prompting={() => prompted.current}
               choose={(id) => {
                 // Leaving the index discards both of its forms' input: ask first.
@@ -430,7 +484,7 @@ export function Connected({
                     const next = await api.read(id);
                     if (listing === listed.current) open(next);
                   });
-                });
+                }, 'the session chosen from the list');
               }}
             />
           )}

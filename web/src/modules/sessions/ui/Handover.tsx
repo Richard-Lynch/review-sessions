@@ -380,8 +380,9 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
             !readiness
               ? `Readiness could not be loaded, so this exception's form is hidden and it is not sent. ${NOT_SENT}`
               : listed.some((e) => e.item_id === item_id && member(e))
-                ? // The replacement's form went because the earlier owner is a member again.
-                  `The owner of the earlier exception for ${item_id} is a member again, so that exception can be approved above and this replacement is not sent. ${NOT_SENT}`
+                ? // True for both causes: the earlier owner is a member again, or another signer
+                  // has since signed with an exception of their own for the item.
+                  `An earlier signer's exception for ${item_id} can be approved above, so this exception is not sent. ${NOT_SENT}`
                 : `${item_id} no longer blocks signing, so this exception is not sent. ${NOT_SENT}`
           }
           dismiss={() => {

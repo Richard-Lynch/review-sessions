@@ -47,7 +47,7 @@ test('All sessions with a typed draft asks first; Stay keeps it and returns focu
   await user().click(all);
   const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
   expect(prompt).toHaveAccessibleDescription(
-    'Something typed has not been saved. Leaving discards it; nothing is sent. Unsaved input is in: Review: Card Q1: Feedback',
+    'Something typed has not been saved. Leaving discards it; nothing is sent. Unsaved input is in: Review: Card Q1: Feedback Discard and leave goes to the session list.',
   );
   expect(within(prompt).getByRole('button', { name: 'Stay' })).toHaveFocus();
   await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
@@ -136,8 +136,15 @@ test('Stay gives focus back once the page is usable again, on the same tab', asy
   const all = screen.getByRole('button', { name: 'All sessions' });
   all.focus();
   await user().keyboard('{Enter}');
+  // Recorded at the moment focus arrives: a browser drops focus on an inert element, so it must
+  // come only once nothing around the target is inert any more.
+  const inertWhenFocused: boolean[] = [];
+  all.addEventListener('focus', () => {
+    inertWhenFocused.push(all.closest('[inert]') !== null);
+  });
   await user().click(screen.getByRole('button', { name: 'Stay' }));
   expect(all).toHaveFocus();
+  expect(inertWhenFocused).toEqual([false]);
   expect(document.querySelector('[inert]')).toBeNull();
   expect(screen.getByRole('tab', { name: 'Handover' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tabpanel', { name: 'Handover' })).toBeVisible();
@@ -523,4 +530,96 @@ test('Discard and leave after a held create goes where the reader asked, not int
   await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
   expect(await screen.findByRole('tab', { name: 'Review' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Visitor guide');
+});
+
+/** Changes the address to another session, as browser Back or an edited address does. */
+async function goTo(hash: string) {
+  await act(async () => {
+    window.location.hash = hash;
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+test('the address changing while the prompt is open keeps focus for Stay, and says the new destination', async () => {
+  await open(fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' })));
+  await typeComment();
+  const all = screen.getByRole('button', { name: 'All sessions' });
+  all.focus();
+  await user().keyboard('{Enter}');
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  expect(prompt).toHaveTextContent('Discard and leave goes to the session list.');
+  await goTo('#session=G2');
+  // One prompt, saying where Discard and leave goes now, and announced (polite).
+  expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  expect(prompt).toHaveTextContent(
+    'You asked to go somewhere else meanwhile: Discard and leave now goes to the linked session.',
+  );
+  expect(prompt.querySelector('[aria-live="polite"]')).toHaveTextContent('now goes to the linked');
+  await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
+  // Focus is back on the control used before the prompt opened, not on the prompt's own button.
+  expect(all).toHaveFocus();
+  expect(window.location.hash).toBe('#session=G1');
+  expect(screen.getByRole('heading', { level: 2, name: 'Visitor guide' })).toBeInTheDocument();
+  expect(comment()).toHaveValue('Not sent yet');
+});
+
+test('the address changing while the prompt is open, then Discard and leave, opens the linked session', async () => {
+  await open(fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' })));
+  await typeComment();
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  await goTo('#session=G2');
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  expect(await screen.findByRole('heading', { level: 2, name: 'Shop guide' })).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('a request to leave when nothing is typed any more closes the prompt and leaves', async () => {
+  await open(fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' })));
+  await typeComment();
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  const box = comment();
+  if (!box) throw new Error('no comment box');
+  fireEvent.change(box, { target: { value: '' } });
+  await goTo('#session=G2');
+  expect(await screen.findByRole('heading', { level: 2, name: 'Shop guide' })).toBeInTheDocument();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(document.querySelector('[inert]')).toBeNull();
+});
+
+test('a save that lands behind the open prompt is said in the prompt, politely', async () => {
+  const draft: Session = museum({
+    state: 'draft',
+    role: 'editor',
+    content: { ...museum().content, items: [item('i1', 'Signs', { key: 'SIGNS' })] },
+  });
+  const api = fakeSessionsApi(draft);
+  let land: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const real = api.change.bind(api);
+  api.change = async (...args) => {
+    await held;
+    return real(...args);
+  };
+  await open(api);
+  await user().click(screen.getByRole('tab', { name: 'Backlog' }));
+  const backlog = screen.getByRole('tabpanel', { name: 'Backlog' });
+  await user().click(within(backlog).getByRole('button', { name: /^SIGNS · Signs/ }));
+  await user().click(within(backlog).getByRole('button', { name: 'Edit item' }));
+  const editor = within(backlog).getByRole('form', { name: 'Edit SIGNS' });
+  await user().type(within(editor).getByLabelText('Title'), ' again');
+  await user().click(within(editor).getByRole('button', { name: 'Save item' }));
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  const prompt = screen.getByRole('alertdialog');
+  expect(prompt).not.toHaveTextContent('Behind this prompt');
+  await act(async () => {
+    land();
+    await held;
+  });
+  await vi.waitFor(() => {
+    expect(prompt.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Behind this prompt: Saved SIGNS',
+    );
+  });
 });

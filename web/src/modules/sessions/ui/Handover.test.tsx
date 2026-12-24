@@ -660,7 +660,7 @@ test('a replacement whose form goes when the owner returns stays in view, and si
   );
   // Why it is not sent: the item still blocks, and the earlier exception can be approved again.
   expect(kept).toHaveTextContent(
-    'The owner of the earlier exception for Q1 is a member again, so that exception can be approved above and this replacement is not sent.',
+    "An earlier signer's exception for Q1 can be approved above, so this exception is not sent.",
   );
   expect(kept).not.toHaveTextContent('no longer blocks signing');
   expect(screen.queryByRole('group', { name: 'Exception for Q1' })).toBeNull();
@@ -714,4 +714,31 @@ test('with an exception that can be approved and one that cannot, for two items,
       "Only earlier signers' exceptions cover this revision: approve each one above, or write a replacement where it can't be approved, to sign (2 left).",
     ),
   ).toBeInTheDocument();
+});
+
+test('an exception typed for a blocker that another signer has since excepted says why it is not sent', async () => {
+  const session = owningSigner();
+  const api = fakeSessionsApi(session);
+  const base = api.readiness.bind(api);
+  let calls = 0;
+  api.readiness = async (id, number) => {
+    const r = await base(id, number);
+    calls += 1;
+    // From the second check on, another signer has signed with their own exception for Q1.
+    return calls === 1
+      ? r
+      : { ...r, ready: true, blockers: [], exceptions: [exception('cleo', 'bea', 'Theirs')] };
+  };
+  render(<Harness api={api} initial={session} View={Handover} />);
+  await user().click(await screen.findByLabelText('Sign with an owned exception for Q1'));
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Mine');
+  await user().click(screen.getByRole('button', { name: 'Reload session' }));
+  const kept = await screen.findByRole('region', { name: 'Not sent: Exception for Q1' });
+  // Nobody left: the reason names what is true, an earlier exception that can be approved.
+  expect(kept).toHaveTextContent(
+    "An earlier signer's exception for Q1 can be approved above, so this exception is not sent.",
+  );
+  expect(kept).not.toHaveTextContent(/member again|no longer blocks/);
+  expect(screen.getByRole('checkbox', { name: /owned by cleo/ })).toBeInTheDocument();
 });
