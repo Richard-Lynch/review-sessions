@@ -77,3 +77,20 @@ test("a save's late answer never closes an editor opened after it", async () => 
   const still = screen.getByRole('form', { name: /Edit/ });
   expect(within(still).getByLabelText('Owner')).toHaveValue('Ada');
 });
+
+test('a save that landed but whose answer was lost is not reported as someone else’s change', async () => {
+  const before = item('hours', 'Hours copy');
+  const save = vi.fn(() => Promise.resolve(false)); // the answer was lost: the form stays open
+  const close = vi.fn();
+  const { rerender } = render(<ItemEditor item={before} save={save} close={close} />);
+  const title = screen.getByLabelText('Title');
+  await userEvent.clear(title);
+  await userEvent.type(title, 'Opening hours');
+  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  expect(save).toHaveBeenCalledTimes(1);
+  // A reload shows the save did land: the item now holds the reader's own title.
+  rerender(<ItemEditor item={{ ...before, title: 'Opening hours' }} save={save} close={close} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Save item' }));
+  expect(screen.queryByText(/Someone else changed/)).toBeNull();
+  expect(save).toHaveBeenCalledTimes(2);
+});

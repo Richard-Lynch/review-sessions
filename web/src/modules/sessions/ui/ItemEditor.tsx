@@ -63,8 +63,12 @@ export function ItemEditor({
           close();
           return;
         }
+        // A clash is a field someone else changed: it moved since editing began, and not to the
+        // value sent now (a save of the reader's own that landed, whose answer was lost).
         const theirs = Object.keys(data).filter(
-          (k) => JSON.stringify(item?.[k]) !== JSON.stringify(baseline?.[k]),
+          (k) =>
+            JSON.stringify(item?.[k]) !== JSON.stringify(baseline?.[k]) &&
+            JSON.stringify(item?.[k]) !== JSON.stringify(data[k]),
         );
         if (theirs.some((k) => !clashes.includes(k))) {
           setClashes(theirs);
