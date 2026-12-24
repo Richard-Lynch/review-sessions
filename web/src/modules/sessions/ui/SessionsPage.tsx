@@ -14,10 +14,13 @@ import type { Session } from '../domain/schemas.ts';
 import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
 import { Backlog } from './Backlog.tsx';
 import { DraftsContext, PlaceContext, useDrafts } from './drafts.ts';
+import type { Guard } from './guardedApi.ts';
+import { guarded } from './guardedApi.ts';
 import { HandoverPanel } from './Handover.tsx';
 import { History } from './History.tsx';
 import { Review } from './Review.tsx';
 import { link, linked } from './links.ts';
+import { Reconnect } from './Reconnect.tsx';
 import { SessionIndex } from './SessionIndex.tsx';
 import type { Outcome, Writer } from './useWriter.ts';
 import { useLatest } from './useLatest.ts';
@@ -173,23 +176,37 @@ function SessionView({
 }
 
 export function Connected({
-  api,
+  guard,
+  connect,
   disconnect,
 }: {
-  api: SessionsApi;
-  /** Back to the Connect form; `why` is shown there (a token the server did not accept). */
-  disconnect: (why?: string) => void;
+  /** The page's connection: one API object for as long as the page is connected. */
+  guard: Guard;
+  /** Builds a connection for a token given in place (Reconnect). */
+  connect: Connect;
+  /** Back to the Connect form. */
+  disconnect: () => void;
 }) {
+  const api = guard.api;
   const writer = useWriter();
-  // A token the server does not accept (401) is asked for again, whatever was being done.
-  const unauthorized = writer.outcome.kind === 'failed' && writer.outcome.status === 401;
+  // A token the server does not accept (401) is asked for again in place: the view, its tabs and
+  // everything typed stay (https://github.com/Richard-Lynch/review-sessions/issues/21).
+  const subscribe = useCallback((listener: () => void) => guard.subscribe(listener), [guard]);
+  const isLapsed = useCallback(() => guard.lapsed(), [guard]);
+  const lapsed = useSyncExternalStore(subscribe, isLapsed);
+  // Set when the reader carries on with a new token; shown only while the connection is current.
+  const [reconnected, setReconnected] = useState(false);
+  const refocus = useRef<Element | null>(null);
+  // Focus goes back once the view is read again (a control the read disables can't take it
+  // before), and only if it is still nowhere in particular: the panel it was in has gone.
   useEffect(() => {
-    if (unauthorized) {
-      // leave-guard: not asked. The server refused the token, so nothing typed could be sent; the
-      // typed text is lost here: https://github.com/Richard-Lynch/review-sessions/issues/21.
-      disconnect('The server did not accept that token. Check it and connect again.');
-    }
-  }, [unauthorized, disconnect]);
+    if (lapsed || writer.busy) return;
+    const back = refocus.current;
+    refocus.current = null;
+    if (!back || (document.activeElement && document.activeElement !== document.body)) return;
+    if (back instanceof HTMLElement && back.isConnected) back.focus();
+    else document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  }, [lapsed, writer.busy]);
   // Bumped by "All sessions", so the index loads again even when it is already shown. Each index
   // opens a session only while it is still the current one: an answer that returns after the
   // reader chose All sessions again is ignored.
@@ -380,6 +397,14 @@ export function Connected({
           setSession(await api.read(session.id));
         })
     : undefined;
+  function resume(next: SessionsApi, back: Element | null) {
+    refocus.current = back ?? document.body;
+    guard.resume(next);
+    setReconnected(true);
+    // The refused request's notice goes; the view is read again over the new connection.
+    if (reload) reload();
+    else writer.clear();
+  }
 
   return (
     <DraftsContext value={drafts}>
@@ -412,6 +437,13 @@ export function Connected({
             </button>
           </div>
         </div>
+        {lapsed && <Reconnect connect={connect} session={session} resume={resume} />}
+        {/* Always mounted, so the line is announced when it appears. */}
+        <p role="status">
+          {reconnected &&
+            !lapsed &&
+            'Connected again. Nothing was sent: press again anything that was not saved.'}
+        </p>
         {leaving && (
           <div
             role="alertdialog"
@@ -524,14 +556,12 @@ export function Connected({
 }
 
 export function SessionsPage({ connect }: { connect: Connect }) {
-  const [api, setApi] = useState<SessionsApi>();
-  const [why, setWhy] = useState('');
-  const disconnect = useCallback((reason?: string) => {
-    setApi(undefined);
-    setWhy(reason ?? '');
+  const [guard, setGuard] = useState<Guard>();
+  const disconnect = useCallback(() => {
+    setGuard(undefined);
   }, []);
-  if (api) {
-    return <Connected api={api} disconnect={disconnect} />;
+  if (guard) {
+    return <Connected guard={guard} connect={connect} disconnect={disconnect} />;
   }
   return (
     <div className="tiles">
@@ -546,12 +576,10 @@ export function SessionsPage({ connect }: { connect: Connect }) {
           e.preventDefault();
           const token = new FormData(e.currentTarget).get('token');
           if (typeof token === 'string' && token.trim()) {
-            setWhy('');
-            setApi(connect(token.trim()));
+            setGuard(guarded(connect(token.trim())));
           }
         }}
       >
-        {why && <p role="alert">{why}</p>}
         <label>
           Access token
           <input type="password" autoComplete="off" name="token" required />

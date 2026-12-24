@@ -1,8 +1,6 @@
 // Typed text whose form can no longer send it (the session moved on elsewhere): it stays in view,
-// read-only and copyable, with the reason, until the reader dismisses it. Nothing is sent. The
-// one known exception to "typed text is never discarded by something the reader did not choose"
-// is a rejected token, which returns to Connect:
-// https://github.com/Richard-Lynch/review-sessions/issues/21.
+// read-only and copyable, with the reason, until the reader dismisses it. Nothing is sent. A
+// rejected token keeps every form as it is and asks for a token in place (Reconnect.tsx).
 
 /** Takes a form's unsent text when the form goes because its card left the session. */
 export type Keep = (label: string, text: string) => void;

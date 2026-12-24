@@ -784,3 +784,19 @@ test('a prompt opened by the index’s own answer does not repeat that answer as
   const prompt = await screen.findByRole('alertdialog', { name: 'Leave with unsaved input?' });
   expect(prompt).not.toHaveTextContent('Behind this prompt');
 });
+
+test('Disconnect while the token is refused still asks before discarding typed text', async () => {
+  const api = await open();
+  await typeComment();
+  api.failNext(new Refusal(401, 'Not authenticated', 'Send a valid bearer token.'), 'read');
+  await user().click(screen.getByRole('button', { name: 'Reload' }));
+  await screen.findByRole('region', { name: 'Reconnect' });
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
+  expect(comment()).toHaveValue('Not sent yet');
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  await user().click(screen.getByRole('button', { name: 'Discard and leave' }));
+  expect(screen.getByRole('form', { name: 'Connect' })).toBeInTheDocument();
+  expect(writes(api)).toEqual([]);
+});
