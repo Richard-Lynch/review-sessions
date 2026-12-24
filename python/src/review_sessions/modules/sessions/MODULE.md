@@ -19,7 +19,8 @@ epics, issues and tasks, with the same history, access checks and concurrency ru
 
 - `domain/`: `models.py`, the pydantic schemas every boundary uses; `backlog.py`, the content
   invariants, item commands, preview and quality report. Framework-free.
-- `ports/`: `inbound.py`, the use cases every interface calls: `Sessions` (sessions, commands,
+- `ports/`: `inbound.py`, the use cases the interfaces call (all but `at_version`, which no
+  interface serves): `Sessions` (sessions, commands,
   recoveries, packages) and `Reviews` (feedback, sign-off, history, records, impacts, readiness,
   handover, item search); `Target` names the session, the version it was read at and the retry
   key. Neither has a generic write: `Service.write` (the version-checked, idempotent write, its
@@ -141,11 +142,12 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   same input returns the same result; other input is a `RetryKeyReusedError` (a
   `ConflictError`). Keys are stored as per-actor digests. An import whose session ID is in use is
   an `IdCollisionError`.
-- "Same input" is the input as parsed. Key order counts inside a free-form field (`custom`,
-  a project's `fields`, a form's definitions and answers) and across a whole package, which is
-  compared as sent: a package resent with its keys reordered, even at the top level, is other
-  input (before this rule it replayed). Typed input (a create's content, a feedback write, a
-  command's own fields) has no order of its own, so reordering its keys is the same request.
+- "Same input" is the input as parsed. Key order counts wherever input is taken as sent:
+  inside a free-form field (`custom`, a project's `fields`, a form's definitions and answers),
+  in an item command's `data` (`add_item`, `patch_item`), and across a whole package. Each of
+  these resent with its keys reordered, even a package's top-level keys, is other input
+  (before this rule it replayed). Typed input (a create's content, a feedback write, a
+  command's `action`) has no order of its own, so reordering its keys is the same request.
   A receipt stored before key order counted is still matched by its key-sorted form, also
   when it commits between a write's check and its append.
 - Creating and importing claim the session ID in the same transaction: a collision writes nothing.
@@ -228,9 +230,8 @@ older reader of it exists.
 - **Earlier versions.** `past` holds `{version, state, content}` at each public version where
   either changed (the first always, the last equal to the current state and content). Import
   restores every public version `1..n` from it, with the revisions published by then and only
-  the importer's ownership and no feedback, so each is readable at its version through the port's
-`at_version` after a clean import;
-  the import itself is version `n + 1`.
+  the importer's ownership and no feedback, so each is readable at its version through the
+  port's `at_version` after a clean import; the import itself is version `n + 1`.
 - **Symmetric bounds.** Export applies import's bounds (the package's size and the size of the
   versions an import rebuilds, which grows with the square of the history): what this server
   exports, it imports, and a session with too long a history is refused at export ("Session too
@@ -287,7 +288,8 @@ This is not the signed handover. Schema (JSON Schema, kept current by a test):
 | versions an import rebuilds | 64 MB of JSON in all; export refuses a session whose package could not import under it |
 
 Errors (`domain/errors.py`, `domain/models.py`), the only ones an interface reports to the caller:
-`DeniedError`, `UnknownError` (session, version, item or note), `InvalidError` (invalid input,
+`DeniedError`, `UnknownError` (session, item or note; an unknown version only from the port's
+`at_version`, which no interface serves), `InvalidError` (invalid input,
 pydantic's validation errors included), `ConflictError` (reused retry key, collision, a
 revision no longer open) with its `StaleVersionError` (lost race, change kept) and
 `NotesChangedError` (the author's own notes moved). Anything else is a server fault.

@@ -1895,6 +1895,50 @@ async def test_a_write_racing_a_receipt_from_before_the_change_replays(
     assert await flow.service.mutate(OWNER, target, task({"b": 2, "a": 1})) == flow.session
 
 
+def read_before(monkeypatch: pytest.MonkeyPatch, repo: MemorySessions, before: Session) -> None:
+    """The service's first session read sees ``before``: the version the resend's target names."""
+    real = repo.read
+    reads: list[None] = []
+
+    async def read(sid: str) -> Session | None:
+        reads.append(None)
+        return before if len(reads) == 1 else await real(sid)
+
+    monkeypatch.setattr(repo, "read", read)
+
+
+@pytest.mark.anyio
+async def test_a_write_racing_a_receipt_for_other_input_is_still_refused(
+    flow: Flow, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The race re-check uses the same rule: a bare-hex receipt for other input does not match."""
+    before = await repo.read(flow.session.id)
+    assert before is not None
+    target = await written_before_the_change(flow, repo, "race-other", {"b": 2, "a": 1})
+    hidden_once(monkeypatch, repo)
+    read_before(monkeypatch, repo, before)
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(OWNER, target, task({"b": 3, "a": 1}))
+
+
+@pytest.mark.anyio
+async def test_a_write_refused_as_reused_with_no_receipt_to_read_is_still_refused(
+    flow: Flow, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the re-read finds no receipt, nothing is replayed: the repository's refusal stands."""
+    before = await repo.read(flow.session.id)
+    assert before is not None
+    target = await written_before_the_change(flow, repo, "race-gone", {"b": 2, "a": 1})
+
+    async def receipt(sid: str, retry: str) -> tuple[str, Session] | None:
+        return None
+
+    monkeypatch.setattr(repo, "receipt", receipt)
+    read_before(monkeypatch, repo, before)
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(OWNER, target, task({"b": 2, "a": 1}))
+
+
 @pytest.mark.anyio
 async def test_a_create_racing_a_receipt_from_before_the_change_replays(
     service: Service, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
@@ -1943,3 +1987,143 @@ async def test_a_note_racing_a_receipt_from_before_the_change_replays(
     flow.session = flow.session.model_copy(update={"version": version})
     again = await flow.send(REVIEWER, fields, "note")
     assert again == first
+
+
+@pytest.mark.anyio
+async def test_an_item_command_resent_with_its_data_keys_reordered_is_a_reused_key(
+    flow: Flow,
+) -> None:
+    """An item command's ``data`` is taken as sent, so its key order is part of the input."""
+    target = flow.target("item-order")
+    data: dict[str, JsonValue] = {"id": "T7", "title": "Seven", "kind": "task"}
+    add = Command.model_validate({"action": "add_item", "data": data})
+    await flow.service.mutate(OWNER, target, add)
+    swapped = {"title": "Seven", "id": "T7", "kind": "task"}
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(
+            OWNER, target, Command.model_validate({"action": "add_item", "data": swapped})
+        )
+
+
+@pytest.mark.anyio
+async def test_a_patch_resent_with_its_data_keys_reordered_is_a_reused_key(flow: Flow) -> None:
+    await flow.change("add_item", {"id": "T8", "kind": "task", "title": "Eight"})
+    target = flow.target("patch-order")
+    patch = {"id": "T8", "title": "Eighth", "body": "Now."}
+    await flow.service.mutate(
+        OWNER, target, Command.model_validate({"action": "patch_item", "data": patch})
+    )
+    swapped = {"body": "Now.", "title": "Eighth", "id": "T8"}
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.service.mutate(
+            OWNER, target, Command.model_validate({"action": "patch_item", "data": swapped})
+        )
+
+
+def receipts_gone(monkeypatch: pytest.MonkeyPatch, repo: MemorySessions) -> None:
+    """Every receipt read finds nothing, though the repository still holds the claim."""
+
+    async def receipt(sid: str, retry: str) -> tuple[str, Session] | None:
+        return None
+
+    async def note_receipt(sid: str, author_id: str, retry: str) -> str | None:
+        return None
+
+    monkeypatch.setattr(repo, "receipt", receipt)
+    monkeypatch.setattr(repo, "note_receipt", note_receipt)
+
+
+@pytest.mark.anyio
+async def test_a_create_racing_a_receipt_for_other_input_is_still_refused(
+    service: Service, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = guide()
+    first = await service.create(OWNER, content, "race-other")
+    as_before(repo, first.id, "race-other", ["create", content.model_dump(mode="json")])
+    hidden_once(monkeypatch, repo)
+    changed = content.model_copy(update={"title": "Something else"})
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await service.create(OWNER, changed, "race-other")
+
+
+@pytest.mark.anyio
+async def test_a_create_refused_as_reused_with_no_receipt_to_read_is_still_refused(
+    service: Service, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = guide()
+    first = await service.create(OWNER, content, "race-gone")
+    as_before(repo, first.id, "race-gone", ["create", content.model_dump(mode="json")])
+    receipts_gone(monkeypatch, repo)
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await service.create(OWNER, content, "race-gone")
+
+
+async def noted_before_the_change(
+    flow: Flow, repo: MemorySessions, fields: dict[str, object], key: str
+) -> int:
+    """A private note under ``key``, its receipt rewritten to the earlier form; its version."""
+    version = flow.session.version
+    await flow.send(REVIEWER, fields, key)
+    request = FeedbackInput.model_validate(
+        {"version": version, "retry_key": key, "revision": len(flow.session.revisions), **fields}
+    )
+    retry = scoped(REVIEWER, key)
+    stored = legacy([version, "feedback", request.payload()])
+    repo.note_keys[flow.session.id, REVIEWER.id, retry] = stored
+    repo.claims[flow.session.id, retry] = stored
+    return version
+
+
+def note_hidden_once(monkeypatch: pytest.MonkeyPatch, repo: MemorySessions) -> None:
+    """The service's first note receipt read sees nothing: the twin commits after it."""
+    real = repo.note_receipt
+    calls: list[None] = []
+
+    async def note_receipt(sid: str, author_id: str, key: str) -> str | None:
+        calls.append(None)
+        return None if len(calls) == 1 else await real(sid, author_id, key)
+
+    monkeypatch.setattr(repo, "note_receipt", note_receipt)
+
+
+@pytest.mark.anyio
+async def test_a_note_racing_a_receipt_for_other_input_is_still_refused(
+    flow: Flow, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fields: dict[str, object] = {"item_id": "Q1", "comment": "Mine.", "private": True}
+    version = await noted_before_the_change(flow, repo, fields, "note-other")
+    note_hidden_once(monkeypatch, repo)
+    flow.session = flow.session.model_copy(update={"version": version})
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.send(REVIEWER, {**fields, "comment": "Other."}, "note-other")
+
+
+@pytest.mark.anyio
+async def test_a_note_refused_as_reused_with_no_receipt_to_read_is_still_refused(
+    flow: Flow, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fields: dict[str, object] = {"item_id": "Q1", "comment": "Mine.", "private": True}
+    version = await noted_before_the_change(flow, repo, fields, "note-gone")
+    receipts_gone(monkeypatch, repo)
+    flow.session = flow.session.model_copy(update={"version": version})
+    with pytest.raises(RetryKeyReusedError, match="different input"):
+        await flow.send(REVIEWER, fields, "note-gone")
+
+
+@pytest.mark.anyio
+async def test_a_note_resend_naming_notes_seq_that_races_its_twin_replays(
+    flow: Flow, repo: MemorySessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The twin commits between the resend's receipt check and its notes check: the resend's
+    ``notes_seq`` is then stale, but what committed under its key is this same input."""
+    fields: dict[str, object] = {
+        "item_id": "Q1",
+        "comment": "Mine.",
+        "private": True,
+        "notes_seq": 0,
+    }
+    version = flow.session.version
+    first = await flow.send(REVIEWER, fields, "twin")
+    note_hidden_once(monkeypatch, repo)
+    flow.session = flow.session.model_copy(update={"version": version})
+    assert await flow.send(REVIEWER, fields, "twin") == first

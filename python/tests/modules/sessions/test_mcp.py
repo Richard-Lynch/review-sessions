@@ -940,9 +940,11 @@ async def test_the_list_cursor_bound_is_published_and_named_over_mcp(connect: Co
 async def test_no_route_or_tool_reads_a_stored_version(connect: Connect, app: FastAPI) -> None:
     """The port has ``at_version``; no registered REST path or MCP tool reads a stored version.
 
-    Checked from what is registered: a path segment or parameter, or a route or tool name,
-    that names a version. It cannot catch a route under a neutral name that returns a stored
-    version through another call; the source check below covers ``at_version`` itself.
+    Checked from what is registered: each REST route's path (its segments and path parameters)
+    and name, and each MCP tool's name, must not name a version. Query and body parameters are
+    not matched (every write names the version it read). It cannot catch a route or tool under a
+    neutral name that returns a stored version through another call; the source check below
+    covers a call to ``at_version`` itself from any adapter but storage.
     """
     assert callable(getattr(Sessions, "at_version", None))
     routes = [r for r in app.routes if isinstance(r, APIRoute)]
@@ -961,7 +963,7 @@ async def test_no_route_or_tool_reads_a_stored_version(connect: Connect, app: Fa
         if path.name != "db.py" and ".at_version(" in path.read_text(encoding="utf-8")
     ]
     assert calling == []
-    documented = (adapters.parent / "MODULE.md").read_text(encoding="utf-8")
+    documented = " ".join((adapters.parent / "MODULE.md").read_text(encoding="utf-8").split())
     assert "`at_version`" in documented
     assert "no REST route and no MCP tool serves it" in documented
 

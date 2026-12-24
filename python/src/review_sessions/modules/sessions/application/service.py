@@ -755,9 +755,9 @@ class Service:
                 return await self.settled(
                     actor, current, retry, data, self.shown(noted, actor, current)
                 )
-            except NotesChangedError:
+            except NotesChangedError as error:
                 if target.notes_seq is not None or attempt == NOTE_ATTEMPTS:
-                    raise
+                    return await self.replayed(actor, current, retry, data, error)
             attempt += 1
             current = await self.load(actor, target.sid)
         if current.version != target.version:
@@ -801,11 +801,21 @@ class Service:
         """
         try:
             return await write
-        except RetryKeyReusedError:
-            replay = await self.replay(actor, current, retry, data)
-            if replay is None:
-                raise
-            return replay
+        except RetryKeyReusedError as error:
+            return await self.replayed(actor, current, retry, data, error)
+
+    async def replayed(
+        self, actor: Actor, current: Session, retry: str, data: JsonValue, error: Exception
+    ) -> Session:
+        """The replay of a write that committed under this key meanwhile, else ``error``.
+
+        A note-only resend that names ``notes_seq`` and races its twin finds its notes changed
+        by that very twin: what committed under its key decides, as for a refused append.
+        """
+        replay = await self.replay(actor, current, retry, data)
+        if replay is None:
+            raise error
+        return replay
 
     async def replay(
         self, actor: Actor, current: Session, retry: str, data: JsonValue
