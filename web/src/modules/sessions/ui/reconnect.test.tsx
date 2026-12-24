@@ -5,6 +5,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { ResponseShapeError } from '../../../common/errors.ts';
 import type { Session } from '../domain/schemas.ts';
 import { Refusal } from '../ports/SessionsApi.ts';
 import type { Fake } from '../test/fakeSessionsApi.ts';
@@ -489,6 +490,11 @@ test.each([
     /the server answered with an error of its own/,
   ],
   ['no answer comes', new TypeError('Failed to fetch'), /the server did not answer/],
+  [
+    'the server answers with something the page cannot read',
+    new ResponseShapeError('/api/sessions/v1/G1', 'actor: required'),
+    /the server answered with something this page cannot read/,
+  ],
 ])('when %s, the reader is told which', async (_, error, says) => {
   const api = fakeSessionsApi();
   const flaky = fakeSessionsApi();
@@ -498,4 +504,91 @@ test.each([
   await reconnect('flaky');
   expect(await screen.findByText(says)).toBeInTheDocument();
   expect(screen.getByRole('form', { name: 'Reconnect with a token' })).toBeInTheDocument();
+});
+
+test.each<[string, (api: Fake) => void, RegExp]>([
+  ['saved', () => undefined, /Comment posted/],
+  [
+    'refused',
+    (api) => {
+      api.failNext(new Refusal(400, 'Comment too long', 'Shorten it.'), 'feedback');
+    },
+    /Not saved: Comment too long/,
+  ],
+  [
+    'answered with no answer',
+    (api) => {
+      api.loseNext('feedback');
+    },
+    /a retry is applied once/,
+  ],
+])(
+  'a write in flight while reconnecting keeps its own outcome once it is %s',
+  async (_, answer, says) => {
+    const api = fakeSessionsApi();
+    await open(api);
+    await user().type(screen.getByRole('textbox', { name: 'Comment on Q1' }), 'In flight');
+    const held = gate();
+    const real = api.feedback.bind(api);
+    api.feedback = async (...args) => {
+      await held.shut;
+      return real(...args);
+    };
+    answer(api);
+    const panel = screen.getByRole('complementary', { name: 'Feedback on Q1' });
+    await user().click(within(panel).getByRole('button', { name: 'Post comment' }));
+    // A background read (it does not wait for the write) is refused meanwhile.
+    api.failNext(rejected(), 'history');
+    await user().click(screen.getByRole('tab', { name: 'History' }));
+    await screen.findByRole('region', { name: 'Reconnect' });
+    const before = reads(api);
+    await reconnect('second');
+    await act(async () => {
+      held.open();
+      await held.shut;
+    });
+    // The check's read and the view's read again: neither replaces what the write says.
+    await vi.waitFor(() => {
+      expect(reads(api)).toBe(before + 2);
+    });
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByText(says)).toBeInTheDocument();
+  },
+);
+
+test('Reconnect is inert behind the leave prompt, and Stay keeps focus', async () => {
+  const api = fakeSessionsApi();
+  await open(api);
+  await lapse(api);
+  await user().type(screen.getByRole('textbox', { name: 'Comment on Q1' }), 'Typed');
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  const field = within(screen.getByRole('form', { name: 'Reconnect with a token' })).getByLabelText(
+    'Access token',
+  );
+  expect(field.closest('[inert]')).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'Stay' })).toHaveFocus();
+});
+
+test('a refusal that arrives while the leave prompt is open does not take focus from Stay', async () => {
+  const api = fakeSessionsApi();
+  await open(api);
+  await user().type(screen.getByRole('textbox', { name: 'Comment on Q1' }), 'Typed');
+  const held = gate();
+  api.read = async (...args) => {
+    api.calls.push({ method: 'read', args });
+    await held.shut;
+    throw rejected();
+  };
+  await user().click(screen.getByRole('button', { name: 'Reload' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  const stay = screen.getByRole('button', { name: 'Stay' });
+  expect(stay).toHaveFocus();
+  await act(async () => {
+    held.open();
+    await held.shut;
+  });
+  const panel = await screen.findByRole('region', { name: 'Reconnect' });
+  expect(stay).toHaveFocus();
+  expect(within(panel).getByLabelText('Access token').closest('[inert]')).not.toBeNull();
 });

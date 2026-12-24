@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import type { Session } from '../domain/schemas.ts';
 import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
+import { ResponseShapeError } from '../../../common/errors.ts';
 import { Refusal } from '../ports/SessionsApi.ts';
 
 const KEPT = 'Your text is kept on this page, and nothing was sent.';
@@ -22,6 +23,8 @@ function why(error: unknown): string {
     return `The token could not be checked: the server answered with an error of its own. ${KEPT} Try again.`;
   if (error instanceof Refusal)
     return `The token could not be checked: the server refused the check. ${KEPT}`;
+  if (error instanceof ResponseShapeError)
+    return `The token could not be checked: the server answered with something this page cannot read. ${KEPT} Try again.`;
   return `The token could not be checked: the server did not answer. ${KEPT} Try again.`;
 }
 
@@ -39,12 +42,15 @@ export function Reconnect({
   connect,
   session,
   accepted,
+  prompting,
   resume,
 }: {
   connect: Connect;
   /** Whether the server ever accepted the token now refused (a link opened with a wrong token
    * was never accepted: it did not stop being accepted). */
   accepted: boolean;
+  /** Whether the page's leave prompt is open as the panel appears: focus then stays on it. */
+  prompting: boolean;
   /** The session in view, if any: a new token must open it as the same reader. */
   session: Session | undefined;
   /** Carry on over `next`; `back` is where focus was when the panel appeared. */
@@ -60,6 +66,8 @@ export function Reconnect({
   // A check that ends after the panel has gone (the reader disconnected, or carried on another
   // way) changes nothing.
   const alive = useRef(true);
+  // Read once, as the panel appears: a prompt opened later makes the panel inert anyway.
+  const quiet = useRef(prompting);
   const [problem, setProblem] = useState('');
   const [checking, setChecking] = useState(false);
   // On the index no reader is known yet: a token that lists sessions is offered, not taken.
@@ -70,7 +78,7 @@ export function Reconnect({
     if (!recorded.current) {
       recorded.current = true;
       back.current = document.activeElement;
-      if (!typing()) field.current?.focus();
+      if (!typing() && !quiet.current) field.current?.focus();
     }
     return () => {
       alive.current = false;
