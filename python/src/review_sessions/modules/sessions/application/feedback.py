@@ -343,7 +343,8 @@ def record(
     actor: Actor,
     request: FeedbackInput,
     at: datetime,
-    notes_seq: int | None = None,
+    *,
+    notes_seq: int | None,
 ) -> None:
     """Append one feedback write to ``session`` (``Service.write``'s ``apply``), or refuse it.
 

@@ -1,7 +1,8 @@
-"""Impact work grows with the content, never with its square.
+"""Impact and feedback work grows with the content, never with its square.
 
 Each test bounds a count of steps, not wall time: characters copied while splitting a line
-into code spans, and the records diffed and parent maps built while computing impacts.
+into code spans, the records diffed and parent maps built while computing impacts, and the
+records visited and copied while reading a session's feedback or validating a package's.
 """
 
 from collections.abc import Callable, Iterator

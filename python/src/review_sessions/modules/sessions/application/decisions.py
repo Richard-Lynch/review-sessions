@@ -754,7 +754,8 @@ def manifest(
     }
 
 
-REPORTED_BLOCKERS = 5  # a refusal names the first few; readiness lists every blocker
+# A refusal names the first few blockers, then points at readiness's blockers and exceptions.
+REPORTED_BLOCKERS = 5
 
 
 def sign(session: Session, actor: Actor, request: SignInput, at: datetime) -> None:

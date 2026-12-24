@@ -614,7 +614,7 @@ async def test_an_agent_opens_a_review_a_human_decides_and_signs(directed: Servi
     )
 
     def decide(target: Session, at: datetime) -> None:
-        record(target, REVIEWER, choice, at)
+        record(target, REVIEWER, choice, at, notes_seq=None)
 
     decided = await directed.write(
         REVIEWER,
@@ -1040,7 +1040,7 @@ async def respond(service: Service, driver: Driver, actor: Actor, **fields: Json
     )
 
     def apply(session: Session, at: datetime) -> None:
-        record(session, actor, request, at)
+        record(session, actor, request, at, notes_seq=None)
 
     target = Target(sid=driver.sid, version=current.version, retry_key=request.retry_key)
     return await service.write(
@@ -1337,7 +1337,7 @@ async def test_private_feedback_is_redacted_for_other_members(service: Service) 
         )
 
         def apply(session: Session, at: datetime) -> None:
-            record(session, REVIEWER, request, at)
+            record(session, REVIEWER, request, at, notes_seq=None)
 
         target = Target(sid=driver.sid, version=current.version, retry_key=text)
         return await service.write(REVIEWER, target, "feedback", request.payload(), apply)
