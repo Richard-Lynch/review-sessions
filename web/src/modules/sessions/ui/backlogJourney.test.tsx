@@ -11,7 +11,6 @@
 // is sent. The one stand-in is a native <select>, which jsdom cannot drive by keyboard: it is
 // reached by Tab and then changed by the change event a browser fires on arrow keys.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import fixture from '../../../../../python/tests/modules/sessions/fixtures/museum_package.json';
@@ -19,6 +18,7 @@ import type { Item, Session } from '../domain/schemas.ts';
 import type { Fake } from '../test/fakeSessionsApi.ts';
 import { fakeSessionsApi } from '../test/fakeSessionsApi.ts';
 import { SessionsPage } from './SessionsPage.tsx';
+import { user } from '../test/user.ts';
 
 const TITLE = 'Spring opening backlog';
 const NOTE = 'Private: ask the studio about Sundays.';
@@ -38,21 +38,19 @@ function empty(): Fake {
 async function reach(el: HTMLElement) {
   for (let i = 0; i < 800; i++) {
     if (document.activeElement === el) return;
-    await userEvent.tab();
+    await user().tab();
   }
   throw new Error(`not reachable with Tab: ${el.outerHTML.slice(0, 80)}`);
 }
 /** Reach `el` and activate it: Space for a checkbox, Enter for anything else. */
 async function press(el: HTMLElement) {
   await reach(el);
-  await userEvent.keyboard(
-    el instanceof HTMLInputElement && el.type === 'checkbox' ? ' ' : '{Enter}',
-  );
+  await user().keyboard(el instanceof HTMLInputElement && el.type === 'checkbox' ? ' ' : '{Enter}');
 }
 /** Reach a field and type into it, key by key. */
 async function typeIn(el: HTMLElement, keys: string) {
   await reach(el);
-  await userEvent.keyboard(keys);
+  await user().keyboard(keys);
 }
 /** Reach a native select; jsdom cannot change one by keyboard, so send the browser's change. */
 async function pick(el: HTMLElement, value: string) {
@@ -80,7 +78,7 @@ async function tab(name: string) {
   if (!selected) throw new Error('no selected tab');
   await reach(selected);
   for (let i = 0; i < tabs.length && document.activeElement?.textContent !== name; i++) {
-    await userEvent.keyboard('{ArrowRight}');
+    await user().keyboard('{ArrowRight}');
   }
   expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
 }
@@ -93,7 +91,7 @@ async function connect(api: Fake) {
 async function importPack(text: string) {
   const form = await screen.findByRole('form', { name: 'Import a package' });
   await reach(within(form).getByLabelText('Portable package (JSON)'));
-  await userEvent.paste(text);
+  await user().paste(text);
   await press(within(form).getByRole('button', { name: 'Import package' }));
   await screen.findByRole('heading', { level: 2, name: TITLE });
 }
@@ -367,5 +365,8 @@ test('the backlog journey J1-J11: import, edit, reparent, toggle, review, sign a
   // Whole items: every field, metadata and source alike, survives the round trip.
   expect(current(fresh).content.items).toEqual(kept);
   expect(JSON.stringify(current(fresh))).not.toContain(NOTE);
-  // A long journey of many steps: it takes about 2 s alone, more beside the full suite.
-}, 30_000);
+  // A long journey: hundreds of Tab presses, each its own call so that every stop is checked, and
+  // each call still waits one real timer tick. Measured 2026-12-24 beside the full suite: 4.0-4.4 s
+  // with the host at load 25-35, 12-20 s expected at load 170. The limit is ten times the first;
+  // a hang costs one minute.
+}, 60_000);

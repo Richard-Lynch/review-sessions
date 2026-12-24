@@ -3,7 +3,6 @@
 // wrote around the writer's lock would reach the API here; one that uses the writer is told
 // "Busy" (useWriter.test.ts holds that every locked write says so).
 import { act, render, screen, within } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
 import type { ComponentType } from 'react';
 import { expect, test } from 'vitest';
 
@@ -16,6 +15,7 @@ import { Handover } from './Handover.tsx';
 import { Harness } from './Harness.tsx';
 import { Review } from './Review.tsx';
 import type { Workspace } from './context.ts';
+import { user } from '../test/user.ts';
 
 const WRITES = new Set(['create', 'change', 'feedback', 'sign', 'importPackage']);
 const writes = (api: Fake) => api.calls.filter((c) => WRITES.has(c.method));
@@ -50,7 +50,7 @@ async function pressEverything() {
     for (const button of screen.queryAllByRole('button')) {
       if (!button.isConnected || button.hasAttribute('disabled')) continue;
       await act(async () => {
-        await userEvent.click(button);
+        await user().click(button);
       });
     }
   }
@@ -63,8 +63,8 @@ const cases: [string, Session, ComponentType<{ ws: Workspace }>, () => Promise<v
     Review,
     async () => {
       const q1 = screen.getByRole('complementary', { name: 'Feedback on Q1' });
-      await userEvent.type(within(q1).getByLabelText('Comment on Q1'), 'Held');
-      await userEvent.click(within(q1).getByRole('button', { name: 'Post comment' }));
+      await user().type(within(q1).getByLabelText('Comment on Q1'), 'Held');
+      await user().click(within(q1).getByRole('button', { name: 'Post comment' }));
     },
   ],
   [
@@ -72,8 +72,8 @@ const cases: [string, Session, ComponentType<{ ws: Workspace }>, () => Promise<v
     draft([item('i1', 'Signs'), item('i2', 'Maps')]),
     Backlog,
     async () => {
-      await userEvent.click(screen.getByRole('button', { name: /· Signs/ }));
-      await userEvent.click(screen.getByRole('button', { name: 'Archive item' }));
+      await user().click(screen.getByRole('button', { name: /· Signs/ }));
+      await user().click(screen.getByRole('button', { name: 'Archive item' }));
     },
   ],
   [
@@ -81,7 +81,7 @@ const cases: [string, Session, ComponentType<{ ws: Workspace }>, () => Promise<v
     draft([]),
     Handover,
     async () => {
-      await userEvent.click(await screen.findByRole('button', { name: 'Publish for review' }));
+      await user().click(await screen.findByRole('button', { name: 'Publish for review' }));
     },
   ],
 ];

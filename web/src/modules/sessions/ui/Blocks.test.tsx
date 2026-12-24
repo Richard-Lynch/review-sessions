@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 
 import { Blocks } from './Blocks.tsx';
 import { Graph } from './Graph.tsx';
+import { user } from '../test/user.ts';
 
 test('supplied text renders as text: no script, image or unsafe link runs', () => {
   const alert = vi.fn();
@@ -43,7 +43,7 @@ test('tasks toggle only when allowed, and empty text says so', async () => {
   const { rerender } = render(
     <Blocks source={'- [ ] a\n- [x] b'} onToggle={(i) => toggled.push(i)} />,
   );
-  await userEvent.click(screen.getByRole('checkbox', { name: 'b' }));
+  await user().click(screen.getByRole('checkbox', { name: 'b' }));
   expect(toggled).toEqual([1]);
   rerender(<Blocks source={'```js\nx\n```'} />);
   expect(screen.getByLabelText('js code')).toBeInTheDocument();
@@ -71,10 +71,10 @@ test('the graph is selectable by pointer and by its keyboard list', async () => 
     />,
   );
   expect(container.querySelector('text')?.textContent).toBe('A very long node labe…');
-  await userEvent.click(screen.getByRole('button', { name: 'B' }));
+  await user().click(screen.getByRole('button', { name: 'B' }));
   const svgNode = container.querySelector('g.node');
   if (!svgNode) throw new Error('no node');
-  await userEvent.click(svgNode);
+  await user().click(svgNode);
   rerender(
     <Graph
       label="G"
@@ -86,10 +86,10 @@ test('the graph is selectable by pointer and by its keyboard list', async () => 
     />,
   );
   expect(container.querySelector('line.on')).not.toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'B' }));
+  await user().click(screen.getByRole('button', { name: 'B' }));
   const selected = container.querySelector('g.node.on');
   if (!selected) throw new Error('no selected node');
-  await userEvent.click(selected);
+  await user().click(selected);
   expect(picked).toEqual(['b', 'a', undefined, undefined]);
   rerender(
     <Graph
