@@ -157,6 +157,9 @@ test('the same reader carries on: a press refused while lapsed is not replayed, 
     await screen.findByText(/Connected again\. What the server refused was not sent/),
   ).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Reconnect' })).toBeNull();
+  // The refused press's notice stays true once connected again.
+  expect(screen.queryByText(/Enter a token in the form above/)).toBeNull();
+  expect(screen.getByText(/Once a token is accepted, press this again/)).toBeInTheDocument();
   // Nothing is sent on its own after reconnecting.
   expect(writes(api)).toEqual([]);
   expect(box).toHaveValue('Sent once');
@@ -409,8 +412,9 @@ test('an answer the old token gets after reconnecting is never shown: it is read
     await late.shut;
   });
   await screen.findByText(/Connected again/);
+  // Exactly: the check's read, the late read asked again, and the view's read on reconnecting.
   await vi.waitFor(() => {
-    expect(reads(second)).toBeGreaterThanOrEqual(2);
+    expect(reads(second)).toBe(3);
   });
   expect(screen.queryByText('Read with the old token')).toBeNull();
   expect(screen.getByRole('heading', { level: 2, name: 'Visitor guide' })).toBeInTheDocument();
@@ -430,8 +434,16 @@ test.each([
     'record',
     async () => user().click(screen.getByRole('button', { name: 'Compare the full body' })),
   ],
+  [
+    'exportPackage',
+    async () => {
+      await user().click(screen.getByRole('tab', { name: 'Handover' }));
+      await user().click(await screen.findByRole('button', { name: 'Export portable package' }));
+    },
+  ],
 ])('a 401 from %s also asks in place and keeps the view', async (method, act_) => {
   const session = museumRound2();
+  if (method === 'exportPackage') session.role = 'owner';
   const [q1] = session.feedback.impacts;
   if (q1?.changes[0]) q1.changes[0].truncated = true;
   const api = fakeSessionsApi(session);
@@ -591,4 +603,151 @@ test('a refusal that arrives while the leave prompt is open does not take focus 
   const panel = await screen.findByRole('region', { name: 'Reconnect' });
   expect(stay).toHaveFocus();
   expect(within(panel).getByLabelText('Access token').closest('[inert]')).not.toBeNull();
+});
+
+test('a 401 the old token gets after reconnecting never lapses the new one: it is read again', async () => {
+  const api = fakeSessionsApi();
+  const second = fakeSessionsApi();
+  await open(api, { second });
+  const late = gate();
+  api.read = async (...args) => {
+    api.calls.push({ method: 'read', args });
+    await late.shut;
+    throw rejected();
+  };
+  await user().click(screen.getByRole('button', { name: 'Reload' }));
+  api.failNext(rejected(), 'history');
+  await user().click(screen.getByRole('tab', { name: 'History' }));
+  await screen.findByRole('region', { name: 'Reconnect' });
+  await reconnect('second');
+  await act(async () => {
+    late.open();
+    await late.shut;
+  });
+  await vi.waitFor(() => {
+    expect(reads(second)).toBe(3);
+  });
+  expect(screen.queryByRole('region', { name: 'Reconnect' })).toBeNull();
+  expect(screen.getByRole('heading', { level: 2, name: 'Visitor guide' })).toBeInTheDocument();
+});
+
+test('a link followed while lapsed opens once a token is given', async () => {
+  const api = fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' }));
+  await open(api);
+  await lapse(api);
+  // Nothing typed: the link is followed at once, and its read is refused here.
+  window.location.hash = '#session=G2';
+  await act(async () => {
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  await reconnect('second');
+  await user().click(await screen.findByRole('button', { name: 'Carry on with this token' }));
+  expect(await screen.findByRole('heading', { level: 2, name: 'Shop guide' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#session=G2');
+});
+
+test('a check that answers after the page moved to another session is not used', async () => {
+  const api = fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' }));
+  const second = fakeSessionsApi(museum(), museum({ id: 'G2', title: 'Shop guide' }));
+  await open(api, { second });
+  await lapse(api);
+  const held = gate();
+  const read = second.read.bind(second);
+  second.read = async (...args) => {
+    second.read = read;
+    await held.shut;
+    return read(...args);
+  };
+  await reconnect('second');
+  // Before the check answers, the address moves to another session.
+  window.location.hash = '#session=G2';
+  await act(async () => {
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  await act(async () => {
+    held.open();
+    await held.shut;
+  });
+  expect(
+    await screen.findByText(/The page moved to another session while the token was checked/),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Reconnect' })).toBeInTheDocument();
+  // Given again, it opens where the reader is now.
+  await reconnect('second');
+  await user().click(await screen.findByRole('button', { name: 'Carry on with this token' }));
+  expect(await screen.findByRole('heading', { level: 2, name: 'Shop guide' })).toBeInTheDocument();
+});
+
+test('a write that settles while the token is checked keeps its outcome after reconnecting', async () => {
+  const api = fakeSessionsApi();
+  const second = fakeSessionsApi();
+  await open(api, { second });
+  await user().type(screen.getByRole('textbox', { name: 'Comment on Q1' }), 'In flight');
+  const write = gate();
+  const real = api.feedback.bind(api);
+  api.feedback = async (...args) => {
+    await write.shut;
+    return real(...args);
+  };
+  api.failNext(new Refusal(400, 'Comment too long', 'Shorten it.'), 'feedback');
+  const panel = screen.getByRole('complementary', { name: 'Feedback on Q1' });
+  await user().click(within(panel).getByRole('button', { name: 'Post comment' }));
+  api.failNext(rejected(), 'history');
+  await user().click(screen.getByRole('tab', { name: 'History' }));
+  await screen.findByRole('region', { name: 'Reconnect' });
+  const check = gate();
+  const read = second.read.bind(second);
+  second.read = async (...args) => {
+    second.read = read;
+    await check.shut;
+    return read(...args);
+  };
+  await reconnect('second');
+  // The write settles first, then the check answers.
+  await act(async () => {
+    write.open();
+    await write.shut;
+  });
+  expect(await screen.findByText(/Not saved: Comment too long/)).toBeInTheDocument();
+  await act(async () => {
+    check.open();
+    await check.shut;
+  });
+  await vi.waitFor(() => {
+    expect(reads(second)).toBe(2);
+  });
+  expect(screen.getByText(/Not saved: Comment too long/)).toBeInTheDocument();
+  expect(screen.getByText(/Connected again/)).toBeInTheDocument();
+});
+
+test('the accepted step leaves focus where the reader is typing, and is still announced', async () => {
+  const api = fakeSessionsApi();
+  api.failNext(rejected(), 'list');
+  const second = fakeSessionsApi();
+  render(<SessionsPage connect={(token) => (token === 'second' ? second : api)} />);
+  await user().type(screen.getByLabelText('Access token'), 'first');
+  await user().keyboard('{Enter}');
+  await screen.findByRole('region', { name: 'Reconnect' });
+  const held = gate();
+  const list = second.list.bind(second);
+  second.list = async (...args) => {
+    await held.shut;
+    return list(...args);
+  };
+  await reconnect('second');
+  const title = within(screen.getByRole('form', { name: 'New session' })).getByLabelText('Title');
+  await user().type(title, 'Mid');
+  await act(async () => {
+    held.open();
+    await held.shut;
+  });
+  const panel = screen.getByRole('region', { name: 'Reconnect' });
+  await within(panel).findByRole('button', { name: 'Carry on with this token' });
+  expect(title).toHaveFocus();
+  expect(within(panel).getByRole('status')).toHaveTextContent('That token was accepted');
+  await user().keyboard(' word');
+  expect(title).toHaveValue('Mid word');
+  expect(screen.getByRole('region', { name: 'Reconnect' })).toBeInTheDocument();
 });

@@ -3,7 +3,7 @@
 // tried with one read of the open session; only the same reader carries on, by the actor the
 // server names in that answer, never by anything typed or kept here. Nothing is sent again:
 // whatever was refused is sent by the reader pressing it again.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import type { Session } from '../domain/schemas.ts';
 import type { Connect, SessionsApi } from '../ports/SessionsApi.ts';
@@ -66,6 +66,13 @@ export function Reconnect({
   // A check that ends after the panel has gone (the reader disconnected, or carried on another
   // way) changes nothing.
   const alive = useRef(true);
+  // The page as it is now, not as it was when a token was submitted: a check that answers later
+  // acts on the current session and the current resume, and drops an answer for a session no
+  // longer in view.
+  const now = useRef({ session, resume });
+  useLayoutEffect(() => {
+    now.current = { session, resume };
+  });
   // Read once, as the panel appears: a prompt opened later makes the panel inert anyway.
   const quiet = useRef(prompting);
   const [problem, setProblem] = useState('');
@@ -84,11 +91,12 @@ export function Reconnect({
       alive.current = false;
     };
   }, []);
-  // The accepted step is announced by moving focus to its first button, which it describes; going
-  // back from it ("Not this token") puts focus in the token field again.
+  // The accepted step's question is said politely, and focus moves to its first button unless the
+  // reader is typing elsewhere (the next key would otherwise confirm it); going back from it ("Not
+  // this token") puts focus in the token field again.
   const shownOffer = useRef(false);
   useEffect(() => {
-    if (offered) carryOn.current?.focus();
+    if (offered && !typing()) carryOn.current?.focus();
     else if (shownOffer.current) field.current?.focus();
     shownOffer.current = offered !== undefined;
   }, [offered]);
@@ -105,13 +113,19 @@ export function Reconnect({
       }
       const read = await next.read(session.id);
       if (!alive.current) return;
+      if (now.current.session?.id !== session.id) {
+        setProblem(
+          `The page moved to another session while the token was checked, so it was not used. ${KEPT} Enter it again to carry on.`,
+        );
+        return;
+      }
       if (read.actor.id !== session.actor.id || read.actor.kind !== session.actor.kind) {
         setProblem(
           `That token is for someone else, so it was not used. ${KEPT} To carry on, enter your own token, or copy your text and disconnect.`,
         );
         return;
       }
-      resume(next, back.current);
+      now.current.resume(next, back.current);
     } catch (error) {
       if (alive.current) setProblem(why(error));
     } finally {
@@ -129,19 +143,20 @@ export function Reconnect({
         </strong>{' '}
         {KEPT} Enter a token to carry on.
       </p>
+      {/* Always mounted, so the question is announced when it appears. */}
+      <p id={offeredText} role="status">
+        {offered &&
+          'That token was accepted. Nothing has been sent with it; carry on with it for the rest of this page?'}
+      </p>
       {offered ? (
         <div className="stack">
-          <p id={offeredText}>
-            That token was accepted. Nothing has been sent with it; carry on with it for the rest of
-            this page?
-          </p>
           <div className="actions">
             <button
               type="button"
               ref={carryOn}
               aria-describedby={offeredText}
               onClick={() => {
-                resume(offered, back.current);
+                now.current.resume(offered, back.current);
               }}
             >
               Carry on with this token

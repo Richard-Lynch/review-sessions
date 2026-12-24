@@ -16,12 +16,9 @@ import { Refusal } from '../ports/SessionsApi.ts';
 export class NotConnected extends Refusal {
   override name = 'NotConnected';
 
-  constructor() {
-    super(
-      401,
-      'The server did not accept the token, so this was not sent',
-      'Enter a token in the form above to carry on. Your text is kept.',
-    );
+  constructor(detail = 'The server did not accept the token, so this was not sent') {
+    // The recovery stays true after reconnecting, when the notice may still be in view.
+    super(401, detail, 'Your text is kept. Once a token is accepted, press this again.');
   }
 }
 
@@ -50,10 +47,19 @@ export function guarded(first: SessionsApi): Guard {
   };
   /** Whether an answer that came over `on` may be passed on. */
   const live = (on: SessionsApi) => on === current && !lapsed;
-  /** An answer over `on` that is not a 401 shows its token was accepted. */
+  /** An answer over `on` that shows its token was accepted. */
   function answered(on: SessionsApi, error?: unknown) {
     if (on !== current) return;
-    if (error === undefined || (error instanceof Refusal && error.status !== 401)) accepted = true;
+    // A success, or a refusal of the request itself (a 4xx other than 401): a server error says
+    // nothing about the token.
+    if (
+      error === undefined ||
+      (error instanceof Refusal &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 401)
+    )
+      accepted = true;
   }
   function lapse(on: SessionsApi, error: unknown) {
     answered(on, error);
@@ -83,7 +89,9 @@ export function guarded(first: SessionsApi): Guard {
       // Answered over a connection that has lapsed or been replaced. While lapsed it is refused
       // here at once (nothing waits for a token that may never come, so the writer is not held);
       // once replaced it is asked again over the current connection.
-      if (lapsed) throw new NotConnected();
+      // It was sent, and answered: what is true is that its answer is not used.
+      if (lapsed)
+        throw new NotConnected('The server did not accept the token, so this answer was not used');
     }
   }
 

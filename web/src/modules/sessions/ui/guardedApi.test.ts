@@ -105,8 +105,12 @@ test('a read answered while the connection is lapsed is refused here at once, as
   first.failNext(rejected(), 'list');
   await expect(guard.api.list(0)).rejects.toMatchObject({ status: 401 });
   release(museum({ title: 'Read with the old token' }));
-  // Not passed on, and not held until a token comes: it settles now, refused here.
+  // Not passed on, and not held until a token comes: it settles now, refused here. It was sent,
+  // so the reader is told its answer was not used, not that it was not sent.
   await expect(late).rejects.toBeInstanceOf(NotConnected);
+  await expect(late).rejects.toMatchObject({
+    detail: 'The server did not accept the token, so this answer was not used',
+  });
   expect(sent(first, 'read')).toBe(1);
 });
 
@@ -141,4 +145,16 @@ test('a write is never sent again: its own answer is passed on as it came', asyn
   await expect(write).resolves.toMatchObject({ id: 'G1' });
   expect(sent(next, 'feedback')).toBe(0);
   expect(sent(first, 'feedback')).toBe(1);
+});
+
+test('only a success or a refusal of the request shows the token was accepted', async () => {
+  const first = fakeSessionsApi();
+  const guard = guarded(first);
+  // A server error says nothing about the token.
+  first.failNext(new Refusal(502, 'Bad gateway', 'Try again.'), 'read');
+  await expect(guard.api.read('G1')).rejects.toMatchObject({ status: 502 });
+  expect(guard.accepted()).toBe(false);
+  first.failNext(new Refusal(404, 'Not found', 'Check the ID.'), 'read');
+  await expect(guard.api.read('G1')).rejects.toMatchObject({ status: 404 });
+  expect(guard.accepted()).toBe(true);
 });

@@ -17,7 +17,8 @@
 //       before the answer was lost, the next success here says so.
 //   (b) A new action never reuses an earlier action's key. A stamp is kept only while its outcome
 //       is unknown or the server kept the change after a stale version, and only for identical
-//       input to its own slot. Any answer from the server, or other input to the slot, ends it.
+//       input to its own slot. Any answer from the server but a 401 (see (e)), or other input to
+//       the slot, ends it.
 //   (c) The shown session never moves backwards. That is `useLatest`'s rule, which every
 //       write's `work` goes through.
 //   (d) After a stale version the server keeps the change under its key and settles it when a

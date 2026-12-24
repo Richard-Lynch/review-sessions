@@ -409,19 +409,21 @@ export function Connected({
     refocus.current = back ?? document.body;
     guard.resume(next);
     setReread(true);
-    const outcome = writer.outcome;
+    // Read now, not as of the render that made this function: a request may have settled since.
+    const outcome = outcomeNow.current;
+    const busy = outcome.kind === 'working';
     const wrote =
       (outcome.kind === 'failed' && !outcome.read) ||
       outcome.kind === 'conflict' ||
       outcome.kind === 'saved';
-    if (session && (wrote || writer.busy)) {
+    if (session && (wrote || busy)) {
       // Read again directly, not through the writer: its status (a write the server refused, or
       // one whose answer was lost) is still true and stays in view until the reader acts again.
       // A request still in flight (a write whose answer is held) settles into its own outcome,
       // which a read queued behind it would overwrite.
       const id = session.id;
       // Busy: the line is measured against whatever the request in flight settles into.
-      setReconnected(writer.busy ? 'next' : writer.outcome);
+      setReconnected(busy ? 'next' : outcome);
       api.read(id).then(setSession, () => {
         // A 401 asks for a token again (the guard lapses); anything else is said in the line.
         setReread(false);
