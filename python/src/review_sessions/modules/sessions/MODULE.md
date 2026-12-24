@@ -142,6 +142,14 @@ feedback pages, readiness, recoveries or errors). Another member's note ID answe
   same input returns the same result; other input is a `RetryKeyReusedError` (a
   `ConflictError`). Keys are stored as per-actor digests. An import whose session ID is in use is
   an `IdCollisionError`.
+- Their recovery texts never send a client into a new write before it has checked whether its
+  first one landed (https://github.com/Richard-Lynch/review-sessions/issues/37). A reused key's
+  says: re-read the session, and if the change is there there is nothing to do; resend the same
+  input exactly as first sent, keys in the same order, under the same key to get its result; and
+  use a new key only for a change meant as a different write, after re-reading. A collision's
+  says that if the session is the client's own earlier import, it landed and should be read, and
+  that a new package ID makes a second session. Every interface's retry-key description says
+  that a retry resends the same input exactly as first sent.
 - "Same input" is the JSON value sent, not its bytes (whitespace between tokens is read away;
   `1` and `1.0` stay different values), and a write's fingerprint keeps key order: so what is taken as sent keeps its key
   order, and what the service parses into fields does not. The table below places every kind
