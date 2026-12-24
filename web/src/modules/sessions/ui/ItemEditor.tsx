@@ -14,6 +14,7 @@ import type { Item } from '../domain/schemas.ts';
 import { Blocks } from './Blocks.tsx';
 import { CHOICES, changedFields, FIELDS, LINES, LISTS, NUMBERS, shown, TEXTS } from './itemForm.ts';
 import { useDraft } from './drafts.ts';
+import type { Sent } from './useWriter.ts';
 
 export function ItemEditor({
   item,
@@ -24,7 +25,7 @@ export function ItemEditor({
   item: Item | undefined;
   /** Why it can no longer be saved (the session left draft elsewhere): read-only, kept in view. */
   frozen?: string | undefined;
-  save: (data: Record<string, unknown>) => Promise<boolean>;
+  save: (data: Record<string, unknown>) => Promise<Sent>;
   close: () => void;
 }) {
   // Every field starts from, and is measured against, the item as it was when editing began.
@@ -32,6 +33,19 @@ export function ItemEditor({
   const [source, setSource] = useState(item?.body ?? '');
   const [preview, setPreview] = useState(false);
   const [clashes, setClashes] = useState<string[]>([]);
+  // Every value this editor sent whose answer never came, per field, until it closes: such a save
+  // may have landed, so a reload showing one is the reader's own, not someone else's change. A
+  // press never sent (busy) or refused by the server did not land, so it is never remembered.
+  const [unanswered, setUnanswered] = useState<Record<string, unknown[]>>({});
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  /** A field someone else changed: moved since editing began, to neither `sending` nor a value
+   * this editor sent that went unanswered. */
+  const theirs = (k: string, ...sending: unknown[]) =>
+    !same(item?.[k], baseline?.[k]) &&
+    !sending.some((v) => same(item?.[k], v)) &&
+    !(unanswered[k] ?? []).some((v) => same(item?.[k], v));
+  // A clash already shown is reconciled with the item as it is now (a reload may show it was ours).
+  const standing = clashes.filter((k) => theirs(k));
   const [pending, setPending] = useState(false);
   // Typed input: any field that differs from where editing began (checked on every change).
   const [changed, setChanged] = useState(false);
@@ -63,18 +77,23 @@ export function ItemEditor({
           close();
           return;
         }
-        const theirs = Object.keys(data).filter(
-          (k) => JSON.stringify(item?.[k]) !== JSON.stringify(baseline?.[k]),
-        );
-        if (theirs.some((k) => !clashes.includes(k))) {
-          setClashes(theirs);
+        const moved = Object.keys(data).filter((k) => theirs(k, data[k]));
+        if (moved.some((k) => !standing.includes(k))) {
+          setClashes(moved);
           return;
         }
         setPending(true);
-        void save(data).then((ok) => {
+        void save(data).then((sent) => {
           if (!alive.current) return;
           setPending(false);
-          if (ok) close();
+          if (sent === 'saved') close();
+          else if (sent === 'unknown') {
+            setUnanswered((now) => {
+              const next = { ...now };
+              for (const [k, v] of Object.entries(data)) next[k] = [...(now[k] ?? []), v];
+              return next;
+            });
+          }
         });
       }}
     >
@@ -84,14 +103,14 @@ export function ItemEditor({
           {frozen}
         </p>
       )}
-      {clashes.length > 0 && (
+      {standing.length > 0 && (
         <div className="notice" role="alert">
           <p>
-            Someone else changed {clashes.join(', ')} since you started editing. Save again to
+            Someone else changed {standing.join(', ')} since you started editing. Save again to
             replace their values with yours, or cancel to keep theirs.
           </p>
           <ul>
-            {clashes.map((k) => (
+            {standing.map((k) => (
               <li key={k}>
                 {k} is now: {JSON.stringify(item?.[k])}
               </li>

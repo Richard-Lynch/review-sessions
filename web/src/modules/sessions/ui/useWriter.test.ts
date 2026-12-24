@@ -174,7 +174,8 @@ test('a write refused by the lock sends nothing and keeps no stamp', async () =>
   });
   expect(refused).toBe(false);
   // It says so, and the request in flight is still the one shown as working.
-  expect(result.current.outcome).toEqual({ kind: 'working', refused: BUSY });
+  expect(result.current.outcome).toEqual({ kind: 'working' });
+  expect(result.current.refused).toBe(BUSY);
   expect(result.current.busy).toBe(true);
   await act(async () => {
     release();
@@ -256,4 +257,170 @@ test('after a stale version the same input is re-applied under the same key, at 
     { version: 7, retry_key: 'key-4' },
     { version: 8, retry_key: 'key-5' },
   ]);
+});
+
+/** Whether the writer, as the page reads it, still says a press was refused as busy. */
+const saysBusy = (w: unknown) => JSON.stringify(w).includes('Busy: ');
+
+/** A read that runs until `release` is called; `fail` makes it end in an error. */
+function heldRead() {
+  let release: (fail?: boolean) => void = () => undefined;
+  const work = () =>
+    new Promise<void>((resolve, reject) => {
+      release = (fail) => {
+        if (fail) reject(new NetworkError('/sessions', new TypeError('Failed to fetch')));
+        else resolve();
+      };
+    });
+  return {
+    work,
+    release: (fail?: boolean) => {
+      release(fail);
+    },
+  };
+}
+
+const land = async () => {
+  await Promise.resolve();
+};
+
+test('a busy note outlives a clear during the read and a second read queued behind it', async () => {
+  const { result } = writer();
+  const a = heldRead();
+  let first: Promise<boolean> = Promise.resolve(false);
+  let second: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    first = result.current.read(a.work);
+  });
+  act(() => {
+    result.current.clear(); // the index moved on while the read held the writer
+    second = result.current.read(land);
+  });
+  await act(async () => {
+    await result.current.write('import', { id: '', version: 0 }, 'pack', land);
+  });
+  await act(async () => {
+    a.release();
+    await first;
+    await second;
+  });
+  expect(saysBusy(result.current)).toBe(true);
+});
+
+test('a busy note outlives a queued read that begins after the note was set', async () => {
+  const { result } = writer();
+  const a = heldRead();
+  let first: Promise<boolean> = Promise.resolve(false);
+  let second: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    first = result.current.read(a.work);
+    second = result.current.read(land); // StrictMode's doubled effect queues this one
+  });
+  await act(async () => {
+    await result.current.write('import', { id: '', version: 0 }, 'pack', land);
+  });
+  await act(async () => {
+    a.release();
+    await first;
+    await second;
+  });
+  expect(saysBusy(result.current)).toBe(true);
+});
+
+test('a busy note outlives a held read that fails', async () => {
+  const { result } = writer();
+  const a = heldRead();
+  let first: Promise<boolean> = Promise.resolve(true);
+  act(() => {
+    first = result.current.read(a.work);
+  });
+  await act(async () => {
+    await result.current.write('import', { id: '', version: 0 }, 'pack', land);
+  });
+  await act(async () => {
+    a.release(true);
+    expect(await first).toBe(false);
+  });
+  expect(saysBusy(result.current)).toBe(true);
+  expect(result.current.outcome.kind).toBe('failed');
+});
+
+test('a busy note goes with the next write that is sent', async () => {
+  const { result } = writer();
+  const a = heldRead();
+  let first: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    first = result.current.read(a.work);
+  });
+  await act(async () => {
+    await result.current.write('import', { id: '', version: 0 }, 'pack', land);
+  });
+  await act(async () => {
+    a.release();
+    await first;
+  });
+  expect(saysBusy(result.current)).toBe(true);
+  await act(() => result.current.write('import', { id: '', version: 0 }, 'pack', land));
+  expect(saysBusy(result.current)).toBe(false);
+});
+
+test('a busy note made during a held read survives a clear made after it, then the read', async () => {
+  const { result } = writer();
+  const a = heldRead();
+  let first: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    first = result.current.read(a.work);
+  });
+  await act(async () => {
+    await result.current.write('import', { id: '', version: 0 }, 'pack', land);
+  });
+  act(() => {
+    result.current.clear(); // the index moves on while the read still holds the writer
+  });
+  expect(saysBusy(result.current)).toBe(true);
+  await act(async () => {
+    a.release();
+    await first;
+  });
+  expect(saysBusy(result.current)).toBe(true);
+});
+
+test.each([
+  ['landed', 'saved', () => Promise.resolve()],
+  [
+    'sent with no answer',
+    'unknown',
+    () => Promise.reject(new NetworkError('/s', new TypeError('x'))),
+  ],
+  [
+    'refused as a stale version',
+    'refused',
+    () => Promise.reject(new Refusal(409, 'Version conflict: moved on.', 'Reload.')),
+  ],
+  ['refused as invalid', 'refused', () => Promise.reject(new Refusal(422, 'Invalid', 'Fix it.'))],
+] as const)('a write that was %s is reported as %s', async (_row, expected, work) => {
+  const { result } = writer();
+  let sent = '';
+  await act(async () => {
+    sent = await result.current.send('a', { id: 'A', version: 1 }, 'x', work);
+  });
+  expect(sent).toBe(expected);
+});
+
+test('a write never sent because the writer was busy is reported as busy', async () => {
+  const { result } = writer();
+  const a = heldRead();
+  let first: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    first = result.current.read(a.work);
+  });
+  let sent = '';
+  await act(async () => {
+    sent = await result.current.send('a', { id: 'A', version: 1 }, 'x', land);
+  });
+  expect(sent).toBe('busy');
+  await act(async () => {
+    a.release();
+    await first;
+  });
 });

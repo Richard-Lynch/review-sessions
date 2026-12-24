@@ -33,15 +33,28 @@ import { Refusal } from '../ports/SessionsApi.ts';
 
 export type Outcome =
   | { kind: 'idle' }
-  /** `refused`: a write was asked for while this request held the lock, and was not sent. */
-  | { kind: 'working'; refused?: string }
+  | { kind: 'working' }
   | { kind: 'saved'; message: string }
   | { kind: 'conflict'; message: string; recovery: string }
   | { kind: 'failed'; message: string; recovery: string; status?: number };
 
+/**
+ * What became of a write: `saved`; `unknown` (no answer came, so it may have landed); `refused`
+ * (the server answered no, so it did not land); `busy` (another request held the writer, so it
+ * was never sent).
+ */
+export type Sent = 'saved' | 'unknown' | 'refused' | 'busy';
+
 export interface Writer {
   outcome: Outcome;
   busy: boolean;
+  /**
+   * Set when a write was refused because another request held the writer, so nothing was sent.
+   * Held apart from `outcome`: no read's end, failure or `clear` removes it, only the next write
+   * that is sent, or `dismiss`.
+   */
+  refused: string | undefined;
+  dismiss: () => void;
   /** Run a read, after the request in flight if there is one; true if it succeeded. */
   read(work: () => Promise<void>): Promise<boolean>;
   /**
@@ -56,12 +69,14 @@ export interface Writer {
     work: (stamp: Write) => Promise<unknown>,
     saved?: string,
   ): Promise<boolean>;
+  /** `write`, saying what became of it: see `Sent`. */
+  send(...args: Parameters<Writer['write']>): Promise<Sent>;
   clear(): void;
 }
 
 const retried = 'Your input is kept. Try again; a retry is applied once.';
 /** What a write asked for while another request runs is told: it was not sent. */
-export const BUSY = 'Busy: another request is still running, so that was not sent. Try again.';
+export const BUSY = 'Busy: another request was still running, so that was not sent. Try again.';
 /** A kept stamp's re-send the server answered from its earlier receipt: nothing was written now. */
 export const ALREADY = 'Already saved earlier; nothing new was sent.';
 
@@ -84,6 +99,7 @@ export function sentence(text: string): string {
 
 export function useWriter(newKey: () => string = () => crypto.randomUUID()): Writer {
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'idle' });
+  const [refused, setRefused] = useState<string>();
   const lock = useRef(false);
   // Settles when the request in flight does: a read waits on it instead of being dropped.
   const idle = useRef<Promise<void>>(Promise.resolve());
@@ -133,7 +149,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
     }
   }, []);
 
-  return {
+  const writer: Omit<Writer, 'write'> = {
     outcome,
     busy: outcome.kind === 'working',
     // A read queues behind the request in flight (opening the index while a reload runs still
@@ -153,13 +169,14 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
         end();
       }
     },
-    write: async (slotName, base, input, work, saved = 'Saved') => {
+    send: async (slotName, base, input, work, saved = 'Saved') => {
       // Refused by the lock: nothing is sent, so no stamp is made or kept. It says so, rather than
       // doing nothing: every write control is covered here, whichever forgets to disable itself.
       if (lock.current) {
-        setOutcome((now) => (now.kind === 'working' ? { ...now, refused: BUSY } : now));
-        return false;
+        setRefused(BUSY);
+        return 'busy';
       }
+      setRefused(undefined); // this write is sent: an earlier refusal is answered by it
       const end = begin();
       try {
         const slot = JSON.stringify([base.id, slotName]);
@@ -194,7 +211,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
                 ? `${sentence(saved)} Your earlier attempt here may also have been saved: reload to check.`
                 : saved,
           });
-          return true;
+          return 'saved';
         }
         if (result.kind === 'unknown') {
           kept.current.set(slot, { input: text, stamp, unknown: true });
@@ -204,7 +221,7 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
           kept.current.delete(slot);
         }
         show(result, 'Not saved', retried);
-        return false;
+        return result.kind === 'unknown' ? 'unknown' : 'refused';
       } finally {
         end();
       }
@@ -212,7 +229,12 @@ export function useWriter(newKey: () => string = () => crypto.randomUUID()): Wri
     clear: () => {
       setOutcome({ kind: 'idle' });
     },
+    refused,
+    dismiss: () => {
+      setRefused(undefined);
+    },
   };
+  return { ...writer, write: async (...args) => (await writer.send(...args)) === 'saved' };
 }
 
 /** A kept stamp: `unknown` while the outcome is; otherwise the server kept it after a stale

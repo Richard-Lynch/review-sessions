@@ -19,16 +19,32 @@ import { useWriter } from './useWriter.ts';
 const TABS = ['Review', 'Backlog', 'History', 'Handover'] as const;
 type Tab = (typeof TABS)[number];
 
-function Status({ outcome, reload }: { outcome: Outcome; reload: (() => void) | undefined }) {
+function Status({
+  outcome,
+  refused,
+  dismiss,
+  reload,
+}: {
+  outcome: Outcome;
+  refused: string | undefined;
+  dismiss: () => void;
+  reload: (() => void) | undefined;
+}) {
   return (
     <div className="status">
       <p role="status" aria-live="polite">
-        {outcome.kind === 'working'
-          ? (outcome.refused ?? 'Working…')
-          : outcome.kind === 'saved'
-            ? outcome.message
-            : ''}
+        {refused ??
+          (outcome.kind === 'working'
+            ? 'Working…'
+            : outcome.kind === 'saved'
+              ? outcome.message
+              : '')}
       </p>
+      {refused && (
+        <button type="button" onClick={dismiss}>
+          Dismiss
+        </button>
+      )}
       {(outcome.kind === 'conflict' || outcome.kind === 'failed') && (
         <div role="alert" className="notice">
           <p>{outcome.message}</p>
@@ -324,7 +340,12 @@ export function Connected({
             </div>
           </div>
         )}
-        <Status outcome={writer.outcome} reload={reload} />
+        <Status
+          outcome={writer.outcome}
+          refused={writer.refused}
+          dismiss={writer.dismiss}
+          reload={reload}
+        />
         {session ? (
           <SessionView
             key={session.id}

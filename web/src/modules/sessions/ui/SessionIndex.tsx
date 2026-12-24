@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Catalog, ContentInput, Session } from '../domain/schemas.ts';
 import type { SessionsApi } from '../ports/SessionsApi.ts';
-import { link, parsePackage } from './links.ts';
+import { link, packageIdentity, parsePackage } from './links.ts';
 import type { Writer } from './useWriter.ts';
 import { useDraft } from './drafts.ts';
 
@@ -39,6 +39,10 @@ export function SessionIndex({
   const [source, setSource] = useState('');
   useDraft(Boolean(title.trim() || question.trim() || source.trim()));
   // The forms as typed now, read when a create or an import returns.
+  // A form is read-only while its own request is in flight: the page moves to the new session when
+  // it succeeds, so text typed meanwhile would be lost. Read-only, not disabled, keeps focus.
+  const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const typed = useRef({ title, question, source });
   useEffect(() => {
     typed.current = { title, question, source };
@@ -153,6 +157,9 @@ export function SessionIndex({
           onSubmit={(e) => {
             e.preventDefault();
             let made: Session | undefined;
+            // Set only once this press holds the writer (`work` runs then), and released only by
+            // it: a second press, refused as busy, neither unlocks the fields nor claims a send.
+            let mine = false;
             const content: ContentInput = {
               title,
               cards: question.trim() ? [{ id: 'Q1', title: question, kind: 'question' }] : [],
@@ -163,11 +170,16 @@ export function SessionIndex({
                 { id: '', version: 0 }, // no session yet: only the retry key is sent
                 content,
                 async (w) => {
+                  mine = true;
+                  setCreating(true);
                   // The service fills each card's defaults; the client sends only what was typed.
                   made = await api.create(content, w.retry_key);
                 },
                 'Draft created',
               )
+              .finally(() => {
+                if (mine) setCreating(false);
+              })
               .then((ok) => {
                 if (!ok || !made) return;
                 setTitle((now) => (now === title ? '' : now));
@@ -182,6 +194,8 @@ export function SessionIndex({
             <input
               required
               value={title}
+              readOnly={creating}
+              aria-describedby={creating ? 'create-pending' : undefined}
               onChange={(e) => {
                 setTitle(e.target.value);
               }}
@@ -191,11 +205,18 @@ export function SessionIndex({
             First question (optional)
             <input
               value={question}
+              readOnly={creating}
+              aria-describedby={creating ? 'create-pending' : undefined}
               onChange={(e) => {
                 setQuestion(e.target.value);
               }}
             />
           </label>
+          {creating && (
+            <p className="muted" id="create-pending" role="status">
+              Creating the draft: these fields can&apos;t be changed until it is answered.
+            </p>
+          )}
           <button className="primary">Create draft</button>
         </form>
         <form
@@ -211,16 +232,26 @@ export function SessionIndex({
             }
             setInvalid('');
             let made: Session | undefined;
+            let mine = false; // as for create: only the press that was sent locks and unlocks
+
             void writer
               .write(
                 'import',
                 { id: '', version: 0 }, // no session yet: only the retry key is sent
-                pack,
+                // The identity is the text sent, not its parsed value: two pastes JavaScript reads
+                // alike (an integer above 2^53, 1.0 and 1) are different packages to the server.
+                // Whitespace between tokens is not: the server reads past it, and so does this.
+                packageIdentity(sent),
                 async (w) => {
+                  mine = true;
+                  setImporting(true);
                   made = await api.importPackage(sent, w.retry_key);
                 },
                 'Package imported',
               )
+              .finally(() => {
+                if (mine) setImporting(false);
+              })
               .then((ok) => {
                 if (!ok || !made) return;
                 setSource((now) => (now === sent ? '' : now));
@@ -236,7 +267,12 @@ export function SessionIndex({
               required
               value={source}
               aria-invalid={invalid !== ''}
-              aria-describedby={invalid ? 'import-error' : undefined}
+              readOnly={importing}
+              aria-describedby={
+                [invalid && 'import-error', importing && 'import-pending']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               onChange={(e) => {
                 setSource(e.target.value);
               }}
@@ -245,6 +281,11 @@ export function SessionIndex({
           {invalid && (
             <p id="import-error" className="notice">
               {invalid}
+            </p>
+          )}
+          {importing && (
+            <p className="muted" id="import-pending" role="status">
+              Importing the package: it can&apos;t be changed until it is answered.
             </p>
           )}
           <button>Import package</button>

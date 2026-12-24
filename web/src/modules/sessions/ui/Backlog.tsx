@@ -24,11 +24,15 @@ import { BacklogReport, OtherFields, RolledUp } from './ItemFields.tsx';
 import { ItemEditor } from './ItemEditor.tsx';
 import { KeptText, NO_LONGER_DRAFT } from './KeptText.tsx';
 import { useDraft } from './drafts.ts';
+import type { Sent } from './useWriter.ts';
 
 const VIEWS = ['List', 'Hierarchy', 'Dependencies'] as const;
 type ViewName = (typeof VIEWS)[number];
 
 type Run = (action: string, data: Record<string, unknown>, saved: string) => Promise<boolean>;
+/** As `Run`, saying what became of the write: the item editor needs to know whether it may have
+ * landed (useWriter `Sent`). */
+type Send = (action: string, data: Record<string, unknown>, saved: string) => Promise<Sent>;
 
 // Read-only on every revision, so a published item's plan and proof can be reviewed in full.
 const LIST_FIELDS = [
@@ -41,11 +45,13 @@ function Details({
   ws,
   item,
   run,
+  send,
   onEditing,
 }: {
   ws: Workspace;
   item: Item;
   run: Run;
+  send: Send;
   /** Told when the editor opens or closes, so the backlog keeps it from being discarded. */
   onEditing: (open: boolean) => void;
 }) {
@@ -88,7 +94,7 @@ function Details({
         <ItemEditor
           item={item}
           frozen={draft ? undefined : NO_LONGER_DRAFT}
-          save={(data) => run('patch_item', { id: item.id, ...data }, `Saved ${itemName(item)}`)}
+          save={(data) => send('patch_item', { id: item.id, ...data }, `Saved ${itemName(item)}`)}
           close={() => {
             setEditing(false);
           }}
@@ -409,9 +415,9 @@ export function Backlog({ ws }: { ws: Workspace }) {
   );
   const current = items.find((i) => i.id === selected);
 
-  const run: Run = (action, data, saved) => {
+  const send: Send = (action, data, saved) => {
     const command = { action, data };
-    return ws.writer.write(
+    return ws.writer.send(
       backlogSlot(action, data),
       session,
       command,
@@ -423,6 +429,7 @@ export function Backlog({ ws }: { ws: Workspace }) {
       saved,
     );
   };
+  const run: Run = async (action, data, saved) => (await send(action, data, saved)) === 'saved';
 
   const graph =
     mode === 'List'
@@ -454,7 +461,7 @@ export function Backlog({ ws }: { ws: Workspace }) {
           frozen={
             session.state === 'draft' && permissions(session).edit ? undefined : NO_LONGER_DRAFT
           }
-          save={(data) => run('add_item', data, 'Item added')}
+          save={(data) => send('add_item', data, 'Item added')}
           close={() => {
             setCreating(false);
           }}
@@ -578,7 +585,7 @@ export function Backlog({ ws }: { ws: Workspace }) {
         return (
           item && (
             <div key={id} hidden={id !== current?.id}>
-              <Details ws={ws} item={item} run={run} onEditing={setEditorOpen} />
+              <Details ws={ws} item={item} run={run} send={send} onEditing={setEditorOpen} />
             </div>
           )
         );
