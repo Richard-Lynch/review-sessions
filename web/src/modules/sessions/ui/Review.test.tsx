@@ -1021,7 +1021,11 @@ test('a card hidden by the filters with unsent text is named in a visible notice
   const box = screen.getByRole('textbox', { name: 'Comment on Q1' });
   expect(box).toHaveValue('Keep me');
   expect(screen.queryByRole('region', { name: 'Unsent text out of view' })).toBeNull();
-  // Focus moves to the card shown, not to the page.
-  expect(document.activeElement).not.toBe(document.body);
-  expect(document.activeElement?.contains(box)).toBe(true);
+  // Focus moves to the card shown: its article, named by the card's title.
+  const article = screen
+    .getAllByRole('article')
+    .find((a) => within(a).queryByText('Q1', { selector: '.tag' }));
+  if (!article) throw new Error('no card Q1');
+  expect(article).toHaveFocus();
+  expect(article).toHaveAccessibleName(within(article).getByRole('heading').textContent);
 });

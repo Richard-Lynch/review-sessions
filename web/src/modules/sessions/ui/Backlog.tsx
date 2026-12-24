@@ -108,6 +108,7 @@ function Details({
       <section
         className={feedback ? 'group' : 'group single'}
         aria-label={`Item ${itemName(item)}`}
+        tabIndex={-1}
       >
         <div ref={editorBox}>
           <ItemEditor
@@ -138,7 +139,8 @@ function Details({
     );
   }
   return (
-    <section className="group" aria-label={`Item ${itemName(item)}`}>
+    // Focusable from script only: the unsent-text notice moves focus to the item it shows.
+    <section className="group" aria-label={`Item ${itemName(item)}`} tabIndex={-1}>
       <article>
         <p className="tag">
           {item.kind} · {itemName(item)}
@@ -455,7 +457,7 @@ export function Backlog({ ws }: { ws: Workspace }) {
     const id = reveal.current;
     if (id === undefined) return;
     reveal.current = undefined;
-    boxes.current.get(id)?.focus();
+    boxes.current.get(id)?.querySelector<HTMLElement>('section[aria-label]')?.focus();
   });
   const [creating, setCreating] = useState(false);
   // Focus returns to New item when the editor it opened closes, if it was still in the editor;
@@ -682,7 +684,6 @@ export function Backlog({ ws }: { ws: Workspace }) {
             <div
               key={id}
               hidden={id !== current?.id}
-              tabIndex={-1}
               ref={(el) => {
                 if (el) boxes.current.set(id, el);
                 else boxes.current.delete(id);

@@ -28,7 +28,7 @@ export function Review({ ws }: { ws: Workspace }) {
     const id = reveal.current;
     if (id === undefined) return;
     reveal.current = undefined;
-    boxes.current.get(id)?.focus();
+    boxes.current.get(id)?.querySelector<HTMLElement>('article[aria-labelledby]')?.focus();
   });
   const all = rows(ws.session);
   const { visible, totals } = view(all, query, chosen, selected);
@@ -151,7 +151,6 @@ export function Review({ ws }: { ws: Workspace }) {
         <div
           key={r.card.id}
           hidden={!visible.includes(r)}
-          tabIndex={-1}
           ref={(el) => {
             if (el) boxes.current.set(r.card.id, el);
             else boxes.current.delete(r.card.id);

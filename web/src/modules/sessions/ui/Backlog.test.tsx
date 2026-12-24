@@ -999,9 +999,10 @@ test('an item not shown with unsent text is named in a visible notice that shows
   const box = screen.getByRole('textbox', { name: 'Comment on I1' });
   expect(box).toHaveValue('Keep me');
   expect(screen.queryByRole('region', { name: 'Unsent text out of view' })).toBeNull();
-  // Focus moves to the item shown, not to the page.
-  expect(document.activeElement).not.toBe(document.body);
-  expect(document.activeElement?.contains(box)).toBe(true);
+  // Focus moves to the item shown, a named region that holds the kept text.
+  const region = screen.getByRole('region', { name: 'Item I1' });
+  expect(region).toHaveFocus();
+  expect(region.contains(box)).toBe(true);
 });
 
 test('discussion text typed on an item stays in view, read-only, while its editor is open', async () => {
