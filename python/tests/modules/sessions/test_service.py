@@ -716,19 +716,21 @@ async def test_offline_html_is_inert_and_agrees_with_json(flow: Flow) -> None:
 def test_token_lookup_ignores_everything_but_the_bearer_token() -> None:
     secret = TOKEN[OWNER.id]
     tokens = TokenActors({secret: OWNER})
-    assert tokens.actor(authorization(secret)) == OWNER
-    assert tokens.actor(authorization(f" {secret} ", scheme=SCHEME.lower())) == OWNER
+    assert tokens.actor([authorization(secret)]) == OWNER
+    assert tokens.actor([authorization(f" {secret} ", scheme=SCHEME.lower())]) == OWNER
     wrong_scheme = authorization("abc", scheme="Basic")
-    for bad in (None, "", wrong_scheme, SCHEME, authorization("nope"), secret):
+    for bad in ("", wrong_scheme, SCHEME, authorization("nope"), secret):
         with pytest.raises(UnauthenticatedError):
-            tokens.actor(bad)
+            tokens.actor([bad])
+    with pytest.raises(UnauthenticatedError):
+        tokens.actor([])
     with pytest.raises(ValueError, match="required"):  # startup configuration, not a request
         TokenActors({})
 
 
 def test_the_gateway_needs_both_ports_and_tokens(service: Service) -> None:
     gateway = Gateway(service, ReviewService(service), TokenActors({TOKEN[OWNER.id]: OWNER}))
-    assert gateway.actor(authorization(TOKEN[OWNER.id])) == OWNER
+    assert gateway.actor([authorization(TOKEN[OWNER.id])]) == OWNER
 
 
 @pytest.mark.anyio
@@ -1623,3 +1625,11 @@ async def test_a_human_owners_choice_is_recorded_and_counts_in_impacts(flow: Flo
     stream = Feedback.model_validate(flow.session.feedback).events
     choices = [e for e in stream if e.choice]
     assert [(e.actor.id, e.choice) for e in choices] == [(OWNER.id, "accept")]
+
+
+def test_more_than_one_authorization_header_has_no_actor_even_with_one_token() -> None:
+    secret = TOKEN[OWNER.id]
+    tokens = TokenActors({secret: OWNER, TOKEN[REVIEWER.id]: REVIEWER})
+    for values in ([secret, secret], [secret, TOKEN[REVIEWER.id]]):
+        with pytest.raises(UnauthenticatedError, match="2 Authorization headers"):
+            tokens.actor([authorization(value) for value in values])

@@ -94,7 +94,7 @@ def build_router(gateway: Gateway) -> APIRouter:  # ruff: ignore[complex-structu
             handle = super().get_route_handler()
 
             async def authenticated(request: Request) -> Response:
-                gateway.actor(request.headers.get("authorization"))
+                gateway.actor(request.headers.getlist("authorization"))
                 return await handle(request)
 
             return authenticated
@@ -102,8 +102,10 @@ def build_router(gateway: Gateway) -> APIRouter:  # ruff: ignore[complex-structu
     router = APIRouter(prefix=PREFIX, route_class=AuthenticatedRoute)
 
     def caller(credentials: HTTPAuthorizationCredentials | None) -> Actor:
-        header = f"{credentials.scheme} {credentials.credentials}" if credentials else None
-        return gateway.actor(header)
+        # Only one header reaches here: the route refused a request with more.
+        return gateway.actor(
+            [f"{credentials.scheme} {credentials.credentials}"] if credentials else []
+        )
 
     @router.get("", responses=READ)
     async def list_sessions(bearer: Bearer, cursor: Cursor = 0, limit: Limit = 50) -> Page:

@@ -19,7 +19,7 @@ import json
 from collections.abc import Awaitable, Callable, Iterable, MutableMapping
 from typing import Final
 
-from review_sessions.problem import RECOVERY, ProblemBody
+from review_sessions.problem import RECOVERY, ProblemBody, several_authorizations
 
 # The unit the sessions module measures a package in (its PACKAGE_UNIT; a test holds them equal).
 PACKAGE_UNIT: Final = "bytes of compact UTF-8 JSON"
@@ -67,6 +67,11 @@ class BodyLimit:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
+            return
+        sent = _headers(scope, b"authorization")
+        if len(sent) > 1:  # one header per request: none is chosen, and nothing is read
+            detail = several_authorizations(len(sent))
+            await self._refuse(scope, send, UNAUTHORIZED, detail, RECOVERY[UNAUTHORIZED])
             return
         trusted = self._authenticated(scope)
         allowed = self.limit if trusted else ANONYMOUS_BYTES
@@ -154,6 +159,21 @@ class _Stream:
         if self.over and not self.started and not self.refused:
             self.refused = True
             await self._refuse()
+
+
+def _headers(scope: Scope, name: bytes) -> list[bytes]:
+    """Every value of the header ``name``, whatever the case of the name as sent."""
+    headers = scope.get("headers")
+    if not isinstance(headers, list):
+        return []
+    found: list[bytes] = []
+    for pair in headers:
+        match pair:
+            case (bytes() as key, bytes() as value) if key.lower() == name:
+                found.append(value)
+            case _:
+                pass
+    return found
 
 
 def _header(scope: Scope, name: bytes) -> bytes | None:

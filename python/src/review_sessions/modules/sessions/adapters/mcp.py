@@ -2,8 +2,9 @@
 
 One tool per REST route, with the same arguments and rules.
 
-The caller is the actor its ``Authorization: Bearer`` header names (read with
-``get_http_headers(include={"authorization"})``); no argument names an actor. Read-only tools are
+The caller is the actor its ``Authorization: Bearer`` header names (every value the HTTP
+request carries is read, so a second header is refused, never chosen); no argument names an
+actor. Read-only tools are
 annotated so. A write to an existing session takes the ``version`` it read and a ``retry_key``
 (inside its body object for feedback and sign-off);
 creating or importing one takes only a ``retry_key``; repeating either with the same key has one
@@ -18,7 +19,7 @@ from typing import Annotated, Literal
 import mcp_types as mt
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from fastmcp.server.dependencies import get_http_headers
+from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
 from pydantic import Field, JsonValue
@@ -91,6 +92,15 @@ Version = Annotated[int, Field(ge=1, le=MAX_COUNT, description="The session vers
 RetryKey = Annotated[str, Field(min_length=1, max_length=128, description="Reuse to retry.")]
 
 
+def authorizations() -> list[str]:
+    """Every ``Authorization`` value of the current HTTP request (none outside one)."""
+    try:
+        request = get_http_request()
+    except RuntimeError:  # no HTTP request: no header, so the call has no actor
+        return []
+    return request.headers.getlist("authorization")
+
+
 class Authenticated(Middleware):
     """Identify the caller before a tool's arguments are even read.
 
@@ -106,9 +116,8 @@ class Authenticated(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        authorization = get_http_headers(include={"authorization"}).get("authorization")
         try:
-            self.gateway.actor(authorization)
+            self.gateway.actor(authorizations())
         except ProblemError as error:
             raise ToolError(str(error)) from error
         return await call_next(context)
@@ -156,9 +165,8 @@ def build_mcp_server(gateway: Gateway) -> FastMCP:  # ruff: ignore[complex-struc
     )
 
     def caller() -> Actor:
-        authorization = get_http_headers(include={"authorization"}).get("authorization")
         try:
-            return gateway.actor(authorization)
+            return gateway.actor(authorizations())
         except ProblemError as error:
             raise ToolError(str(error)) from error
 
