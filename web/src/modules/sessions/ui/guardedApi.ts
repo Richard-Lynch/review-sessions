@@ -18,7 +18,11 @@ export class NotConnected extends Refusal {
 
   constructor(detail = 'The server did not accept the token, so this was not sent') {
     // The recovery stays true after reconnecting, when the notice may still be in view.
-    super(401, detail, 'Your text is kept. Once a token is accepted, press this again.');
+    super(
+      401,
+      detail,
+      'Your text is kept. Nothing is sent again by itself once a token is accepted.',
+    );
   }
 }
 
@@ -27,8 +31,8 @@ export interface Guard {
   readonly api: SessionsApi;
   /** Whether the server has refused the current connection's token. */
   lapsed(): boolean;
-  /** Whether the server has ever accepted the current connection's token (answered it with
-   * anything but a 401); a token checked by Reconnect was. */
+  /** Whether the server has ever accepted the current connection's token (answered it with a
+   * success, or a 4xx other than 401); a token checked by Reconnect was. */
   accepted(): boolean;
   /** Calls `listener` after every change of `lapsed()`; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;

@@ -159,7 +159,9 @@ test('the same reader carries on: a press refused while lapsed is not replayed, 
   expect(screen.queryByRole('region', { name: 'Reconnect' })).toBeNull();
   // The refused press's notice stays true once connected again.
   expect(screen.queryByText(/Enter a token in the form above/)).toBeNull();
-  expect(screen.getByText(/Once a token is accepted, press this again/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/Nothing is sent again by itself once a token is accepted/),
+  ).toBeInTheDocument();
   // Nothing is sent on its own after reconnecting.
   expect(writes(api)).toEqual([]);
   expect(box).toHaveValue('Sent once');
@@ -671,7 +673,7 @@ test('a check that answers after the page moved to another session is not used',
     await held.shut;
   });
   expect(
-    await screen.findByText(/The page moved to another session while the token was checked/),
+    await screen.findByText(/The page moved on while the token was checked/),
   ).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Reconnect' })).toBeInTheDocument();
   // Given again, it opens where the reader is now.
@@ -750,4 +752,115 @@ test('the accepted step leaves focus where the reader is typing, and is still an
   await user().keyboard(' word');
   expect(title).toHaveValue('Mid word');
   expect(screen.getByRole('region', { name: 'Reconnect' })).toBeInTheDocument();
+});
+
+/**
+ * On session G1 with History's read held, goes to the index, sends a held create and lets the
+ * held History read answer 401: the panel asks on the index while the create is in flight.
+ */
+async function lapseOnIndexWithCreateInFlight(api: Fake) {
+  const history = gate();
+  api.history = async (...args) => {
+    api.calls.push({ method: 'history', args });
+    await history.shut;
+    throw rejected();
+  };
+  await user().click(screen.getByRole('tab', { name: 'History' }));
+  await user().click(screen.getByRole('button', { name: 'All sessions' }));
+  const create = screen.getByRole('form', { name: 'New session' });
+  await user().type(within(create).getByLabelText('Title'), 'Made in flight');
+  const made = gate();
+  const real = api.create.bind(api);
+  api.create = async (...args) => {
+    await made.shut;
+    return real(...args);
+  };
+  await user().click(within(create).getByRole('button', { name: 'Create draft' }));
+  await act(async () => {
+    history.open();
+    await history.shut;
+  });
+  await screen.findByRole('region', { name: 'Reconnect' });
+  return async () => {
+    await act(async () => {
+      made.open();
+      await made.shut;
+    });
+  };
+}
+
+const otherActor = () => fakeSessionsApi(museum({ actor: { id: 'someone-else', kind: 'human' } }));
+
+test('a session that opens while another token is offered is not carried on with it', async () => {
+  const api = fakeSessionsApi();
+  const other = otherActor();
+  await open(api, { other });
+  const land = await lapseOnIndexWithCreateInFlight(api);
+  await reconnect('other');
+  await screen.findByRole('button', { name: 'Carry on with this token' });
+  await land();
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Made in flight' }),
+  ).toBeInTheDocument();
+  await user().click(screen.getByRole('button', { name: 'Carry on with this token' }));
+  // Not used: the token is asked for again, so it takes the session's reader check.
+  expect(
+    await screen.findByText(/A session opened while the token was offered/),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('form', { name: 'Reconnect with a token' })).toBeInTheDocument();
+  expect(screen.queryByText(/Connected again/)).toBeNull();
+  expect(writes(other)).toEqual([]);
+});
+
+test('a session that opens while the list check is in flight is not offered the token', async () => {
+  const api = fakeSessionsApi();
+  const other = otherActor();
+  await open(api, { other });
+  const land = await lapseOnIndexWithCreateInFlight(api);
+  const check = gate();
+  const list = other.list.bind(other);
+  other.list = async (...args) => {
+    await check.shut;
+    return list(...args);
+  };
+  await reconnect('other');
+  await land();
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Made in flight' }),
+  ).toBeInTheDocument();
+  await act(async () => {
+    check.open();
+    await check.shut;
+  });
+  expect(
+    await screen.findByText(/A session opened while the token was offered/),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Carry on with this token' })).toBeNull();
+  expect(screen.queryByText(/Connected again/)).toBeNull();
+});
+
+test('a token refused behind the leave prompt is said in it, and Stay takes focus to the field', async () => {
+  const api = fakeSessionsApi();
+  await open(api);
+  await user().type(screen.getByRole('textbox', { name: 'Comment on Q1' }), 'Typed');
+  const history = gate();
+  api.history = async (...args) => {
+    api.calls.push({ method: 'history', args });
+    await history.shut;
+    throw rejected();
+  };
+  await user().click(screen.getByRole('tab', { name: 'History' }));
+  await user().click(screen.getByRole('button', { name: 'Disconnect' }));
+  const prompt = screen.getByRole('alertdialog', { name: 'Leave with unsaved input?' });
+  await act(async () => {
+    history.open();
+    await history.shut;
+  });
+  await screen.findByRole('region', { name: 'Reconnect' });
+  expect(prompt.querySelector('[aria-live="polite"]')).toHaveTextContent(
+    'Behind this prompt: the server no longer accepts your token; a token is asked for on the page.',
+  );
+  await user().click(within(prompt).getByRole('button', { name: 'Stay' }));
+  const form = screen.getByRole('form', { name: 'Reconnect with a token' });
+  expect(within(form).getByLabelText('Access token')).toHaveFocus();
 });

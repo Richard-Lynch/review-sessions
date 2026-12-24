@@ -11,6 +11,7 @@ import { ResponseShapeError } from '../../../common/errors.ts';
 import { Refusal } from '../ports/SessionsApi.ts';
 
 const KEPT = 'Your text is kept on this page, and nothing was sent.';
+const SESSION_OPENED = `A session opened while the token was offered, so it was not used. ${KEPT} Enter it again to check it for this session's reader.`;
 
 /** Why a token tried here was not taken, as the reader is told. */
 function why(error: unknown): string {
@@ -108,14 +109,18 @@ export function Reconnect({
     try {
       if (!session) {
         await next.list(0);
-        if (alive.current) setOffered(next);
+        if (!alive.current) return;
+        // A session came into view meanwhile (a create or import answered): a token for it must
+        // be checked against its reader, so it is not offered.
+        if (now.current.session) setProblem(SESSION_OPENED);
+        else setOffered(next);
         return;
       }
       const read = await next.read(session.id);
       if (!alive.current) return;
       if (now.current.session?.id !== session.id) {
         setProblem(
-          `The page moved to another session while the token was checked, so it was not used. ${KEPT} Enter it again to carry on.`,
+          `The page moved on while the token was checked, so it was not used. ${KEPT} Enter it again to carry on.`,
         );
         return;
       }
@@ -156,6 +161,12 @@ export function Reconnect({
               ref={carryOn}
               aria-describedby={offeredText}
               onClick={() => {
+                // Offered with no reader known; one is in view now, so ask again for its check.
+                if (now.current.session) {
+                  setOffered(undefined);
+                  setProblem(SESSION_OPENED);
+                  return;
+                }
                 now.current.resume(offered, back.current);
               }}
             >

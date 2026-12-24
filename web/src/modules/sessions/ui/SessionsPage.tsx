@@ -251,6 +251,8 @@ export function Connected({
     stays: (() => void)[];
     /** The page's status when the prompt opened: only a later one is said in the prompt. */
     since: Outcome;
+    /** Whether the token was already refused when the prompt opened. */
+    lapsedAtOpen: boolean;
   }>();
   // The places are read live while the prompt is open: a save that lands, or a sent form that
   // clears, leaves the list at once. The page behind the prompt is inert meanwhile, so nothing
@@ -286,7 +288,7 @@ export function Connected({
     }
   }
   // Where focus goes once the prompt has closed with Stay: only then is the page no longer inert.
-  const returnTo = useRef<Element | null>(null);
+  const returnTo = useRef<Element | 'reconnect' | null>(null);
   // A request to leave while the prompt is open (the address changed: browser Back, or an edited
   // address; inert does not stop those) takes the place of the first: Discard and leave goes to
   // the latest destination, and the prompt says so. Focus still returns to where it was before the
@@ -322,6 +324,7 @@ export function Connected({
       back: document.activeElement,
       stays,
       since: outcomeNow.current,
+      lapsedAtOpen: guard.lapsed(),
     });
   }
   useEffect(() => {
@@ -331,11 +334,25 @@ export function Connected({
     }
     const back = returnTo.current;
     returnTo.current = null;
+    if (back === 'reconnect') {
+      document
+        .querySelector<HTMLElement>('form[aria-label="Reconnect with a token"] input[name="token"]')
+        ?.focus();
+      return;
+    }
     if (back instanceof HTMLElement && back.isConnected) back.focus();
   }, [leaving]);
   function stayHere() {
     for (const step of leaving?.stays ?? []) step();
-    returnTo.current = leaving?.back ?? null;
+    // A token asked for behind the prompt was never seen: unless the reader was typing, focus
+    // goes to its field.
+    const back = leaving?.back ?? null;
+    const field =
+      back instanceof HTMLTextAreaElement ||
+      back instanceof HTMLSelectElement ||
+      (back instanceof HTMLInputElement && back.type !== 'button' && back.type !== 'submit');
+    returnTo.current =
+      guard.lapsed() && leaving && !leaving.lapsedAtOpen && !field ? 'reconnect' : back;
     prompted.current = false;
     setLeaving(undefined);
   }
@@ -513,6 +530,13 @@ export function Connected({
             {/* Polite: the reader hears the prompt change while it is open (a save that lands, a
                 new destination). The page's own status is inert behind it, so it is said here. */}
             <div id="leave-why" aria-live="polite">
+              {lapsed && (
+                // The panel that asks for a token is inert behind this prompt: said here.
+                <p>
+                  Behind this prompt: the server no longer accepts your token; a token is asked for
+                  on the page.
+                </p>
+              )}
               {places.length > 0 ? (
                 <>
                   <p>Something typed has not been saved. Leaving discards it; nothing is sent.</p>
