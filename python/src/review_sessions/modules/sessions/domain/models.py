@@ -65,7 +65,7 @@ class IdCollisionError(ConflictError):
 
 
 class CreateCollisionError(ConflictError):
-    """A create's derived session ID is already taken: nothing was kept, so create anew."""
+    """A create's random session ID is already taken: nothing was kept, so create anew."""
 
 
 class NotesChangedError(ConflictError):

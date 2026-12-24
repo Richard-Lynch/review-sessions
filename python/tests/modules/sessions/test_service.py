@@ -1592,7 +1592,7 @@ def test_every_conflict_kind_has_its_own_next_step() -> None:
     """A new conflict kind never falls back to the generic reload advice unnoticed."""
     texts = {kind: recovery_text(kind("x")) for kind in every_subclass(ConflictError)}
     assert all(texts.values()), [k.__name__ for k, text in texts.items() if not text]
-    expected = "Create again under a new retry key; nothing was kept under this one."
+    expected = "Create again: nothing was kept, so the same retry key is fine."
     assert texts[CreateCollisionError] == expected
 
 

@@ -195,14 +195,16 @@ which fields were given. A create's content, a feedback write and a sign-off dum
 so for them the two are the same request too.
 
 - Creating and importing claim the session ID in the same transaction: a collision writes nothing.
-- A create's session ID is a version-5 UUID derived from its actor and retry key, so a retry
-  returns the same session with no extra table or server secret. A package keeps its session's
-  ID, so a created session's package imports unchanged into a clean database or, once the
-  original is gone, back into the same one. An import may therefore claim first an ID a create
-  will later derive (anyone who knows an actor's ID and retry key can compute it). The creator
-  then gets `CreateCollisionError` ("this retry key's session ID is already taken"): nothing was
-  kept, and the recovery is to create again under a new retry key, never a reload. Making create
-  IDs unguessable is https://github.com/Richard-Lynch/review-sessions/issues/19.
+- A create's session ID is a random version-4 UUID, so nobody can work out in advance which ID a
+  create will take (https://github.com/Richard-Lynch/review-sessions/issues/19). A retry finds
+  its session through the create's receipt, `sessions_creates`: one row per actor-scoped retry
+  key, naming the session that key's create made and the digest of its input, written in the
+  create's own transaction. Only a create writes one, never an import; receipts exist only for
+  creates the service made, before the change or since (the migration recorded every earlier
+  create whose ID was its key's derivation, and nothing else). A package keeps its session's ID,
+  so a created session's package imports unchanged into a clean database or, once the original
+  is gone, back into the same one. A random ID that is already taken (vanishingly rare) gives
+  `CreateCollisionError`: nothing was kept, and creating again succeeds.
 
 ## Item fields
 
@@ -337,6 +339,13 @@ Errors (`domain/errors.py`, `domain/models.py`), the only ones an interface repo
 pydantic's validation errors included), `ConflictError` (reused retry key, collision, a
 revision no longer open) with its `StaleVersionError` (lost race, change kept) and
 `NotesChangedError` (the author's own notes moved). Anything else is a server fault.
+
+Known limit, create receipts across a downgrade: downgrading past the revision that added
+`sessions_creates` drops every create receipt. A create made since that revision has a random
+ID, so a retry of it after the downgrade, and also after upgrading again (the upgrade records
+only creates whose ID is their key's derivation, and counts the rest it skips), makes a second
+session; nothing is lost or changed, and the first session stays under its ID. A downgrade is
+an operator's deliberate act, never something the service does.
 
 ## Rules
 

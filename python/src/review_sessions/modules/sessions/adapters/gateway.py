@@ -262,7 +262,7 @@ CONFLICT_RECOVERY: tuple[tuple[type[ConflictError], str], ...] = (
     ),
     (
         CreateCollisionError,
-        "Create again under a new retry key; nothing was kept under this one.",
+        "Create again: nothing was kept, so the same retry key is fine.",
     ),
     (
         RevisionClosedError,

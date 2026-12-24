@@ -106,7 +106,7 @@ async def test_only_a_create_records_which_session_its_retry_key_made(repo: Repo
     assert await repo.created("k-made") is None
     await repo.append(snapshot("imported"), "k-imported", "d1", create=True)
     assert await repo.created("k-imported") is None
-    await repo.append(snapshot("made"), "k-made", "d2", create=True, creates=True)
+    await repo.append_create(snapshot("made"), "k-made", "d2")
     assert await repo.created("k-made") == ("d2", snapshot("made"))
     assert await repo.append(snapshot("made", 2), "k-later", "d3") == snapshot("made", 2)
     assert await repo.created("k-made") == ("d2", snapshot("made"))  # still the first version
@@ -116,12 +116,10 @@ async def test_a_second_create_under_one_key_returns_the_first_or_is_refused(
     repo: Repository,
 ) -> None:
     """Under one key, a create with another ID returns the first's receipt, or is reused."""
-    await repo.append(snapshot("first"), "k", "d", create=True, creates=True)
-    assert await repo.append(snapshot("second"), "k", "d", create=True, creates=True) == snapshot(
-        "first"
-    )
+    await repo.append_create(snapshot("first"), "k", "d")
+    assert await repo.append_create(snapshot("second"), "k", "d") == snapshot("first")
     with pytest.raises(RetryKeyReusedError, match="different input"):
-        await repo.append(snapshot("third"), "k", "other", create=True, creates=True)
+        await repo.append_create(snapshot("third"), "k", "other")
     assert await repo.read("second") is None
     assert await repo.read("third") is None
     assert await repo.created("k") == ("d", snapshot("first"))

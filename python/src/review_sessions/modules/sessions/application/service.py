@@ -9,7 +9,7 @@ from datetime import datetime
 from hashlib import sha256
 from json import dumps
 from typing import Literal, NoReturn
-from uuid import NAMESPACE_URL, uuid5
+from uuid import uuid4
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
@@ -691,30 +691,30 @@ class Service:
         retry = scoped(actor, retry_key)
         at = self.clock.now()
         session = Session(
-            id=str(uuid5(NAMESPACE_URL, "review-session:" + retry)),
+            id=str(uuid4()),  # random: nobody can work out in advance which ID a create takes
             title=content.title,
             content=content,
             members={actor.id: "owner"},
             history=[Event(actor=actor, at=at, action="create", version=1)],
         )
         data = typed_input(["create", content.model_dump(mode="json")])
-        prior = await self.repo.receipt(session.id, retry)
+        prior = await self.repo.created(retry)
         if prior is not None:
             if not matches(prior[0], data):
                 msg = "Retry key was used with different input"
                 raise RetryKeyReusedError(msg)
             return await self.receipted(actor, prior[1])
         try:
-            stored = await self.repo.append(sized(session), retry, data.identity, create=True)
+            stored = await self.repo.append_create(sized(session), retry, data.identity)
         except RetryKeyReusedError:
-            raced = await self.repo.receipt(session.id, retry)  # one committed meanwhile
+            raced = await self.repo.created(retry)  # one committed meanwhile, at its own ID
             if raced is None or not matches(raced[0], data):
                 raise
             stored = raced[1]
         except StaleVersionError as error:
-            # An import (a restore or a move) took this ID first: nothing was kept, and the
-            # same key would derive the same ID forever, so only a new retry key can succeed.
-            msg = "Session ID collision: this retry key's session ID is already taken"
+            # The random ID is already taken (vanishingly rare): nothing was kept, and the same
+            # request again takes another ID.
+            msg = "Session ID collision: this create's session ID is already taken"
             raise CreateCollisionError(msg) from error
         return await self.receipted(actor, stored)
 

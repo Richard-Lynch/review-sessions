@@ -75,6 +75,26 @@ class Repository(Protocol):
         """The digest and snapshot a retry key committed, or ``None``."""
         ...
 
+    async def created(self, retry: str) -> tuple[str, Session] | None:
+        """The digest and first version of the session a create under ``retry`` made, or ``None``.
+
+        Only ``append_create`` records one; an import never does.
+        """
+        ...
+
+    async def append_create(self, snapshot: Session, retry: str, digest: str) -> Session:
+        """Commit the new session a create made, and record ``retry`` as that create's key.
+
+        As ``append`` with ``create``, in one transaction with the record. If another create
+        already recorded ``retry``, nothing is committed: its receipt is returned for the same
+        ``digest``.
+
+        Raises:
+            StaleVersionError: the session ID exists.
+            ConflictError: another create recorded ``retry`` with different input.
+        """
+        ...
+
     async def append(
         self,
         snapshot: Session,
