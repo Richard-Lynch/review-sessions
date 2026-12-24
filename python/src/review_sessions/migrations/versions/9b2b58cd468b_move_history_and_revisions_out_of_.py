@@ -18,6 +18,7 @@ the upgrade added (listed in ``sessions_index_added``) for sessions older than
 ``sessions_index``: only a database that ran the unreleased first revision has those.
 """
 
+import hashlib
 import json
 import sys
 from collections.abc import Sequence
@@ -319,6 +320,7 @@ COLUMNS = [
     ("base", sa.Integer()),
     ("chain_bytes", sa.Integer()),
     ("chain_shift", sa.Integer()),
+    ("lists_digest", sa.String()),
     ("title", sa.String()),
     ("state", sa.String()),
     ("events", sa.Integer()),
@@ -397,6 +399,12 @@ def assemble(
     return record
 
 
+def lists_digest(history: list[JsonValue], held: list[JsonValue]) -> str:
+    """A digest of a version's history and revisions, key order aside: as the application's."""
+    canonical = json.dumps([history, held], sort_keys=True)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def text_of(connection: sa.Connection, sid: str, version: int) -> str:
     query = sa.select(sa.cast(snapshots.c.data, sa.Text())).where(
         snapshots.c.sid == sid, snapshots.c.version == version
@@ -438,7 +446,7 @@ class Session:
         self.extend(version, "revisions", held)
         doc = {key: value for key, value in record.items() if key not in SPLIT}
         self.write_history(version, doc, history, held)
-        self.write_document(version, doc, len(history), len(held))
+        self.write_document(version, doc, history, held)
         # The session model fixes the order of these top-level keys: everything below them
         # must read back exactly, and the whole text too unless it is kept for downgrade.
         rebuilt = assemble(obj(self.rebuilt), history, held)
@@ -474,7 +482,11 @@ class Session:
             self.connection.execute(sa.insert(revisions).values(row))
 
     def write_document(
-        self, version: int, doc: dict[str, JsonValue], held_events: int, held: int
+        self,
+        version: int,
+        doc: dict[str, JsonValue],
+        history: list[JsonValue],
+        held: list[JsonValue],
     ) -> None:
         size = len(encoded(doc))
         patch, shifted = (None, 0) if self.doc is None else step(self.doc, doc)
@@ -495,10 +507,11 @@ class Session:
             "base": self.base,
             "chain_bytes": self.chain_bytes,
             "chain_shift": self.chain_shift,
+            "lists_digest": lists_digest(history, held),
             "title": doc.get("title"),
             "state": doc.get("state"),
-            "events": held_events,
-            "revisions": held,
+            "events": len(history),
+            "revisions": len(held),
         }
         self.connection.execute(
             sa.update(snapshots)

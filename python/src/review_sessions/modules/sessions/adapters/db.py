@@ -22,6 +22,7 @@ its content is byte-identical to its version's (the case for every revision this
 publishes); otherwise it keeps its own, as an imported package may hold.
 """
 
+import hashlib
 import json
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
@@ -91,6 +92,7 @@ class Snapshot(Base):
     base: Mapped[int]
     chain_bytes: Mapped[int]
     chain_shift: Mapped[int]
+    lists_digest: Mapped[str]  # of the history and revisions this version holds: see listed
     title: Mapped[str]
     state: Mapped[str]
     events: Mapped[int]
@@ -397,6 +399,20 @@ class Tip:
     chain_shift: int = 0
     events: int = 0
     revisions: int = 0
+    digest: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.digest:
+            object.__setattr__(self, "digest", listed([], []))
+
+
+def listed(history: Sequence[JsonValue], revisions: Sequence[JsonValue]) -> str:
+    """A digest of a version's history and revisions, key order aside.
+
+    Migration 9b2b58cd468b computes the same for the rows it converts: keep the two alike.
+    """
+    canonical = json.dumps([list(history), list(revisions)], sort_keys=True)
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 async def tip(db: AsyncSession, sid: str, version: int) -> Tip:
@@ -405,7 +421,9 @@ async def tip(db: AsyncSession, sid: str, version: int) -> Tip:
     if doc is None:
         return Tip()
     row = chain.rows[version]
-    return Tip(doc, row.base, row.chain_bytes, row.chain_shift, row.events, row.revisions)
+    return Tip(
+        doc, row.base, row.chain_bytes, row.chain_shift, row.events, row.revisions, row.lists_digest
+    )
 
 
 def stored(
@@ -439,12 +457,14 @@ def stored(
         base=base,
         chain_bytes=chain_bytes,
         chain_shift=chain_shift,
+        lists_digest=listed(split.history, split.revisions),
         title=title,
         state=state,
         events=len(split.history),
         revisions=len(split.revisions),
     )
-    after = Tip(split.doc, base, chain_bytes, chain_shift, len(split.history), len(split.revisions))
+    counts = len(split.history), len(split.revisions)
+    after = Tip(split.doc, base, chain_bytes, chain_shift, *counts, row.lists_digest)
     return row, after
 
 
@@ -452,6 +472,9 @@ def appended(split: Split, version: int, before: Tip) -> tuple[list[EventRow], l
     """The history and revisions ``split`` adds to what ``before`` held: never a changed one."""
     if len(split.history) < before.events or len(split.revisions) < before.revisions:
         msg = "A version extends its session's history and revisions, never shortens them"
+        raise ValueError(msg)
+    if listed(split.history[: before.events], split.revisions[: before.revisions]) != before.digest:
+        msg = "A version extends its session's history and revisions, never changes them"
         raise ValueError(msg)
     sid = str(split.doc["id"])
     events = [

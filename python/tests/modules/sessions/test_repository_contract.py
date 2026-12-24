@@ -436,3 +436,20 @@ async def test_a_write_between_a_streams_reads_never_shortens_a_version(
     repo.following = following(versions[-1], change)
     streamed = [stored.model_dump_json() async for stored in repo.versions("s")]
     assert streamed == [stored.model_dump_json() for stored in versions]
+
+
+@pytest.mark.parametrize("changed", ["an earlier event", "an earlier revision"])
+async def test_a_version_never_changes_the_history_or_revisions_before_it(
+    repo: Repository, changed: str
+) -> None:
+    versions = await written(repo, "s")
+    after = following(versions[-1], "discuss")
+    if changed == "an earlier event":
+        after.history[1].action = "rewritten"
+    else:
+        after.revisions[0].imported = not after.revisions[0].imported
+    with pytest.raises(ValueError, match="never changes them"):
+        await repo.append(after, "late", "late")
+    latest = await repo.read("s")
+    assert latest
+    assert latest.model_dump_json() == versions[-1].model_dump_json()

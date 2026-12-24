@@ -1,5 +1,6 @@
 """Test doubles for the module's ports. Tests only: the app never falls back to one."""
 
+import itertools
 from collections.abc import AsyncGenerator, Sequence
 
 from review_sessions.modules.sessions.domain.feedback import Response
@@ -85,6 +86,14 @@ class MemorySessions:
         if earlier and not create:
             msg = "Earlier versions are only written with a new session"
             raise ValueError(msg)
+        chain = [*stored[-1:], *earlier, snapshot]
+        for before, after in itertools.pairwise(chain):
+            kept = len(before.history), len(before.revisions)
+            if after.history[: kept[0]] != before.history or (
+                after.revisions[: kept[1]] != before.revisions
+            ):
+                msg = "A version extends its session's history and revisions, never changes them"
+                raise ValueError(msg)
         if notes:
             self._check_base(snapshot.id, notes.author_id, notes.base)
             self._extend(snapshot.id, notes.author_id, notes.base, notes.events)
