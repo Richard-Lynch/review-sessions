@@ -166,22 +166,35 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
   // with its reason and approver, and send only those this reader approves.
   // Only drafts for items that block signing now are sent: a draft never goes out unseen.
   const blocking = new Set(items.map((i) => i.item_id));
+  // An earlier signer's exception whose owner is no longer a member can't be approved (the server
+  // refuses it): this signer may write a replacement for its item instead.
+  const orphaned = (readiness?.exceptions ?? []).filter(
+    (e) => e.approved_by.id !== session.actor.id && !people.includes(e.owner),
+  );
+  const replaceable = new Set(orphaned.map((e) => e.item_id));
   // Without readiness (loading, or it failed) the forms are hidden, so nothing is sent.
-  const drafts = readiness ? [...excepted].filter(([item_id]) => blocking.has(item_id)) : [];
+  const drafts = readiness
+    ? [...excepted].filter(([item_id]) => blocking.has(item_id) || replaceable.has(item_id))
+    : [];
   const drafted = new Set(drafts.map(([item_id]) => item_id));
   // An earlier signer's exception is set aside only for an item whose own draft will be sent;
   // otherwise it stays listed, to approve, so every exception this signer needs has a control.
   const earlier = (readiness?.exceptions ?? []).filter(
     (e) => e.approved_by.id !== session.actor.id && !drafted.has(e.item_id),
   );
-  const again = reapproved(session.revision, earlier, approved);
+  const member = (e: { owner: string }) => people.includes(e.owner);
+  const again = reapproved(session.revision, earlier.filter(member), approved);
+  // Replacements being written, for items no blocker form covers.
+  const replacing = drafts.filter(([item_id]) => !blocking.has(item_id));
   const exceptions: SignException[] = [
     ...drafts.map(([item_id, d]) => ({ item_id, ...d })),
     ...again.send,
   ];
   const complete = exceptions.every((e) => e.owner && e.reason.trim() && e.date && e.scope.trim());
   const uncovered = readiness
-    ? items.filter((i) => !drafted.has(i.item_id)).length + again.uncovered.length
+    ? items.filter((i) => !drafted.has(i.item_id)).length +
+      again.uncovered.length +
+      earlier.filter((e) => !member(e)).length
     : blockers.length;
   // Sign waits for readiness: without it, what blocks signing is not known.
   const ready = readiness !== undefined && uncovered === 0 && complete;
@@ -191,6 +204,89 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
       return current ? new Map(all).set(id, { ...current, ...patch }) : all;
     });
   };
+
+  const toggle = (item_id: string, draft: Draft | undefined, label: string) => (
+    <label>
+      <input
+        type="checkbox"
+        checked={Boolean(draft)}
+        onChange={(e) => {
+          const on = e.target.checked;
+          setExcepted((all) => {
+            const next = new Map(all);
+            if (on) {
+              next.set(item_id, { owner: people[0] ?? '', reason: '', date: '', scope: '' });
+            } else {
+              next.delete(item_id);
+            }
+            return next;
+          });
+        }}
+      />{' '}
+      {label}
+    </label>
+  );
+  const exceptionForm = (item_id: string, draft: Draft) => (
+    <fieldset>
+      <legend>Exception for {item_id}</legend>
+      <label>
+        Owner of the open work
+        <select
+          required
+          value={draft.owner}
+          aria-readonly={signing || undefined}
+          aria-describedby={pending}
+          onChange={(e) => {
+            if (signing) return;
+            setDraft(item_id, { owner: e.target.value });
+          }}
+        >
+          {people.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Why it is acceptable now
+        <textarea
+          required
+          value={draft.reason}
+          readOnly={signing}
+          aria-describedby={pending}
+          onChange={(e) => {
+            setDraft(item_id, { reason: e.target.value });
+          }}
+        />
+      </label>
+      <label>
+        Due by
+        <input
+          type="date"
+          required
+          value={draft.date}
+          readOnly={signing}
+          aria-describedby={pending}
+          onChange={(e) => {
+            setDraft(item_id, { date: e.target.value });
+          }}
+        />
+      </label>
+      <label>
+        Scope
+        <input
+          required
+          value={draft.scope}
+          readOnly={signing}
+          aria-describedby={pending}
+          onChange={(e) => {
+            setDraft(item_id, { scope: e.target.value });
+          }}
+        />
+      </label>
+    </fieldset>
+  );
 
   if (!published) {
     return (
@@ -261,8 +357,13 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                 <label>
                   <input
                     type="checkbox"
-                    checked={approved.includes(approvalKey(session.revision, e))}
+                    checked={member(e) && approved.includes(approvalKey(session.revision, e))}
+                    aria-disabled={!member(e) || undefined}
+                    aria-describedby={
+                      member(e) ? undefined : `gone-${approvalKey(session.revision, e)}`
+                    }
                     onChange={(ev) => {
+                      if (!member(e)) return; // the server refuses it: see the note below
                       const key = approvalKey(session.revision, e);
                       const on = ev.target.checked;
                       setApproved((all) => (on ? [...all, key] : all.filter((k) => k !== key)));
@@ -271,10 +372,33 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                   I approve this exception: {e.item_id}, owned by {e.owner}, due {e.date} ({e.scope}
                   ). Approved by {e.approved_by.id}: {e.reason}
                 </label>
+                {!member(e) && (
+                  <>
+                    <p className="muted" id={`gone-${approvalKey(session.revision, e)}`}>
+                      {e.owner} is no longer a member, so this exception can&apos;t be approved.
+                      Write your own for {e.item_id} instead.
+                    </p>
+                    {toggle(
+                      e.item_id,
+                      excepted.get(e.item_id),
+                      `Write a replacement exception for ${e.item_id}`,
+                    )}
+                  </>
+                )}
               </li>
             ))}
           </ul>
         </fieldset>
+      )}
+      {replacing.length > 0 && (
+        <ul aria-label="Replacement exceptions" className="stack">
+          {replacing.map(([item_id, d]) => (
+            <li key={item_id} className="notice">
+              {toggle(item_id, d, `Write a replacement exception for ${item_id}`)}
+              {exceptionForm(item_id, d)}
+            </li>
+          ))}
+        </ul>
       )}
       {readiness && found.length > 0 ? (
         <ul aria-label="Blockers" className="stack">
@@ -285,91 +409,8 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                 {b.reasons.map((r) => (
                   <p key={r}>{r}</p>
                 ))}
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(draft)}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      setExcepted((all) => {
-                        const next = new Map(all);
-                        if (on) {
-                          next.set(b.item_id, {
-                            owner: people[0] ?? '',
-                            reason: '',
-                            date: '',
-                            scope: '',
-                          });
-                        } else {
-                          next.delete(b.item_id);
-                        }
-                        return next;
-                      });
-                    }}
-                  />{' '}
-                  Sign with an owned exception for {b.item_id}
-                </label>
-                {draft && (
-                  <fieldset>
-                    <legend>Exception for {b.item_id}</legend>
-                    <label>
-                      Owner of the open work
-                      <select
-                        required
-                        value={draft.owner}
-                        aria-readonly={signing || undefined}
-                        aria-describedby={pending}
-                        onChange={(e) => {
-                          if (signing) return;
-                          setDraft(b.item_id, { owner: e.target.value });
-                        }}
-                      >
-                        {people.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Why it is acceptable now
-                      <textarea
-                        required
-                        value={draft.reason}
-                        readOnly={signing}
-                        aria-describedby={pending}
-                        onChange={(e) => {
-                          setDraft(b.item_id, { reason: e.target.value });
-                        }}
-                      />
-                    </label>
-                    <label>
-                      Due by
-                      <input
-                        type="date"
-                        required
-                        value={draft.date}
-                        readOnly={signing}
-                        aria-describedby={pending}
-                        onChange={(e) => {
-                          setDraft(b.item_id, { date: e.target.value });
-                        }}
-                      />
-                    </label>
-                    <label>
-                      Scope
-                      <input
-                        required
-                        value={draft.scope}
-                        readOnly={signing}
-                        aria-describedby={pending}
-                        onChange={(e) => {
-                          setDraft(b.item_id, { scope: e.target.value });
-                        }}
-                      />
-                    </label>
-                  </fieldset>
-                )}
+                {toggle(b.item_id, draft, `Sign with an owned exception for ${b.item_id}`)}
+                {draft && exceptionForm(b.item_id, draft)}
               </li>
             );
           })}

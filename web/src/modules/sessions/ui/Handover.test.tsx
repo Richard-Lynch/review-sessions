@@ -513,3 +513,49 @@ test('a second Sign press while the signature is in flight leaves the exception 
   await screen.findByText('Signed revision 2');
   expect(api.calls.filter((c) => c.method === 'sign')).toHaveLength(1);
 });
+
+test('an earlier exception whose owner has left can be replaced by one this signer writes', async () => {
+  const session = museumRound2();
+  session.members = { editor: 'reviewer', cleo: 'owner' };
+  const api = fakeSessionsApi(session);
+  const base = api.readiness.bind(api);
+  // Approved by an earlier signer for an owner who has since been removed from the session.
+  const gone = {
+    item_id: 'Q1',
+    owner: 'ada',
+    reason: 'Theirs',
+    date: '2026-03-01',
+    scope: 'Q1',
+    approved_by: { id: 'dev', kind: 'human' },
+  };
+  api.readiness = async (id, number) => ({
+    ...(await base(id, number)),
+    ready: true,
+    blockers: [],
+    exceptions: [gone],
+  });
+  render(<Harness api={api} initial={session} View={Handover} />);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  const approve = within(earlier).getByRole('checkbox', { name: /I approve this exception/ });
+  // It can't be approved, and says why.
+  expect(approve).toHaveAttribute('aria-disabled', 'true');
+  expect(within(earlier).getByText(/ada is no longer a member/)).toBeInTheDocument();
+  await user().click(approve);
+  expect(approve).not.toBeChecked();
+  const sign = screen.getByRole('button', { name: 'Sign revision 2' });
+  expect(sign).toBeDisabled();
+  await user().click(
+    screen.getByRole('checkbox', { name: 'Write a replacement exception for Q1' }),
+  );
+  const form = screen.getByRole('group', { name: 'Exception for Q1' });
+  await user().selectOptions(within(form).getByLabelText('Owner of the open work'), 'cleo');
+  await user().type(within(form).getByLabelText('Why it is acceptable now'), 'Replacement');
+  await user().type(within(form).getByLabelText('Due by'), '2026-04-01');
+  await user().type(within(form).getByLabelText('Scope'), 'Q1');
+  expect(sign).toBeEnabled();
+  await user().click(sign);
+  await screen.findByText('Signed revision 2');
+  expect(api.calls.find((c) => c.method === 'sign')?.args[3]).toEqual([
+    { item_id: 'Q1', owner: 'cleo', reason: 'Replacement', date: '2026-04-01', scope: 'Q1' },
+  ]);
+});
