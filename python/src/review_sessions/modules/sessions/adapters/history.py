@@ -10,12 +10,14 @@ say where in an object a member goes, so the generator is careful where that mat
 - a list is edited past its common prefix and suffix: elements that are still there unchanged
   are kept, those in a longest run already in order staying put and the rest moved; the others
   are paired in order and edited in place, and what is left over is removed or added, so a
-  patch is in proportion to what changed, whatever mix of reorder, edit, append and remove;
+  patch is in proportion to what changed, whatever mix of reorder, edit, append and remove.
+  The pairing is by position: ``[A, B]`` to ``[N, A', B]`` edits ``A`` into ``N`` and adds
+  ``A'`` whole, where a smaller patch would add ``N``. No command produces that shape today;
 - wherever the operations would encode larger than the replacement value, the value is replaced;
   they are built under that budget and abandoned as soon as they pass it;
-- a list edit whose inserts, removals and moves, each charged the list's length, would pass that
-  budget, and any change deeper than ``MAX_DEPTH``, are replaced too: generating and replaying a
-  patch is linear in the values it compares.
+- a list edit whose inserts, removals and moves would shift more elements than that budget,
+  counted as ``apply`` counts them, and any change deeper than ``MAX_DEPTH``, are replaced too:
+  generating and replaying a patch is linear in the values it compares.
 
 The operation set is a stored format: rows hold patches made of ``add``, ``remove``,
 ``replace`` and ``move`` only, and migration 9b2b58cd468b carries its own frozen copy of this
@@ -173,6 +175,22 @@ def increasing(ranks: list[int]) -> set[int]:
     return kept
 
 
+def nearby(values: list[int], token: int, around: int) -> int:
+    """Where ``token`` is in ``values``, searched outward from ``around``.
+
+    The search costs about the distance to it, which is at most the elements its move shifts.
+    """
+    reach = 1
+    while True:
+        low, high = max(0, around - reach), min(len(values), around + reach)
+        if token in values[low:high]:
+            return values.index(token, low, high)
+        if low == 0 and high == len(values):
+            msg = f"{token} is not in the list"
+            raise ValueError(msg)
+        reach *= 2
+
+
 def list_operations(
     old: list[JsonValue], new: list[JsonValue], path: str, edits: Edits, depth: int
 ) -> bool:
@@ -182,7 +200,9 @@ def list_operations(
     stay put and the rest move. The other elements are paired in order and edited in place, and
     what is left over is removed or added. So a write's patch is in proportion to what changed,
     whatever mix of reorder, edit, append and remove it holds. Each insert, removal or move is
-    charged the list's length, its work at most, so building the patch stays within the budget.
+    charged the elements its replay shifts, exactly as ``apply`` counts them: nothing at the end
+    of the list, so a batch there costs only its own operations. Finding each element costs at
+    most about what it is charged, so building the patch stays within the budget too.
     """
     shortest = min(len(old), len(new))
     start = 0
@@ -201,31 +221,36 @@ def list_operations(
     current = [index for index in range(len(before)) if index in kept]
     length = len(old)
     for old_index in reversed(gone[len(added) :]):
-        edits.charge(length)
+        edits.charge(length - (start + old_index) - 1)  # the elements after it shift
         edits.add({"op": "remove", "path": pointer(path, start + old_index)})
         length -= 1
     order = [found.get(new_index, -1 - new_index) for new_index in range(len(after))]
     still = increasing([token for token in order if token >= 0])
+    previous = -1  # where in ``current`` the element before this one in ``after`` is now
     for place, token in enumerate(order):  # each in, after the one before it in ``after``
         if token in still:
+            previous = current.index(token, previous + 1)
             continue
-        edits.charge(length)
-        source = current.index(token) if token >= 0 else -1
-        if source >= 0:
-            current.pop(source)
-        to = current.index(order[place - 1]) + 1 if place else 0
-        current.insert(to, token)
-        if source < 0:  # a new element
-            value = after[place]
-            edits.add({"op": "add", "path": pointer(path, start + to), "value": value})
+        if token < 0:  # a new element: those after it shift
+            to = previous + 1
+            edits.charge(length - (start + to))
+            edits.add({"op": "add", "path": pointer(path, start + to), "value": after[place]})
             length += 1
-            continue
-        move: Operation = {
-            "op": "move",
-            "from": pointer(path, start + source),
-            "path": pointer(path, start + to),
-        }
-        edits.add(move)
+        else:  # moved: those after it shift out, then those after its new place shift in
+            source = nearby(current, token, previous + 1)
+            current.pop(source)
+            previous -= source <= previous
+            to = previous + 1
+            edits.charge(2 * length - (start + source) - (start + to) - 2)
+            edits.add(
+                {
+                    "op": "move",
+                    "from": pointer(path, start + source),
+                    "path": pointer(path, start + to),
+                }
+            )
+        current.insert(to, token)
+        previous = to
     return True
 
 
@@ -345,10 +370,14 @@ def moved(doc: JsonValue, source: JsonValue, path: str) -> int:
 def step(old: JsonValue, new: JsonValue) -> tuple[Patch | None, int]:
     """The patch from ``old`` to ``new`` and the list elements its replay shifts.
 
-    The patch is ``None`` when it would not rebuild ``new``'s exact text.
+    The patch is ``None`` when it would not rebuild ``new``'s exact text, or does not replay at
+    all: the caller stores the version whole, so a write never fails for a patch.
     """
     patch = difference(old, new)
-    rebuilt, shifted = apply(json.loads(encoded(old)), patch)
+    try:
+        rebuilt, shifted = apply(json.loads(encoded(old)), patch)
+    except IndexError, KeyError, TypeError, ValueError:  # a generator fault: no patch
+        return None, 0
     return (patch if encoded(rebuilt) == encoded(new) else None), shifted
 
 
