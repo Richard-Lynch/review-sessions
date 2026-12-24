@@ -2,7 +2,7 @@
 // human reviewer once, with an owned exception for any blocker they accept; owners and agents do
 // not sign), and exports (the signed handover by its real MIME type, and the portable package).
 // Before the first publish there is no revision to check, sign or export.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { approvalKey, memberIds, permissions, reapproved } from '../domain/review.ts';
 
 import type { Readiness, SignException } from '../domain/schemas.ts';
@@ -105,6 +105,9 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
   const writes = may.edit;
   const signs = may.sign;
   const people = memberIds(session);
+  // Element ids for the notes below: built from this panel and a position, never from text the
+  // server sent, so an id never holds a space.
+  const ids = useId();
 
   useEffect(() => {
     if (!published) return;
@@ -357,16 +360,14 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
             what you approve: read each one and approve it yourself, or resolve the blocker.
           </p>
           <ul aria-label="Earlier exceptions" className="stack">
-            {earlier.map((e) => (
+            {earlier.map((e, i) => (
               <li key={approvalKey(session.revision, e)}>
                 <label>
                   <input
                     type="checkbox"
                     checked={member(e) && approved.includes(approvalKey(session.revision, e))}
                     aria-disabled={!member(e) || undefined}
-                    aria-describedby={
-                      member(e) ? undefined : `gone-${approvalKey(session.revision, e)}`
-                    }
+                    aria-describedby={member(e) ? undefined : `${ids}-gone-${String(i)}`}
                     onChange={(ev) => {
                       if (!member(e)) return; // the server refuses it: see the note below
                       const key = approvalKey(session.revision, e);
@@ -379,7 +380,7 @@ export function Handover({ ws, keep }: { ws: Workspace; keep?: (kept: Kept[]) =>
                 </label>
                 {!member(e) && (
                   <>
-                    <p className="muted" id={`gone-${approvalKey(session.revision, e)}`}>
+                    <p className="muted" id={`${ids}-gone-${String(i)}`}>
                       {e.owner} is no longer a member, so this exception can&apos;t be approved.
                       Write your own for {e.item_id} instead.
                     </p>

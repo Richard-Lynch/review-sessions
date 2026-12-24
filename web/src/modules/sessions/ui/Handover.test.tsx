@@ -603,3 +603,12 @@ test('an item with an exception whose owner left is covered once its member-owne
     { item_id: 'Q1', owner: 'cleo', reason: 'Replacement', date: '2026-03-01', scope: 'Q1' },
   ]);
 });
+
+test('the reason an exception cannot be approved is its checkbox’s description, whatever its text', async () => {
+  earlierExceptions([exception('ada', 'dev', 'A reason of several words')]);
+  const earlier = await screen.findByRole('list', { name: 'Earlier exceptions' });
+  const approve = within(earlier).getByRole('checkbox', { name: /I approve this exception/ });
+  expect(approve).toHaveAccessibleDescription(
+    "ada is no longer a member, so this exception can't be approved. Write your own for Q1 instead.",
+  );
+});
