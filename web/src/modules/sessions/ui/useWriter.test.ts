@@ -363,3 +363,24 @@ test('a busy note goes with the next write that is sent', async () => {
   await act(() => result.current.write('import', { id: '', version: 0 }, 'pack', land));
   expect(saysBusy(result.current)).toBe(false);
 });
+
+test('a busy note made during a held read survives a clear made after it, then the read', async () => {
+  const { result } = writer();
+  const a = heldRead();
+  let first: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    first = result.current.read(a.work);
+  });
+  await act(async () => {
+    await result.current.write('import', { id: '', version: 0 }, 'pack', land);
+  });
+  act(() => {
+    result.current.clear(); // the index moves on while the read still holds the writer
+  });
+  expect(saysBusy(result.current)).toBe(true);
+  await act(async () => {
+    a.release();
+    await first;
+  });
+  expect(saysBusy(result.current)).toBe(true);
+});
