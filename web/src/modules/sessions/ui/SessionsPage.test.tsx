@@ -542,3 +542,90 @@ test('a corrected paste after a lost import answer is a new attempt, even where 
   });
   expect(keys[1]).not.toBe(keys[0]);
 });
+
+async function listSettled() {
+  await screen.findByRole('list', { name: 'Sessions' });
+  await waitFor(() => {
+    expect(screen.queryByText('Working…')).toBeNull();
+  });
+}
+
+test.each([['the button'], ['Enter in the title']])(
+  'a second Create draft press by %s while the first is in flight leaves the fields locked',
+  async (how) => {
+    const { api } = await connect();
+    const release = hold(api, 'create');
+    await listSettled();
+    const form = screen.getByRole('form', { name: 'New session' });
+    const title = within(form).getByLabelText('Title');
+    await userEvent.type(title, 'Café guide');
+    await userEvent.click(within(form).getByRole('button', { name: 'Create draft' }));
+    if (how === 'the button') {
+      await userEvent.click(within(form).getByRole('button', { name: 'Create draft' }));
+    } else {
+      title.focus();
+      await userEvent.keyboard('{Enter}');
+    }
+    await userEvent.type(title, ' and shop');
+    expect(title).toHaveValue('Café guide');
+    expect(screen.getByText(/^Creating the draft:/)).toBeInTheDocument();
+    release();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Café guide' }),
+    ).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.method === 'create')).toHaveLength(1);
+  },
+);
+
+test('a second Import package press while the first is in flight leaves the box locked', async () => {
+  const { api } = await connect();
+  const release = hold(api, 'importPackage');
+  await listSettled();
+  const form = screen.getByRole('form', { name: 'Import a package' });
+  const box = within(form).getByLabelText('Portable package (JSON)');
+  const text = JSON.stringify({
+    schema_version: 3,
+    id: 'imported',
+    state: 'draft',
+    content: { title: 'Imported guide', cards: [], references: [], items: [] },
+  });
+  box.focus();
+  await userEvent.paste(text);
+  await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+  await userEvent.click(within(form).getByRole('button', { name: 'Import package' }));
+  await userEvent.type(box, ' more');
+  expect(box).toHaveValue(text);
+  expect(screen.getByText(/^Importing the package:/)).toBeInTheDocument();
+  release();
+  expect(
+    await screen.findByRole('heading', { level: 2, name: 'Imported guide' }),
+  ).toBeInTheDocument();
+  expect(api.calls.filter((c) => c.method === 'importPackage')).toHaveLength(1);
+});
+
+test('a Create draft press refused as busy never says the draft is being created', async () => {
+  const api = fakeSessionsApi();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const list = api.list.bind(api);
+  api.list = async (...args) => {
+    await gate;
+    return list(...args);
+  };
+  await connect(api);
+  const form = await screen.findByRole('form', { name: 'New session' });
+  const seen: string[] = [];
+  const watch = new MutationObserver(() => {
+    seen.push(form.textContent);
+  });
+  watch.observe(form, { subtree: true, childList: true, characterData: true });
+  await userEvent.type(within(form).getByLabelText('Title'), 'Café guide');
+  await userEvent.click(within(form).getByRole('button', { name: 'Create draft' }));
+  release();
+  await screen.findByRole('list', { name: 'Sessions' });
+  watch.disconnect();
+  expect(seen.some((t) => t.includes('Creating the draft'))).toBe(false);
+  expect(api.calls.some((c) => c.method === 'create')).toBe(false);
+});

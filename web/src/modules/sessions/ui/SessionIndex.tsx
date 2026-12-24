@@ -157,7 +157,9 @@ export function SessionIndex({
           onSubmit={(e) => {
             e.preventDefault();
             let made: Session | undefined;
-            setCreating(true);
+            // Set only once this press holds the writer (`work` runs then), and released only by
+            // it: a second press, refused as busy, neither unlocks the fields nor claims a send.
+            let mine = false;
             const content: ContentInput = {
               title,
               cards: question.trim() ? [{ id: 'Q1', title: question, kind: 'question' }] : [],
@@ -168,13 +170,15 @@ export function SessionIndex({
                 { id: '', version: 0 }, // no session yet: only the retry key is sent
                 content,
                 async (w) => {
+                  mine = true;
+                  setCreating(true);
                   // The service fills each card's defaults; the client sends only what was typed.
                   made = await api.create(content, w.retry_key);
                 },
                 'Draft created',
               )
               .finally(() => {
-                setCreating(false);
+                if (mine) setCreating(false);
               })
               .then((ok) => {
                 if (!ok || !made) return;
@@ -228,7 +232,8 @@ export function SessionIndex({
             }
             setInvalid('');
             let made: Session | undefined;
-            setImporting(true);
+            let mine = false; // as for create: only the press that was sent locks and unlocks
+
             void writer
               .write(
                 'import',
@@ -237,12 +242,14 @@ export function SessionIndex({
                 // alike (an integer above 2^53, 1.0 and 1) are different packages to the server.
                 sent,
                 async (w) => {
+                  mine = true;
+                  setImporting(true);
                   made = await api.importPackage(sent, w.retry_key);
                 },
                 'Package imported',
               )
               .finally(() => {
-                setImporting(false);
+                if (mine) setImporting(false);
               })
               .then((ok) => {
                 if (!ok || !made) return;
