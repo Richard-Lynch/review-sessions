@@ -648,6 +648,21 @@ def test_one_duplicate_among_short_elements_makes_two_distant_edits_store_the_li
         assert patch_bytes(patch) <= 120
 
 
+def test_one_duplicate_in_a_short_list_of_short_elements_still_pairs() -> None:
+    """The line is the charge against the replacement's bytes, not the elements' size (K2b).
+
+    40 three-character strings with one written twice, the first and last changed: 40 pairs
+    cost 320, under the 325 bytes replacing the list costs, so two replaces.
+    """
+    old: list[JsonValue] = [f"{n:03d}" for n in range(40)]
+    old[20] = "019"
+    new = ["aaa", *old[1:-1], "zzz"]
+    assert history.PAIR_COST * offered(old, new) == 320
+    assert budget(new) == 325
+    patch = roundtrip({"xs": old}, {"xs": new})
+    assert [(op["op"], op["path"]) for op in patch] == [("replace", "/xs/0"), ("replace", "/xs/39")]
+
+
 def long_repeats(rng: random.Random, length: int, *, few: bool = False) -> list[JsonValue]:
     """``length`` elements from a pool of short values; ``few``: at most 18, so 30 repeat."""
     counts = [2, 4, 16] if few else [2, 4, 16, 125]

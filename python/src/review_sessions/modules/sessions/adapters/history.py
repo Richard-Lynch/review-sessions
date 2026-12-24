@@ -48,11 +48,13 @@ Known limits (each with a test in ``test_history_patch.py``):
   time: pairing is a binary search per candidate pair, so a list of long ids each written
   twice, which passes it easily, costs about ``2 * log2(n)`` steps per element.
 - One repeated value is enough: the charge counts every pair offered, one-to-one matches
-  included, so a single duplicate in an otherwise distinct list makes its middle cost
-  ``PAIR_COST`` per element. For elements under 8 encoded bytes with their separator (short
-  numbers and strings) that passes the list's bytes, and two distant edits store the list
-  whole: 1,000 numbers with one duplicate, the first and last changed, store about 4.9 KB where
-  distinct ones store two replaces of about 100 bytes.
+  included, so a single duplicate in an otherwise distinct list makes its middle cost about
+  ``PAIR_COST`` per element. The list is stored whole when ``PAIR_COST`` times the pairs
+  offered passes the bytes of replacing it, path and operation included: short elements in a
+  long list cross that line, and the same elements in a short list, where the operation's own
+  bytes count for more, do not. 1,000 numbers with one duplicate, the first and last changed,
+  store about 4.9 KB where distinct ones store two replaces of about 100 bytes; 40
+  three-character strings with one duplicate still store two replaces (320 against 325).
 - A changed list without repeats costs time and memory in proportion to its length: one step
   over 100,000 distinct numbers with the first and last changed takes about 0.6 seconds and
   50 MB of allocations, against 0.3 seconds and 11 MB for 100,000 repeated ones.
