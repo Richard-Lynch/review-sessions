@@ -52,7 +52,12 @@ class StaleVersionError(ConflictError):
 
 
 class RetryKeyReusedError(ConflictError):
-    """The retry key already committed different input: send this under a new key."""
+    """The retry key already committed different input: re-read before any new write.
+
+    The first write may be this one resent in another serialisation, so a new key is only for
+    a change meant as a different write
+    (https://github.com/Richard-Lynch/review-sessions/issues/37).
+    """
 
 
 class IdCollisionError(ConflictError):
