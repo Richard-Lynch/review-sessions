@@ -365,5 +365,8 @@ test('the backlog journey J1-J11: import, edit, reparent, toggle, review, sign a
   // Whole items: every field, metadata and source alike, survives the round trip.
   expect(current(fresh).content.items).toEqual(kept);
   expect(JSON.stringify(current(fresh))).not.toContain(NOTE);
-  // A long journey of many steps: it takes about 2 s alone, more beside the full suite.
-}, 30_000);
+  // A long journey: hundreds of Tab presses, each its own call so that every stop is checked, and
+  // each call still waits one real timer tick. Measured 2026-12-24 beside the full suite: 4.0-4.4 s
+  // with the host at load 25-35, 12-20 s expected at load 170. The limit is ten times the first;
+  // a hang costs one minute.
+}, 60_000);
