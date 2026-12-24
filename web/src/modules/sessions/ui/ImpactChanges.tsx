@@ -78,8 +78,6 @@ export function ImpactChanges({
   const { session } = ws;
   const baseline = impact.baseline ?? 0;
   const omitted = impact.changes_omitted;
-  // The revision Backlog's own Compare uses (Backlog.tsx `base`).
-  const compare = session.state === 'draft' ? session.revision : session.revision - 1;
   if (!impact.changes.length && omitted === 0) return null;
   return (
     <div className="notice" role="group" aria-label={`What changed in ${name}`}>
@@ -90,10 +88,7 @@ export function ImpactChanges({
             {String(omitted)} further {omitted === 1 ? 'change is' : 'changes are'} not shown here.
           </strong>{' '}
           The list stops at {String(impact.changes.length)}. Every record of this revision, in full,
-          is in Download handover on the Handover tab
-          {compare >= 1 &&
-            `; Compare with revision ${String(compare)} on the Backlog tab lists each backlog item that changed since revision ${String(compare)}`}
-          .
+          is in Download handover on the Handover tab.
         </p>
       )}
       {impact.changes.map((c, i) => (

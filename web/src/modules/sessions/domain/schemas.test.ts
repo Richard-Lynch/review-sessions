@@ -65,6 +65,14 @@ test('an unknown choice or impact status is refused, not passed through', () => 
   ).toBe(false);
 });
 
+test('an impact from a server that does not count left-out changes parses as none left out', () => {
+  const older: Record<string, unknown> = { ...museumRound2().feedback.impacts[0] };
+  delete older['changes_omitted'];
+  expect(older).not.toHaveProperty('changes_omitted');
+  const parsed = impacts.parse({ revision: 2, items: [older], counts: {}, document_changes: [] });
+  expect(parsed.items[0]?.changes_omitted).toBe(0);
+});
+
 test('a signature may name its actor by id only', () => {
   expect(signature.parse({ revision: 2, actor: 'editor', at: 'now', digest: 'd' }).actor).toEqual({
     id: 'editor',
