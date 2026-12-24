@@ -92,7 +92,9 @@ class Snapshot(Base):
     base: Mapped[int]
     chain_bytes: Mapped[int]
     chain_shift: Mapped[int]
-    lists_digest: Mapped[str]  # of the history and revisions this version holds: see listed
+    # Of the history and revisions this version holds (lists_digests); NULL where the
+    # migration kept the version's original text, so a write compares rebuilt rows.
+    lists_digest: Mapped[str | None]
     title: Mapped[str]
     state: Mapped[str]
     events: Mapped[int]
@@ -399,20 +401,43 @@ class Tip:
     chain_shift: int = 0
     events: int = 0
     revisions: int = 0
-    digest: str = ""
-
-    def __post_init__(self) -> None:
-        if not self.digest:
-            object.__setattr__(self, "digest", listed([], []))
+    digest: str | None = None  # None: compare with the rows (see Snapshot.lists_digest)
+    previous: Split | None = None  # the version before, rebuilt, when there is no digest
 
 
-def listed(history: Sequence[JsonValue], revisions: Sequence[JsonValue]) -> str:
-    """A digest of a version's history and revisions, key order aside.
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
-    Migration 9b2b58cd468b computes the same for the rows it converts: keep the two alike.
+
+def list_digests(items: Sequence[JsonValue], kept: int) -> tuple[str, str]:
+    """The digests of the text of ``items[:kept]`` and of ``items``, exactly as encoded.
+
+    The list is encoded once, and only its new tail besides: ``json.dumps`` joins elements with
+    ``", "``, so the earlier list's text is the whole text cut before the tail, closed.
     """
-    canonical = json.dumps([list(history), list(revisions)], sort_keys=True)
-    return hashlib.sha256(canonical.encode()).hexdigest()
+    whole = encoded(list(items))
+    if kept == len(items):
+        prefix = whole
+    elif kept == 0:
+        prefix = "[]"
+    else:
+        tail = encoded(list(items[kept:]))
+        prefix = whole[: len(whole) - len(tail) - 1] + "]"
+    return sha256(prefix), sha256(whole)
+
+
+def lists_digests(
+    history: Sequence[JsonValue], revisions: Sequence[JsonValue], kept: tuple[int, int]
+) -> tuple[str, str]:
+    """Digests of a version's history and revisions as encoded: as ``kept`` held, then all.
+
+    Any byte that would read back differently changes them.
+    """
+    events, held = list_digests(history, kept[0]), list_digests(revisions, kept[1])
+    return sha256(events[0] + held[0]), sha256(events[1] + held[1])
+
+
+# Migration 9b2b58cd468b computes the same digests for the rows it converts: keep them alike.
 
 
 async def tip(db: AsyncSession, sid: str, version: int) -> Tip:
@@ -421,13 +446,24 @@ async def tip(db: AsyncSession, sid: str, version: int) -> Tip:
     if doc is None:
         return Tip()
     row = chain.rows[version]
+    previous = None
+    if row.lists_digest is None:
+        rebuilt = await session_at(db, sid, version)
+        previous = Split.of(rebuilt) if rebuilt is not None else None
     return Tip(
-        doc, row.base, row.chain_bytes, row.chain_shift, row.events, row.revisions, row.lists_digest
+        doc,
+        row.base,
+        row.chain_bytes,
+        row.chain_shift,
+        row.events,
+        row.revisions,
+        row.lists_digest,
+        previous,
     )
 
 
 def stored(
-    split: Split, version: int, before: Tip, retry: str, digest: str
+    split: Split, version: int, before: Tip, retry: str, digest: str, held: str
 ) -> tuple[Snapshot, Tip]:
     """The row for one version, and what the version after it continues from."""
     size = len(encoded(split.doc))
@@ -457,23 +493,37 @@ def stored(
         base=base,
         chain_bytes=chain_bytes,
         chain_shift=chain_shift,
-        lists_digest=listed(split.history, split.revisions),
+        lists_digest=held,
         title=title,
         state=state,
         events=len(split.history),
         revisions=len(split.revisions),
     )
     counts = len(split.history), len(split.revisions)
-    after = Tip(split.doc, base, chain_bytes, chain_shift, *counts, row.lists_digest)
+    after = Tip(split.doc, base, chain_bytes, chain_shift, *counts, held)
     return row, after
 
 
-def appended(split: Split, version: int, before: Tip) -> tuple[list[EventRow], list[RevisionRow]]:
-    """The history and revisions ``split`` adds to what ``before`` held: never a changed one."""
+def appended(
+    split: Split, version: int, before: Tip
+) -> tuple[list[EventRow], list[RevisionRow], str]:
+    """The history and revisions ``split`` adds to what ``before`` held, never a changed one.
+
+    Also returns the digest of all ``split`` holds.
+    """
     if len(split.history) < before.events or len(split.revisions) < before.revisions:
         msg = "A version extends its session's history and revisions, never shortens them"
         raise ValueError(msg)
-    if listed(split.history[: before.events], split.revisions[: before.revisions]) != before.digest:
+    kept = before.events, before.revisions
+    prefix, held = lists_digests(split.history, split.revisions, kept)
+    if before.previous is not None:
+        old = before.previous
+        unchanged = encoded(split.history[: kept[0]]) == encoded(old.history) and encoded(
+            split.revisions[: kept[1]]
+        ) == encoded(old.revisions)
+    else:
+        unchanged = prefix == (before.digest or lists_digests([], [], (0, 0))[0])
+    if not unchanged:
         msg = "A version extends its session's history and revisions, never changes them"
         raise ValueError(msg)
     sid = str(split.doc["id"])
@@ -488,7 +538,7 @@ def appended(split: Split, version: int, before: Tip) -> tuple[list[EventRow], l
         if encoded(data.get("content")) == shared:
             data["content"] = None
         revisions.append(RevisionRow(sid=sid, number=number, version=version, data=data))
-    return events, revisions
+    return events, revisions, held
 
 
 class SqlSessions:
@@ -674,8 +724,8 @@ class SqlSessions:
                 before = Tip() if create else await tip(db, snapshot.id, first - 1)
                 for version, key in [*writes, (snapshot, retry)]:
                     split = Split.of(version)
-                    events, revisions = appended(split, version.version, before)
-                    row, before = stored(split, version.version, before, key, digest)
+                    events, revisions, held = appended(split, version.version, before)
+                    row, before = stored(split, version.version, before, key, digest, held)
                     db.add(row)
                     await db.flush()
                     db.add_all([*events, *revisions])

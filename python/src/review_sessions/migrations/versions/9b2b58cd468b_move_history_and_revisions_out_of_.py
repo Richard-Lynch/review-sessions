@@ -320,13 +320,14 @@ COLUMNS = [
     ("base", sa.Integer()),
     ("chain_bytes", sa.Integer()),
     ("chain_shift", sa.Integer()),
-    ("lists_digest", sa.String()),
     ("title", sa.String()),
     ("state", sa.String()),
     ("events", sa.Integer()),
     ("revisions", sa.Integer()),
 ]
 SPLIT = ("history", "revisions")
+# NULL for a version whose original text is kept: the application then compares rebuilt rows.
+DIGEST = ("lists_digest", sa.String())
 # Offline SQL cannot rebuild and compare each version: it refuses a database that holds any.
 ONLINE_ONLY = """DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM sessions_snapshots) THEN
@@ -339,7 +340,7 @@ snapshots = sa.table(
     sa.column("sid", sa.String()),
     sa.column("version", sa.Integer()),
     sa.column("data", JSON),
-    *(sa.column(name, kind) for name, kind in COLUMNS),
+    *(sa.column(name, kind) for name, kind in [*COLUMNS, DIGEST]),
 )
 index = sa.table(
     "sessions_index", sa.column("sid", sa.String()), sa.column("created_at", sa.DateTime())
@@ -399,10 +400,16 @@ def assemble(
     return record
 
 
-def lists_digest(history: list[JsonValue], held: list[JsonValue]) -> str:
-    """A digest of a version's history and revisions, key order aside: as the application's."""
-    canonical = json.dumps([history, held], sort_keys=True)
-    return hashlib.sha256(canonical.encode()).hexdigest()
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def lists_digest(history_text: str, revisions_text: str) -> str:
+    """The digest of a version's history and revisions from their exact text.
+
+    The same as the application's ``lists_digests`` gives for all of a version's lists.
+    """
+    return sha256(sha256(history_text) + sha256(revisions_text))
 
 
 def text_of(connection: sa.Connection, sid: str, version: int) -> str:
@@ -460,6 +467,11 @@ class Session:
         # Not the text json.dumps writes (a row stored as jsonb): kept for downgrade.
         row = {"sid": self.sid, "version": version, "text": text}
         self.connection.execute(sa.insert(texts).values(row))
+        self.connection.execute(
+            sa.update(snapshots)
+            .where(snapshots.c.sid == self.sid, snapshots.c.version == version)
+            .values(lists_digest=None)
+        )
         self.history, self.revisions = history, held
 
     def write_history(
@@ -507,7 +519,7 @@ class Session:
             "base": self.base,
             "chain_bytes": self.chain_bytes,
             "chain_shift": self.chain_shift,
-            "lists_digest": lists_digest(history, held),
+            "lists_digest": lists_digest(self.texts["history"], self.texts["revisions"]),
             "title": doc.get("title"),
             "state": doc.get("state"),
             "events": len(history),
@@ -628,7 +640,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("sid", "number", name=op.f("pk_sessions_revisions")),
     )
-    for name, kind in COLUMNS:
+    for name, kind in [*COLUMNS, DIGEST]:
         op.add_column("sessions_snapshots", sa.Column(name, kind, nullable=True))
     if context.is_offline_mode():
         op.execute(ONLINE_ONLY)
@@ -646,7 +658,7 @@ def downgrade() -> None:
         op.execute(ONLINE_ONLY)
     else:
         restore(op.get_bind())
-    for name, _ in reversed(COLUMNS):
+    for name, _ in reversed([*COLUMNS, DIGEST]):
         op.drop_column("sessions_snapshots", name)
     op.drop_table("sessions_revisions")
     op.drop_table("sessions_events")

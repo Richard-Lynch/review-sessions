@@ -3,6 +3,8 @@
 import itertools
 from collections.abc import AsyncGenerator, Sequence
 
+from pydantic import BaseModel
+
 from review_sessions.modules.sessions.domain.feedback import Response
 from review_sessions.modules.sessions.domain.models import (
     MAX_RECOVERIES,
@@ -14,6 +16,11 @@ from review_sessions.modules.sessions.domain.models import (
     Summary,
 )
 from review_sessions.modules.sessions.ports.outbound import NoteAppend, Stage
+
+
+def written(entries: Sequence[BaseModel]) -> list[str]:
+    """Each entry as stored: its exact text, so a change of key order alone is a change."""
+    return [entry.model_dump_json() for entry in entries]
 
 
 class MemorySessions:
@@ -89,8 +96,8 @@ class MemorySessions:
         chain = [*stored[-1:], *earlier, snapshot]
         for before, after in itertools.pairwise(chain):
             kept = len(before.history), len(before.revisions)
-            if after.history[: kept[0]] != before.history or (
-                after.revisions[: kept[1]] != before.revisions
+            if written(after.history[: kept[0]]) != written(before.history) or (
+                written(after.revisions[: kept[1]]) != written(before.revisions)
             ):
                 msg = "A version extends its session's history and revisions, never changes them"
                 raise ValueError(msg)

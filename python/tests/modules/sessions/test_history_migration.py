@@ -119,6 +119,37 @@ async def test_upgrade_reads_back_every_version_and_downgrade_restores_the_text(
     assert after == expected
 
 
+async def test_after_the_upgrade_a_write_continues_each_session_and_never_rewrites_it(
+    seeded: tuple[str, dict[str, list[str]], list[tuple[object, ...]]],
+) -> None:
+    """The digests the upgrade wrote are the application's own, and a kept text has none.
+
+    ``current`` was stored by ``json.dumps`` and carries digests; ``old`` was stored as jsonb
+    prints, so its texts are kept and the first write after it compares the rebuilt rows.
+    """
+    url, stored, _ = seeded
+    command.upgrade(alembic_config(url), "heads")
+    engine = make_engine(url)
+    repo = SqlSessions(make_session_factory(engine))
+    try:
+        for sid in stored:
+            latest = await repo.read(sid)
+            assert latest
+            rewritten = following(latest, "discuss")
+            rewritten.history[0].action = "rewritten"
+            with pytest.raises(ValueError, match="never changes them"):
+                await repo.append(rewritten, "rewrite", "rewrite")
+            continued = following(latest, "discuss")
+            await repo.append(continued, "next", "next")
+            again = following(continued, "publish")
+            await repo.append(again, "again", "again")
+            read = await repo.read(sid)
+            assert read
+            assert read.model_dump_json() == again.model_dump_json()
+    finally:
+        await engine.dispose()
+
+
 VERSION = text("SELECT version_num FROM alembic_version")
 
 
