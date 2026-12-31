@@ -1,5 +1,5 @@
 # managed by template-core: the fleet's self-hosted runner guardrails over this repo's own workflows
-# (D148). Every org repo may use the shared runner groups, so two ansible-devkit checks run here:
+# (D148). Every org repo may use the shared runner groups, so two Devkit checks run here:
 # FORKGUARD-01/02 (`devkit check workflow-fork-guard`: a fork PR's code never reaches a self-hosted
 # runner) and LABTRIGGER-01 (`devkit check lab-triggers`: a job that can reach the privileged `lab`
 # runner only in a workflow triggered by nothing but a push to main). Detection, not prevention: the
@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
     env:
-      DEVKIT: git+https://github.com/Richard-Lynch/ansible-devkit@419c69aba5c932d3ff96ea1f979964bcb120cfae # v0.8.0
+      DEVKIT: git+https://github.com/code-is-magic/devkit-core@8836e6c4a3ba071d935b642c8c90cd3c6cb2f435#subdirectory=ansible-tools # v0.12.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +42,7 @@ jobs:
           mkdir -p "$DEVKIT_ROOT"
           cat > "$DEVKIT_ROOT/devkit.toml" <<'EOF'
           [workflow_fork_guard]
-          trusted_reusable_repos = ["Richard-Lynch/workflows-python", "Richard-Lynch/workflows-web"]
+          trusted_reusable_repos = ["code-is-magic/workflows-python", "code-is-magic/workflows-web"]
           [lab_triggers]
           privileged_labels = ["lab"]
           unprivileged_labels = ["isolated"]

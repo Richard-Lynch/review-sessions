@@ -1,5 +1,5 @@
 # managed by template-core: the web stack's gate (its required checks: .github/rulesets/ci-web.json).
-# The logic lives in Richard-Lynch/workflows-web, called by commit (D223).
+# The logic lives in code-is-magic/workflows-web, called by commit (D223).
 name: web
 on:
   pull_request:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   web:
-    uses: Richard-Lynch/workflows-web/.github/workflows/web.yml@67fda5b70b21e0fd5a9bbd465124f3c7879f253f # v1.0.0
+    uses: code-is-magic/workflows-web/.github/workflows/web.yml@2ad2df454d96350775fbfeef00ddc81494ed8e2b # v1.0.1
     # The ceiling the called workflow declares (its image-cache job writes packages); with
     # `image: false` that job never runs here, and every job that does keeps read-only tokens.
     permissions:
