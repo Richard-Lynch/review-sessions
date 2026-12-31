@@ -20,20 +20,18 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
 - **`make <target>` is the only entrypoint**, on the host and inside the devcontainer alike: on the
   host it runs the target in this checkout's devcontainer (starting or rebuilding it if needed).
   Never install tools on the host. `make check` is the gate: run it before declaring work done.
-- **Git:** edit, commit and push from the host; the hooks run in the devcontainer. Work on a branch
-  and open a PR (`gh pr create`); `main` takes squash-merged PRs. CI, rulesets, Renovate and the
-  rest of the template's operational configuration are withheld until the owner approves each item
-  separately, each on its own issue (https://github.com/Richard-Lynch/review-sessions/issues/13
-  proposes only one read-only validation workflow), so the gate is the local `make check` on a
-  clean checkout. Until then, do not run `make bootstrap` (without
-  `ARGS=--local`), `repo-apply`, `update`, `regenerate`, `add-stack`, `remove-stack`,
-  `example-off` or `web-example-off`, and do not use the template skills that grant them:
-  `docs/operational-config.md` lists what is withheld, those skills and why. The make targets the
-  withheld skills drive for modules and web modules are described inline below.
+- **Git:** edit, commit and push from the host; the hooks run in the devcontainer (a commit runs the
+  quick checks; a push runs no hook). Work on a branch and open a PR (`gh pr create`); `main` takes
+  squash-merged PRs. CI (`.github/workflows/`), Renovate and the rest of the template's operational
+  configuration are in the tree (`docs/operational-config.md` says what each does and what still
+  needs the owner). The gate is `make check` locally and CI's checks on the PR. Never run `make
+  bootstrap` (without `ARGS=--local`), `make repo-apply` or `make regenerate`, and never change a
+  GitHub setting: the owner does those.
 - **Lifecycles** (change the schema, sync module dependencies, clean up...) each have a make target
   (`make` lists them), and most have a `.claude/skills/template-*` skill that drives it: use them
-  rather than the tools underneath, except those `docs/operational-config.md` says not to. Adding
-  or removing a module has no kept skill: its make targets are described inline below.
+  rather than the tools underneath (`docs/template/lifecycles.md` lists them; the owner runs the
+  ones `docs/operational-config.md` names). Adding or removing a module has a skill too
+  (`template-module`); its make targets are described inline below.
 - **Is it the template's problem?** If a failure involves a file headed `managed by template-core`
   or `Seeded by template-core`, `dk`, the make bridge, a hook, the devcontainer, CI or a Renovate
   preset, or began with a template update, `make template-why FILE=<path>` says whose it is. Don't
@@ -44,8 +42,8 @@ frontmatter (a flat subset: `key: value` or `key: [a, b]`, one per line):
 - **Ownership.** Files headed `managed by template-core` are the template's: never edit them here;
   change the template upstream. Files headed `Seeded by template-core` (this one, README.md,
   REPO.md, the config overlays such as `python/ruff.toml`) were written once and are yours. A
-  template release and a changed answer both arrive through `make update`, which is not run here
-  until the owner approves it on its own issue (`docs/operational-config.md`, T3).
+  template release and a changed answer both arrive through `make update VERSION=<version>`
+  (the `template-update` skill; Renovate opens the same update as a pull request).
 - **Modules:** each group of related capabilities is a module under
   `python/src/review_sessions/modules/<name>/` (`domain/`, `ports/`, `application/`, `adapters/`,
   `MODULE.md`; domain < ports < application < adapters).

@@ -1,3 +1,4 @@
+# Seeded by template-core: yours.
 """Driven ports every module may depend on: what the domain asks the outside world for."""
 
 from datetime import datetime

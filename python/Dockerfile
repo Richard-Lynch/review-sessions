@@ -32,12 +32,38 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH
-RUN groupadd --system --gid 10001 app \
+# The slim base has no CA certificates, and without them every outbound HTTPS call fails: Python and
+# httpx2 verify against the system's store. As in the devcontainer's image, the package has no pin
+# of its own (.hadolint.yaml): the base image's digest fixes the release it comes from.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 COPY --from=python /opt/uv-python /opt/uv-python
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app
 USER 10001:10001
+# No image, so no `make smoke` and nothing published, unless the app's user has CA certificates where
+# its Python looks by default. Each is loaded by name: get_ca_certs() alone is empty even with a full
+# store, since OpenSSL reads that directory only during a handshake. The empty line after the script
+# is for hadolint 2.15, which can't read an instruction straight after a here-document.
+RUN --network=none python - <<'EOF'
+import os
+import pathlib
+import ssl
+
+default = ssl.get_default_verify_paths()
+store = pathlib.Path(os.environ.get(default.openssl_capath_env) or default.openssl_capath)
+context = ssl.create_default_context()
+for certificate in store.glob("*.[0-9]"):
+    context.load_verify_locations(certificate)
+found = len(context.get_ca_certs())
+print("CA certificates this image trusts:", found)
+if not found:
+    raise SystemExit(f"no CA certificates in {store}: every HTTPS call would fail")
+EOF
+
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
     CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]

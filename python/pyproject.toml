@@ -1,6 +1,6 @@
-# managed by template-core, 3-way merged on `make update`: [project] (its dependencies and scripts)
-# and [tool.deptry] are this project's to edit; the dev/docs groups, [build-system] and [tool.uv]
-# are the template's. Tool settings live in their own files: ruff.base.toml + ruff.toml,
+# managed by template-core, 3-way merged on `make update`: [project] (its dependencies and scripts),
+# [tool.deptry] and [tool.devkit] (`api`: the modules `make api-check` checks) are this project's
+# to edit; the dev/docs groups, [build-system] and [tool.uv] are the template's. Tool settings live in their own files: ruff.base.toml + ruff.toml,
 # pyrefly.base.toml + pyrefly.toml, pytest.toml (+ tests/conftest.py), .coveragerc.toml.
 [project]
 name = "review-sessions"
@@ -32,10 +32,12 @@ dev = [
   "hypothesis>=6.170",
   "import-linter>=2.17",
   "inline-snapshot>=0.37",
+  "opentelemetry-api>=1.46", # tests/test_telemetry.py imports opentelemetry.logs
   "pyrefly>=1.5",
   "pytest>=9.2",
   "pytest-cov>=7.1",
   "pytest-randomly>=5.1",
+  "pytest-repeat>=0.9.4",
   "pytest-xdist>=3.8",
   "ruff>=0.17",
   "time-machine>=3.6",

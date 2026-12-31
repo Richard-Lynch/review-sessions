@@ -24,10 +24,10 @@ addopts = [
   "not live",
 ]
 filterwarnings = ["error"]
-# The standard markers (#23); add your own in tests/conftest.py. `make test ARGS="-m 'not slow'"`
-# skips the slow ones; `integration` tests need this checkout's services (the db stack's Postgres);
-# `live` tests call real external services and skip, naming the variable, without credentials
-# (tests/live.py `require_env`).
+# The standard markers (#23); add your own in tests/conftest.py. `make python-test
+# ARGS="-m 'not slow and not live'"` skips the slow ones (your `-m` replaces the one above);
+# `integration` tests need this checkout's services (the db stack's Postgres); `live` tests call real
+# external services and skip, naming the variable, without credentials (tests/live.py `require_env`).
 markers = [
   "integration: needs a service of this checkout's compose project (Postgres, say)",
   "live: calls a real external service; deselected unless asked for (make test-live)",

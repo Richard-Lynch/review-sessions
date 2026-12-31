@@ -14,9 +14,9 @@ allowed-tools:
 
 Each checkout and git worktree is its own compose project, so cleaning one never touches another.
 
-- `make down`: stop this checkout's containers; the volumes (the venv, any database) are kept.
-- `make clean`: remove its containers, volumes and images (shared caches such as `uv-cache`
-  stay). Any data in its database volume is gone. Run it before deleting a worktree.
+- `make down`: stop this checkout's containers; the environments and any database volume are kept.
+- `make clean`: remove its containers, environments, volumes and images (the shared `uv-shared` cache
+  stays). Any data in its database volume is gone. Run it before deleting a worktree.
 - `make up` starts it again from scratch (`make setup` runs in postCreate).
 
 These are host targets: run them from the host, not inside the devcontainer.

@@ -1,3 +1,4 @@
+# managed by template-core
 id: suppression-needs-reason
 valid:
   - "import os  # ruff: ignore[unused-import] re-exported for public API"

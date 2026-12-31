@@ -11,9 +11,14 @@ services:
       POSTGRES_DB: app
     healthcheck:
       test: ["CMD", "pg_isready", "--username", "app", "--dbname", "app"]
-      interval: 1s
+      # Quick probes only while it starts (`start_interval` applies only within `start_period`, which
+      # must be non-zero), then one a minute: each probe is an exec, and an idle database was costing
+      # 7.5% of a core at 1 s. Startup stays as fast; `dev` still waits for healthy (D106).
+      start_period: 60s
+      start_interval: 1s
+      interval: 60s
       timeout: 3s
-      retries: 30
+      retries: 3
     volumes:
       - pgdata:/var/lib/postgresql
 volumes:

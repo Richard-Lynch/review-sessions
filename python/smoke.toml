@@ -1,0 +1,5 @@
+# Made up for `make smoke`: anyone who can read this repo reads these. Never a real credential.
+# Only `make smoke` reads this file (docs/template/python.md, "Settings for make smoke"): the app
+# still refuses to start without its real tokens everywhere else.
+[made-up-settings]
+REVIEW_SESSIONS_ACTOR_TOKENS = '[{"token": "made-up-smoke-token-0001", "id": "smoke", "kind": "human"}]'

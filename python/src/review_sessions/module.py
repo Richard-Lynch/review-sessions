@@ -8,6 +8,15 @@ from dataclasses import dataclass
 
 from fastapi import APIRouter
 from fastmcp import FastMCP
+from fastmcp import settings as mcp_settings
+
+# First of the package's imports: it makes structlog's defaults safe before project code can log.
+from review_sessions import observability  # ruff: ignore[unused-import] imported for that
+
+# An unexpected error's text can hold a query, a path or a record: MCP clients never get it. It is
+# the default of every server made from here on; a server's own argument or the variable wins.
+if "mask_error_details" not in mcp_settings.model_fields_set:  # FASTMCP_MASK_ERROR_DETAILS
+    mcp_settings.mask_error_details = True
 
 NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 

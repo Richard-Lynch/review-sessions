@@ -1,3 +1,4 @@
+# managed by template-core
 id: httpx-client-needs-timeout
 valid:
   - httpx2.Client(timeout=10)

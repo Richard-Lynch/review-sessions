@@ -1,0 +1,94 @@
+# managed by template-core: every push to main publishes the app's production image to GHCR, as
+# ghcr.io/<owner>/<repo>/<service>:sha-<commit>, and prints that name with its digest: the line a
+# deploy pins (docs/template/python.md; the answers `publish_image` and `image_platforms`).
+#
+# Triggered by a push to main and by nothing else: a job that may write packages never runs on a pull
+# request's code, and the required `make smoke` check builds the same stage on every pull request.
+# One concurrency group per commit, so no push to main loses its image to a newer one. No stored
+# secret: the job's own token. Each image is built by its make target on a runner of its own
+# platform, never under emulation.
+name: image
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: image-${{ github.sha }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash # with `pipefail`, which the push's retry reads the push's own status through
+jobs:
+  publish:
+    name: publish ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: api
+            target: python-image
+    env:
+      SERVICE: ${{ matrix.service }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Lower case, as a registry path has to be. From this run's repository, not from the template's
+      # answers, which a moved or renamed repository would leave stale.
+      - id: image
+        name: Name the image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/${SERVICE}:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      # A target takes the name to build in the variable named after it (`python-image`,
+      # PYTHON_IMAGE), given on make's command line as a person gives it.
+      - name: Build
+        run: |
+          variable="${TARGET^^}"
+          make "$TARGET" "${variable//-/_}=${IMAGE}"
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+      - name: Push, and print what a deploy pins
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GHCR refuses part of the first push to a package that does not exist yet and takes the
+          # same push moments later (https://github.com/Richard-Lynch/template-core/issues/481). Only
+          # a push the registry denied is tried again, after 15, 30 and 60 seconds; any other failure
+          # fails at once, and so does a push that is still denied at the fourth attempt.
+          push() {
+            local log package wait
+            log="$(mktemp)"
+            package="${IMAGE%%:*}"
+            for wait in 15 30 60 0; do
+              if "$@" 2>&1 | tee "$log"; then return 0; fi
+              grep --quiet --ignore-case denied "$log" || return 1
+              [ "$wait" -gt 0 ] || break
+              echo "::warning::The registry denied the push to ${package}. It refuses part of a first push to a new package: trying again in ${wait} seconds."
+              sleep "$wait"
+            done
+            package="${package#ghcr.io/*/}"
+            {
+              echo "The package's settings: ${GITHUB_SERVER_URL}/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${package//\//%2F}/settings"
+              echo "(an organisation's: ${GITHUB_SERVER_URL}/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${package//\//%2F}/settings)"
+            } >&2
+            echo "::error::The registry still denies the push to ${IMAGE%%:*}. If the package was there before this workflow first pushed to it, it is not linked to this repository: in the package's settings (their address is in this step's log), under Manage Actions access, add this repository with the Write role."
+            return 1
+          }
+          trap 'docker logout ghcr.io > /dev/null' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          push docker push "$IMAGE"
+          # The digest the registry serves for the tag, read back after the push.
+          digest="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | python3 -c 'import json, sys; print(json.load(sys.stdin)["digest"])')" || digest=""
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The registry served no digest for ${IMAGE}, so there is nothing to pin."
+            exit 1
+          fi
+          echo "${IMAGE}@${digest}" >> "$GITHUB_STEP_SUMMARY"
+          echo "${IMAGE}@${digest}"

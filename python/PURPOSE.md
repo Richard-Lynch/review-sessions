@@ -14,9 +14,10 @@ The python layer of template-core. Who owns what here:
 - **template (owned, updated by `make update`):** `stack.mk`, `pyproject.toml` (3-way merged: its
   `[project]` and `[tool.deptry]` are yours), the `*.base.*` tool configs, `pytest.toml`,
   `.coveragerc.toml`, `.pre-commit-config.yaml`, `Dockerfile`, `scaffold/`,
-  `src/<package>/module.py`, `observability.py` and `outbound/` (the integrations' shared
-  machinery, with `tests/outbound.py` and `tests/test_outbound.py`), and the `hello` example while
-  `python_example` is on.
+  `src/<package>/module.py`, `observability.py` (with `tests/test_telemetry.py`), `conftest.py` (what
+  holds for every test run) and `outbound/` (the integrations' shared machinery, with
+  `tests/outbound.py` and `tests/test_outbound.py`), and the `hello` example while `python_example`
+  is on.
 - **seeded (yours from the first commit):** `CHANGELOG.md` and `changelog.d/README.md`
   (libraries: the fragments the release PR collects); the overlays `ruff.toml`, `pyrefly.toml`,
   `.importlinter`; `README.md`; `src/<package>/` (main.py, registry.py, settings.py, the `common`

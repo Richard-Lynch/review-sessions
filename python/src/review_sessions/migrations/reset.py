@@ -27,7 +27,7 @@ def reset(url: str, config: Config) -> None:
     if make_url(url).host != DEV_HOST:
         msg = f"db-reset: {make_url(url).host} is not this checkout's `{DEV_HOST}`; nothing done"
         raise SystemExit(msg)
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     with engine.begin() as connection:
         connection.execute(text("DROP SCHEMA public CASCADE"))
         connection.execute(text("CREATE SCHEMA public"))

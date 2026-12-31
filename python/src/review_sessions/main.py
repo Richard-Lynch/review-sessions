@@ -1,3 +1,4 @@
+# Seeded by template-core: yours.
 """Composition root. Run: uvicorn review_sessions.main:app.
 
 ``app`` is built when it is read (PEP 562), so importing this module reads no environment; each
@@ -23,6 +24,7 @@ from starlette.routing import Route
 from review_sessions import __version__, access_log, observability
 from review_sessions.body_limit import ENVELOPE_BYTES, BodyLimit
 from review_sessions.module import Module
+from review_sessions.modules.common.adapters.db import sessions
 from review_sessions.modules.sessions.application.service import MAX_PACKAGE_BYTES
 from review_sessions.problem import (
     ProblemError,
@@ -87,6 +89,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        sessions().bind_engine()  # a missing or unusable DATABASE_URL stops the server here
         observability.configure(service=SERVICE, level=settings.log_level)
         # FastMCP's session manager only runs inside its own app's lifespan, which a
         # mounted sub-app never receives; drive it from the parent.

@@ -1,0 +1,8 @@
+# managed by template-core
+# zizmor policy: every action and reusable workflow of another repo is pinned to a commit, ours too
+# (standards RULE-0086). Those the template calls move with a template update.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

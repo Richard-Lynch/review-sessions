@@ -15,7 +15,14 @@ services:
       context: .devcontainer
       args:
         PYTHON_VERSION: "3.14"
-    command: ["sleep", "infinity"]
+    # Stops the stack when unused: https://github.com/Richard-Lynch/template-core/issues/574
+    command:
+      - sh
+      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}/.devcontainer/stop-when-idle.sh
+      - ${DEV_WORKSPACE:?run python3 tools/dev.py env}/.env
+    # Process 1 is Docker's init: it passes the stop signal on, so a stop takes no 10-second wait to
+    # be killed, and it reaps orphans (https://github.com/Richard-Lynch/template-core/issues/300).
+    init: true
     labels:
       # Rebuilt when .devcontainer/**, compose.yaml or a stack's services.yaml changes (dev.py env).
       config_hash: ${CONFIG_HASH:?run python3 tools/dev.py env}
@@ -24,6 +31,7 @@ services:
     # its stdin closes (a git hook's always is) while `devcontainer exec` still exits 0.
     group_add: ["0"]
     environment:
+      UV_PROJECT_ENVIRONMENT: /uv/envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
       CHECKOUT_ID: ${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}
       # Only this checkout and the common git dir are mounted, so every other worktree looks
       # missing: git's own gc must never prune their records (#59). Pruning is a host lifecycle.
@@ -40,15 +48,26 @@ services:
       # The checkout at its host path, and for a worktree its main checkout's git directory.
       - ${DEV_WORKSPACE:?run python3 tools/dev.py env}:${DEV_WORKSPACE}
       - ${DEV_GIT_COMMON:?run python3 tools/dev.py env}:${DEV_GIT_COMMON}
-      - venv:/opt/venv
-      - uv-cache:/cache/uv
+      - type: volume
+        source: uv-shared
+        target: /opt/venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
+      # Each venv a second time, where the editor looks (.vscode/settings.json): the same path as on
+      # the host, whose own .venv, for another system, stays hidden here (docs/template/core.md).
+      - type: volume
+        source: uv-shared
+        target: ${DEV_WORKSPACE:?run python3 tools/dev.py env}/python/.venv
+        volume:
+          subpath: envs/${COMPOSE_PROJECT_NAME:?run python3 tools/dev.py env}/venv
+      # One mount holds the cache and environments: hard links cannot cross mounts.
+      - uv-shared:/uv
       - pnpm-store:/cache/pnpm
     # Loopback only, the host side assigned by Docker: parallel checkouts never collide (`make urls`).
     ports:
       - "127.0.0.1::8000"
 volumes:
-  venv: # this checkout's; `make clean` removes it
-  uv-cache:
-    external: true # shared by every checkout; dev.py env creates it, `make clean` keeps it
+  uv-shared:
+    external: true # created by dev.py env, shared by every checkout
   pnpm-store:
-    external: true # like uv-cache: shared by every checkout
+    external: true # like uv-shared: shared by every checkout

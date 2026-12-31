@@ -1,3 +1,4 @@
+# managed by template-core
 id: no-any-param
 language: python
 severity: warning

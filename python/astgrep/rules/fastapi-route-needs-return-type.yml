@@ -1,3 +1,4 @@
+# managed by template-core
 id: fastapi-route-needs-return-type
 language: python
 severity: error

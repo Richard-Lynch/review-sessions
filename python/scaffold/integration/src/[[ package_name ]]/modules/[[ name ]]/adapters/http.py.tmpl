@@ -1,10 +1,9 @@
 """The port over HTTP, against the other system's API (replace the paths with its own).
 
-Every request goes through the template's ``outbound.http``: its client has a timeout, and
-``translate`` turns httpx2's failures into this port's errors.
+Every request goes through the template's ``outbound.http``: its client has a timeout,
+``path_segment`` puts an id in a path, and ``translate`` turns httpx2's failures into this port's
+errors.
 """
-
-from urllib.parse import quote
 
 import httpx2
 
@@ -18,7 +17,11 @@ from [[ package_name ]].modules.[[ name ]].ports.outbound import (
 from [[ package_name ]].modules.[[ name ]].settings import (
     [[ Name ]]Settings,
 )
-from [[ package_name ]].outbound.http import make_client, translate
+from [[ package_name ]].outbound.http import (
+    make_client,
+    path_segment,
+    translate,
+)
 
 
 class [[ Name ]]Http([[ Name ]]Port):
@@ -44,6 +47,6 @@ class [[ Name ]]Http([[ Name ]]Port):
 
     async def get(self, item_id: str) -> [[ Name ]]Item:
         async with self._client() as client, translate(ERRORS):
-            response = await client.get(f"/items/{quote(item_id, safe='')}")
+            response = await client.get(f"/items/{path_segment(item_id, ERRORS)}")
             response.raise_for_status()
             return [[ Name ]]Item.model_validate(response.json())
