@@ -1,13 +1,25 @@
 # managed by template-core (each stack ignores its own build output in <stack>/.gitignore)
+# this checkout's own values, secrets among them; the example says which ones there are
 .env
-*.rej
+.env.*
+!.env.example
+# installed by uv
+.venv/
+# what a merge tool leaves behind
 *.orig
+# macOS's folder settings
 .DS_Store
+# one person's Claude Code settings; .claude/settings.json is everybody's
 .claude/settings.local.json
+# Claude Code's agents work here, each in a git worktree of this repo
+/.claude/worktrees/
 # local-only directories: only their PURPOSE.md is committed
 /logs/*
 !/logs/PURPOSE.md
 /data/*
 !/data/PURPOSE.md
+# never hidden, so after every rule above: the lint fails on a leftover copier rejection, and it
+# sees only what git doesn't ignore
+!*.rej
 
 # --- project-specific ---

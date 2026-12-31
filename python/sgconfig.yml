@@ -1,3 +1,4 @@
+# managed by template-core
 ruleDirs: [astgrep/rules]
 testConfigs:
   - testDir: astgrep/tests

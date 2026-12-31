@@ -35,9 +35,10 @@ and start `make demo` again.
 The [review walkthrough](docs/review-walkthrough.md) goes on from there: one session, three
 clients, two rounds and a backlog.
 
-This repository has no CI yet. Its operational configuration (CI workflows, rulesets, Renovate
-and the rest) is withheld until the owner approves each item, as
-[the withheld-configuration record](docs/operational-config.md) explains; `make check` is the gate.
+CI runs on every pull request and push to `main` (`.github/workflows/`), and Renovate keeps
+dependencies current. The GitHub rulesets and repository settings in `.github/` take effect only
+when the owner applies them, as [the operational-configuration record](docs/operational-config.md)
+explains; `make check` is the local gate.
 
 ## Run a review today
 
@@ -58,6 +59,8 @@ revision. Neither action runs the proposed changes.
 
 This generates the unmodified [template-core v2.1.0](https://github.com/Richard-Lynch/template-core/tree/v2.1.0)
 baseline in a **fresh parent directory**. It does not install Review Sessions.
+This repository itself has since been updated to v2.14.0 (see `.copier-answers.yml`); the steps below
+reproduce the original baseline.
 Use a host with Git, Python 3.12+, uv, Docker Compose and Node.js. The local bootstrap builds a
 development container, starts PostgreSQL and creates a local Git commit. Keep `ARGS=--local`
 to avoid publishing a repository or applying GitHub settings.

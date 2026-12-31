@@ -13,8 +13,11 @@ services:
       - sh
       - -c
       # The runner config loader writes nothing next to vite.config.ts: the checkout is read-only here.
-      - until [ -x node_modules/.bin/vite ]; do sleep 2; done; exec node_modules/.bin/vite --configLoader runner
-    restart: unless-stopped
+      # supervise.sh starts vite again after a crash; no restart policy, which would bring it back
+      # after an engine restart without `dev` (D226).
+      - until [ -x node_modules/.bin/vite ]; do sleep 2; done;
+        exec sh ../.devcontainer/supervise.sh node_modules/.bin/vite --configLoader runner
+    init: true # as dev's: it stops at once, also while it still waits
     environment:
       WEB_API_URL: http://dev:8000 # the dev service's port 8000: the python app's `make serve`
     volumes:

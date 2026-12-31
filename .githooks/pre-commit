@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """git pre-commit hook (managed by template-core): prek, run in this checkout's devcontainer.
 
-Installed by `make setup` (core.hooksPath=.githooks), so a commit or push from the host or from the
-devcontainer runs the same hooks in the same environment (tools/dev.py).
+Installed by `make setup` (core.hooksPath=.githooks), so a commit from the host or from the
+devcontainer runs the same hooks in the same environment (tools/dev.py). The only hook: a push
+runs none (D228). A commit whose hooks take over SLOW_S seconds says so, and how to see each
+one's time.
 """
 
 import os
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
-# git runs a hook at the top of the committing (or pushing) checkout's work tree: bridge into
-# *that* checkout's devcontainer, not this file's. A shared, absolute core.hooksPath (Claude Code
-# rewrites a relative one to the main checkout's path when it creates a worktree) would otherwise
-# run every worktree's hooks in the main checkout, against its index, checking nothing.
+SLOW_S = float(os.environ.get("PRE_COMMIT_SLOW_S", "5"))
+
+# git runs a hook at the top of the committing checkout's work tree: bridge into *that* checkout's
+# devcontainer, not this file's. A shared, absolute core.hooksPath (Claude Code rewrites a relative
+# one to the main checkout's path when it creates a worktree) would otherwise run every worktree's
+# hooks in the main checkout, against its index, checking nothing.
 checkout = Path.cwd()
 dev = checkout / "tools" / "dev.py"
 if not dev.is_file():
@@ -20,4 +27,27 @@ if not dev.is_file():
 hooks = checkout / ".githooks"
 prek = ["prek", "hook-impl", f"--hook-dir={hooks}", "--script-version=4"]
 prek += ["--hook-type=pre-commit", "--", *sys.argv[1:]]  # workspace mode: no --config
-os.execv(sys.executable, [sys.executable, str(dev), "run", *prek])
+
+# On the host the stack is started first, so that the time is the hooks' alone. Inside it, `up`
+# could stop the container this runs in (a changed compose.yaml): there `run` goes to the hooks.
+# ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
+if os.environ.get("IN_DEVCONTAINER") != "1" and (
+    started := subprocess.run([sys.executable, dev, "up"], check=False).returncode
+):
+    sys.exit(started)
+begun = time.monotonic()
+# ruff: ignore[subprocess-without-shell-equals-true] this checkout's own dev.py
+with subprocess.Popen([sys.executable, dev, "run", *prek]) as bridge:
+    # A signal that ends the commit is dev.py's to handle: it stops the checks first. Wait for that.
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda signum, _: bridge.send_signal(signum))
+    code = bridge.wait()
+
+if (took := time.monotonic() - begun) > SLOW_S:
+    sys.stderr.write(
+        f"pre-commit: the hooks took {took:.1f} s; they should add about 2 s. Each hook's time:\n"
+        "  python3 tools/dev.py run prek run --verbose\n"
+        "Move a slow check to `make check` and CI: hooks are a convenience (DECISIONS.md D228).\n"
+    )
+sys.exit(128 - code if code < 0 else code)

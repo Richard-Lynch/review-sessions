@@ -1,12 +1,14 @@
 """Where the other system is and the credential to use, read from the environment.
 
 Each field is the variable named by the prefix in ``model_config`` and the field, upper case. Read
-once, at startup, where ``registry.py`` wires the adapter: a missing credential fails there, and
-nothing falls back to a fake.
+once, at startup, where ``registry.py`` wires the adapter: a missing credential or a base URL that
+can't be used fails there, and nothing falls back to a fake.
 """
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from [[ package_name ]].outbound.http import BaseUrl
 
 
 class [[ Name ]]Settings(BaseSettings):
@@ -16,7 +18,10 @@ class [[ Name ]]Settings(BaseSettings):
         env_prefix="[[ env_prefix ]]",
         frozen=True,
         extra="ignore",
+        # An error would print what was read, a password in the base URL included. Logfire still
+        # records it for an error inside a span, so don't read settings in one.
+        hide_input_in_errors=True,
     )
 
-    base_url: str = "https://api.example.com"
+    base_url: BaseUrl = "https://api.example.com"
     api_key: SecretStr

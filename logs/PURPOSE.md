@@ -10,4 +10,5 @@ contents: [session logs, scratch output]
 # logs
 
 Local only: everything here except this file is gitignored. Point agents and tools here for their
-output instead of the repo root or `/tmp`.
+output instead of the repo root or `/tmp`. Scratch scripts go here too: `make run ARGS="python
+logs/x.py"` runs one in the devcontainer (docs/template/core.md).

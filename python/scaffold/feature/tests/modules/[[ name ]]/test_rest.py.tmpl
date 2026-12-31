@@ -51,7 +51,7 @@ def test_routes_delegate_to_the_use_case_port() -> None:
 def test_openapi_contract(client: TestClient) -> None:
     """The published contract.
 
-    After a deliberate change: `make test ARGS="--inline-snapshot=fix -n0"`.
+    After a deliberate change: `make python-test ARGS="--inline-snapshot=fix -n0"`.
     """
     spec = client.get("/openapi.json").json()
     assert spec["paths"][ECHO] == snapshot(

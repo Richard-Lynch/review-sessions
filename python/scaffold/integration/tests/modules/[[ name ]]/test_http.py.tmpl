@@ -2,7 +2,7 @@
 
 import httpx2
 import pytest
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from [[ package_name ]].modules.[[ name ]].adapters.http import (
     [[ Name ]]Http,
@@ -81,3 +81,12 @@ async def test_an_answer_it_cant_read_is_the_ports_base_error() -> None:
     with pytest.raises([[ Name ]]Error) as caught:
         await port.get("item-1")
     assert type(caught.value) is [[ Name ]]Error
+
+
+def test_a_mistyped_base_url_stops_the_app_without_showing_it() -> None:
+    with pytest.raises(ValidationError, match="base_url") as caught:
+        [[ Name ]]Settings(
+            base_url="https://user:made/up@host",
+            api_key=SecretStr("k"),
+        )
+    assert "made" not in str(caught.value)

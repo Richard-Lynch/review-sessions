@@ -1,0 +1,14 @@
+// managed by template-core, 3-way merged on `make update`: the environment of each uv project, at the
+// same path on the host (`make editor`) and in the devcontainer (`make setup`). tools/editor.py
+// reads this file too. Add settings of your own below: an update keeps them.
+{
+  "python.useEnvironmentsExtension": true,
+  "python.defaultInterpreterPath": "${workspaceFolder}/python/.venv/bin/python",
+  "python-envs.pythonProjects": [
+    {
+      "path": "python",
+      "envManager": "ms-python.python:venv",
+      "packageManager": "ms-python.python:pip"
+    }
+  ]
+}

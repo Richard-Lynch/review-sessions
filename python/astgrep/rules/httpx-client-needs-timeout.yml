@@ -1,3 +1,4 @@
+# managed by template-core
 id: httpx-client-needs-timeout
 language: python
 severity: error

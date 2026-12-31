@@ -1,3 +1,4 @@
+## managed by template-core: `make db-revision` writes each new revision from it.
 """${message.rstrip(".")}.
 
 Revision ID: ${up_revision}

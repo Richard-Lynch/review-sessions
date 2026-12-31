@@ -1,3 +1,4 @@
+# Seeded by template-core: yours.
 """The real clock, under time-machine: frozen and travelling time without sleeping."""
 
 from datetime import UTC, datetime, timedelta

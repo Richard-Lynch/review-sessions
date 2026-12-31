@@ -29,10 +29,15 @@ from tests.modules.[[ name ]].fakes import (
 
 
 def vendor(*items: [[ Name ]]Item) -> httpx2.MockTransport:
-    """The other system as MockTransport plays it: ``items`` by id, 404 for anything else."""
+    """The other system as MockTransport plays it: ``items`` by id, 404 for any other id.
+
+    The collection and the root answer too, so an id that becomes one of them isn't "not found".
+    """
     by_id = {item.id: item for item in items}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path in {"/", "/items", "/items/"}:
+            return httpx2.Response(200, json=[])
         item = by_id.get(request.url.path.removeprefix("/items/"))
         if item is None:
             return httpx2.Response(404, json={"error": "not found"})

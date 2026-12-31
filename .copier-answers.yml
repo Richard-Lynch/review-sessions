@@ -1,17 +1,25 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: v2.1.0
+_commit: v2.14.0
 _src_path: gh:Richard-Lynch/template-core
+admin_bypass: false
+ask_targets: []
+codeowners: '@Richard-Lynch'
 description: Reusable review sessions for people and agents over REST, MCP and web
 features: []
 has_docs: false
+idle_stop_minutes: 60
+image_platforms:
+- linux/amd64
 interfaces:
 - rest
 - mcp
 kind: app
 package_name: review_sessions
 project_name: review-sessions
+publish_image: true
 python_example: false
 python_version: '3.14'
+repo_owner: Richard-Lynch
 stacks:
 - python
 - db

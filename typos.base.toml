@@ -3,5 +3,11 @@
 [files]
 extend-exclude = ["*.lock", "logs/", "data/"]
 
+[default]
+# Alembic's random revision ids (12 hex digits, alone or starting a migration's file name): only the
+# id is skipped, the rest of the line and of the name is still checked.
+extend-ignore-re = ['\b[0-9a-f]{12}(?:\b|_)']
+
 [default.extend-words]
 CPY = "CPY" # Ruff's flake8-copyright rule prefix (python/ruff.base.toml)
+unparented = "unparented" # an issue with no parent; typos wants `parentless`

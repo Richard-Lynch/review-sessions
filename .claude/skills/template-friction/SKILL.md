@@ -52,7 +52,7 @@ as `python/ruff.toml`, your own code) with a comment linking the friction issue.
    <one owned or seeded path per line>
    ```
 
-2. `make friction FILE=logs/friction-<slug>.md ARGS=--dry-run`: shows the issue it would file on
+2. `make friction-dry-run FILE=logs/friction-<slug>.md`: shows the issue it would file on
    template-core (with this repo, its template version, stacks, dk version and each path's owner
    added) or the open `friction` issue it would comment on instead.
 3. Show the user the dry run. Only when they agree, `make friction FILE=logs/friction-<slug>.md`

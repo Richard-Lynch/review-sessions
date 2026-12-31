@@ -1,7 +1,7 @@
 # managed by template-core: the core's hooks, over every file in the repo. prek runs in workspace mode:
 # each stack adds its own in <stack>/.pre-commit-config.yaml (run from that directory, on its files).
 # The tools are baked into the dev image at one version each (.devcontainer/Dockerfile).
-default_install_hook_types: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit]
 repos:
   - repo: builtin
     hooks:
@@ -10,7 +10,7 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-json
-        exclude: ^\.devcontainer/devcontainer\.json$ # JSONC
+        exclude: ^(\.devcontainer/devcontainer|\.vscode/settings)\.json$ # JSONC
       - id: check-added-large-files
       - id: check-merge-conflict
       - id: detect-private-key

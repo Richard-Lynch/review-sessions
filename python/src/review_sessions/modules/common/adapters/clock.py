@@ -1,3 +1,4 @@
+# Seeded by template-core: yours.
 """The real clock behind ``Clock`` (``common.ports.outbound``)."""
 
 from datetime import UTC, datetime

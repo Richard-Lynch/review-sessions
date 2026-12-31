@@ -28,6 +28,12 @@ class [[ Name ]]Contract(ContractSuite):
         with pytest.raises([[ Name ]]NotFoundError):
             await port.get("no-such-item")
 
-    async def test_an_id_is_only_ever_an_id(self, port: [[ Name ]]Port) -> None:
+    @pytest.mark.parametrize("item_id", ["", ".", "..", f"../{KNOWN.id}?x=1"])
+    async def test_an_id_is_only_ever_an_id(
+        self,
+        port: [[ Name ]]Port,
+        item_id: str,
+    ) -> None:
+        """Never the collection, another path or a query."""
         with pytest.raises([[ Name ]]NotFoundError):
-            await port.get(f"../{KNOWN.id}?x=1")  # escaped: never another path or a query
+            await port.get(item_id)
