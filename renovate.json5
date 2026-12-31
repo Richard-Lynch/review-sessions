@@ -1,7 +1,7 @@
 // managed by template-core
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["github>Richard-Lynch/config-renovate:project.json5"],
+  extends: ["github>code-is-magic/config-renovate:project.json5"],
   minimumReleaseAge: "7 days", // equals python/pyproject.toml [tool.uv] exclude-newer (D2)
   // The template-owned files Renovate could update: they change only through the copier PR (AU1), never
   // a Renovate PR the next update would conflict with. One entry per owned file of the stacks present,

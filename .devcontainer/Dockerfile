@@ -86,8 +86,8 @@ RUN case "${TARGETARCH}" in \
 # devkit-core (`dk`), the versioned behaviour every make target calls, pinned by commit: a SHA is
 # fully cached, a tag re-resolves the remote on every run (S5). The host's `make repo-check|apply`
 # reads this same pin (tools/dev.py), so it lives here only.
-# renovate: datasource=git-tags depName=code-is-magic/devkit-core packageName=https://github.com/code-is-magic/devkit-core version=v0.10.1
-ARG DEVKIT_CORE_REF=aab33ed9950ecf083800bc1166e0bd8c9dac1851
+# renovate: datasource=git-tags depName=code-is-magic/devkit-core packageName=https://github.com/code-is-magic/devkit-core version=v0.12.0
+ARG DEVKIT_CORE_REF=8836e6c4a3ba071d935b642c8c90cd3c6cb2f435
 RUN uv tool install "git+https://github.com/code-is-magic/devkit-core@${DEVKIT_CORE_REF}#subdirectory=python" \
     && dk --version
 # The bind-mounted checkout belongs to another uid in CI; git must still work in it. Any uid may

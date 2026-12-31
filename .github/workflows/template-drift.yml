@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   template:
-    uses: Richard-Lynch/workflows-python/.github/workflows/drift.yml@3ea3556c8f92ed77e350fe11a211d5cd8afed36c # v4.0.1
+    uses: code-is-magic/workflows-python/.github/workflows/drift.yml@f82054a6db7b35abf845e0b99a8f5e5c5cf03910 # v4.0.2
     permissions:
       contents: read
       packages: read
