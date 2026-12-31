@@ -52,12 +52,13 @@ nothing imports, registers, serves or builds them into the app.
 
 The `image` workflow publishes the production image of the app to GHCR on every push to `main`,
 and the `devcontainer image (cache)` job of `core.yml` pushes the devcontainer image to
-`ghcr.io/richard-lynch/review-sessions/devcontainer`. A package pushed for the first time is
-private, whatever the repository's visibility: it inherits access from the repository it is linked
-to, and making a package public is a manual step the workflows never take. Nothing here makes
-either package public. The job's own token is the only credential; no stored secret is used.
+`ghcr.io/richard-lynch/review-sessions/devcontainer`. Packages that a workflow of a public repository pushes with its own token are public: expect
+`review-sessions/api` and `review-sessions/devcontainer` to be public from the first push to
+`main`, like the code they are built from (the owner's other packages from public repositories
+are). The template's own text says a first-pushed package is private
+(`docs/template/python.md`); that does not hold for these. The job's own token is the only credential; no stored secret is used.
 
-To stop publishing the image, answer `publish_image=false` with `make update`; that is a decision
+To stop publishing the image, answer `publish_image=false` with `make update` (it turns off the first of the two); that is a decision
 for the owner, not a default.
 
 ## Telemetry (Logfire)
