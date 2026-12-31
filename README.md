@@ -60,7 +60,7 @@ revision. Neither action runs the proposed changes.
 This generates the unmodified [template-core v2.1.0](https://github.com/Richard-Lynch/template-core/tree/v2.1.0)
 baseline in a **fresh parent directory**. It does not install Review Sessions.
 This repository itself has since been updated to v2.14.0 (see `.copier-answers.yml`); the steps below
-reproduce the original baseline.
+reproduce the original baseline, not this repository's current state.
 Use a host with Git, Python 3.12+, uv, Docker Compose and Node.js. The local bootstrap builds a
 development container, starts PostgreSQL and creates a local Git commit. Keep `ARGS=--local`
 to avoid publishing a repository or applying GitHub settings.
